@@ -1,0 +1,67 @@
+# Who reads the public catalog (RFC 0007 §6.2, decision V1): two static
+# bindings in catalog-public, for publicReadersGroup only. The operator
+# never creates these: they are the chart's.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: catalog-reader
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [catalog.weebo.io]
+    resources: [components, resources]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: catalog-reader
+  namespace: {{ .Values.catalog.publicNamespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: catalog-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: {{ required "catalog.publicReadersGroup is required" .Values.catalog.publicReadersGroup | quote }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: catalog-index-reader
+  namespace: {{ .Values.catalog.publicNamespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [catalog-index]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: catalog-index-reader
+  namespace: {{ .Values.catalog.publicNamespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: catalog-index-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: {{ .Values.catalog.publicReadersGroup | quote }}
+---
+# The index (RFC 0007 §5.4), created empty: the operator patches its data.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catalog-index
+  namespace: {{ .Values.catalog.publicNamespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}

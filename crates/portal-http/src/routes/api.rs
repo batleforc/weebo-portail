@@ -1,0 +1,202 @@
+//! `/api/v1`: each read is relayed with the caller's token (RFC 0007 §4.4).
+
+use axum::Json;
+use axum::extract::{Query, State};
+use catalog_api::{CatalogIndex, INDEX_NAME, Resource, safe_link};
+use jiff::Timestamp;
+use kube::ResourceExt;
+use portal_auth::Viewer;
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+
+use crate::AppState;
+use crate::error::{ApiError, ErrorBody};
+use crate::relay::KubeClient;
+
+/// The signed-in user.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Me {
+    pub email: String,
+    pub groups: Vec<String>,
+    /// When the session ends (the token's expiry), RFC 3339.
+    pub expires_at: String,
+}
+
+/// A platform brick of `catalog-public`.
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Brick {
+    pub name: String,
+    pub title: String,
+    pub owner: String,
+    pub sync: Option<String>,
+    pub health: Option<String>,
+    /// `https://` only (threat T9).
+    pub link: Option<String>,
+}
+
+/// How fresh the catalog is: the index heartbeat (RFC 0007 §5.4).
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Freshness {
+    /// The operator's oldest beat, RFC 3339; absent if never.
+    pub updated_at: Option<String>,
+    /// Past three resyncs without a beat: show the "stale" banner.
+    pub stale: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BrickPage {
+    pub items: Vec<Brick>,
+    /// Pass it back as `continue` for the next page.
+    pub next: Option<String>,
+    /// On the first page only: later pages do not read the index again.
+    pub catalog: Option<Freshness>,
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PageQuery {
+    /// The `next` of the previous page.
+    #[serde(rename = "continue")]
+    #[param(rename = "continue")]
+    pub page: Option<String>,
+}
+
+/// Longest `continue` token relayed.
+const MAX_CONTINUE: usize = 1024;
+
+impl From<&Resource> for Brick {
+    fn from(r: &Resource) -> Self {
+        Self {
+            name: r.name_any(),
+            title: r.spec.title.clone(),
+            owner: r.spec.owner.clone(),
+            sync: r.spec.sync.clone(),
+            health: r.spec.health.clone(),
+            link: r
+                .spec
+                .link
+                .as_deref()
+                .and_then(safe_link)
+                .map(str::to_owned),
+        }
+    }
+}
+
+/// The signed-in user
+#[utoipa::path(
+    get,
+    path = "/me",
+    tag = "session",
+    responses(
+        (status = 200, description = "The signed-in user", body = Me),
+        (status = 401, description = "No valid session", body = ErrorBody),
+    ),
+    security(("session" = []))
+)]
+pub async fn get_me(viewer: Viewer) -> Result<Json<Me>, ApiError> {
+    let expires_at = Timestamp::from_second(viewer.expires_at)
+        .map_err(|_| ApiError::Internal)?
+        .to_string();
+    Ok(Json(Me {
+        email: viewer.email,
+        groups: viewer.groups,
+        expires_at,
+    }))
+}
+
+/// The platform bricks the viewer may read, and the catalog's freshness
+#[utoipa::path(
+    get,
+    path = "/resources",
+    tag = "catalog",
+    params(PageQuery),
+    responses(
+        (status = 200, description = "One page of bricks", body = BrickPage),
+        (status = 400, description = "Invalid page token", body = ErrorBody),
+        (status = 401, description = "No valid session", body = ErrorBody),
+        (status = 404, description = "Absent, or refused by the apiserver", body = ErrorBody),
+        (status = 503, description = "The apiserver does not answer", body = ErrorBody),
+    ),
+    security(("session" = []))
+)]
+pub async fn list_resources(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Query(query): Query<PageQuery>,
+) -> Result<Json<BrickPage>, ApiError> {
+    if query.page.as_ref().is_some_and(|p| p.len() > MAX_CONTINUE) {
+        return Err(ApiError::BadRequest);
+    }
+    let client = KubeClient::for_viewer(state.clients.as_ref(), &viewer).map_err(|e| {
+        tracing::warn!(error = %e, "relay client");
+        ApiError::Internal
+    })?;
+    let ns = state.public_namespace.as_str();
+    let list = client
+        .list_resources(ns, query.page.as_deref())
+        .await
+        .map_err(|e| ApiError::from_kube(&e))?;
+    let catalog = match query.page {
+        None => Some(freshness(&client, ns, Timestamp::now()).await),
+        Some(_) => None,
+    };
+    Ok(Json(BrickPage {
+        items: list.items.iter().map(Brick::from).collect(),
+        next: list.metadata.continue_.filter(|c| !c.is_empty()),
+        catalog,
+    }))
+}
+
+/// An index that cannot be read (absent, refused, broken) is a stale one:
+/// the banner says the catalog cannot be dated.
+pub async fn freshness(client: &KubeClient, ns: &str, now: Timestamp) -> Freshness {
+    let index = match client.get_config_map(ns, INDEX_NAME).await {
+        Ok(cm) => CatalogIndex::from_data(&cm.data.unwrap_or_default()).ok(),
+        Err(e) => {
+            ApiError::from_kube(&e); // logs the refusal; the index is then stale
+            None
+        }
+    };
+    match index {
+        Some(index) => Freshness {
+            updated_at: index.updated_at().map(|t| t.to_string()),
+            stale: index.is_stale(now),
+        },
+        None => Freshness {
+            updated_at: None,
+            stale: true,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use catalog_api::{ResourceSpec, Source};
+
+    use super::*;
+
+    /// T9: whatever reached the object, the API only hands out https links.
+    #[test]
+    fn a_non_https_link_never_leaves_the_api() {
+        let mut r = Resource::new(
+            "auth",
+            ResourceSpec {
+                source: Source::Argocd,
+                title: "<script>alert(1)</script>".into(),
+                owner: "weebo_moderator".into(),
+                sync: None,
+                health: None,
+                link: Some("javascript:alert(1)".into()),
+            },
+        );
+        assert_eq!(Brick::from(&r).link, None);
+        r.spec.link = Some("https://argo.weebo.poc/applications/argocd/auth".into());
+        assert!(Brick::from(&r).link.is_some());
+        // Text is passed as is: escaping is the UI's job (Vue, no v-html).
+        assert_eq!(Brick::from(&r).title, "<script>alert(1)</script>");
+    }
+}

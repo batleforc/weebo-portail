@@ -1,0 +1,49 @@
+// The portal's API through the generated HeyApi client (weebo-api-contract).
+// Every failure becomes one of a few states the page knows how to show.
+
+import { getMe, listResources, logout } from "./client";
+import { client } from "./client/client.gen";
+import type { BrickPage, Me } from "./client";
+
+// Same origin: the session cookie travels by itself (HttpOnly, never read here).
+client.setConfig({ baseURL: window.location.origin });
+
+export type Failure = "signedOut" | "notFound" | "unavailable" | "internal";
+
+export type Result<T> = { ok: true; value: T } | { ok: false; failure: Failure };
+
+function failureOf(status: number | undefined): Failure {
+  if (status === undefined) {
+    return "unavailable";
+  }
+  if (status === 401) {
+    return "signedOut";
+  }
+  if (status === 404) {
+    return "notFound";
+  }
+  if (status === 503 || status === 504) {
+    return "unavailable";
+  }
+  return "internal";
+}
+
+export async function fetchMe(): Promise<Result<Me>> {
+  const res = await getMe();
+  if (res.data !== undefined) {
+    return { ok: true, value: res.data };
+  }
+  return { ok: false, failure: failureOf(res.response?.status) };
+}
+
+export async function fetchBricks(page?: string): Promise<Result<BrickPage>> {
+  const res = await listResources(page === undefined ? {} : { query: { continue: page } });
+  if (res.data !== undefined) {
+    return { ok: true, value: res.data };
+  }
+  return { ok: false, failure: failureOf(res.response?.status) };
+}
+
+export async function signOut(): Promise<void> {
+  await logout();
+}

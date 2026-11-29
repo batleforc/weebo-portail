@@ -1,0 +1,104 @@
+{
+  "apiVersion": "apiextensions.k8s.io/v1",
+  "kind": "CustomResourceDefinition",
+  "metadata": {
+    "name": "resources.catalog.weebo.io"
+  },
+  "spec": {
+    "group": "catalog.weebo.io",
+    "names": {
+      "kind": "Resource",
+      "plural": "resources",
+      "singular": "resource"
+    },
+    "scope": "Namespaced",
+    "versions": [
+      {
+        "additionalPrinterColumns": [
+          {
+            "jsonPath": ".spec.source",
+            "name": "Source",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".spec.sync",
+            "name": "Sync",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".spec.health",
+            "name": "Health",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".spec.owner",
+            "name": "Owner",
+            "type": "string"
+          }
+        ],
+        "name": "v1alpha1",
+        "schema": {
+          "openAPIV3Schema": {
+            "description": "Auto-generated derived type for ResourceSpec via `CustomResource`",
+            "properties": {
+              "spec": {
+                "description": "A platform brick (RFC 0007 §4.2, §5.5). Written by the operator only, in\n`catalog-public` (labelled public) or `catalog-unclaimed` (the rest).",
+                "properties": {
+                  "health": {
+                    "description": "Argo CD `status.health.status` (`Healthy`, `Degraded`, ...).",
+                    "maxLength": 64,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "link": {
+                    "description": "Where to look at it (https only, threat T9).",
+                    "maxLength": 2048,
+                    "nullable": true,
+                    "pattern": "^https://",
+                    "type": "string"
+                  },
+                  "owner": {
+                    "description": "The owning team, or `weebo_moderator` for a global brick.",
+                    "maxLength": 253,
+                    "type": "string"
+                  },
+                  "source": {
+                    "description": "The source that wrote this brick.",
+                    "enum": [
+                      "argocd"
+                    ],
+                    "type": "string"
+                  },
+                  "sync": {
+                    "description": "Argo CD `status.sync.status` (`Synced`, `OutOfSync`, ...).",
+                    "maxLength": 64,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "title": {
+                    "description": "Its name in the source (the Argo CD Application's name).",
+                    "maxLength": 253,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "owner",
+                  "source",
+                  "title"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "spec"
+            ],
+            "title": "Resource",
+            "type": "object"
+          }
+        },
+        "served": true,
+        "storage": true
+      }
+    ]
+  }
+}

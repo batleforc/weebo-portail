@@ -11,10 +11,32 @@ name = "portal"
 path = "src/main.rs"
 
 [dependencies]
+axum = { workspace = true }
+axum-extra = { workspace = true }
+catalog-api = { workspace = true }
+# The jar is axum-extra's; this names its `time` for Max-Age.
+cookie = "0.18"
+jiff = { workspace = true }
+k8s-openapi = { workspace = true }
+kube = { workspace = true }
+portal-auth = { workspace = true }
+secrecy = "0.10"
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+toml = { workspace = true }
+tower = { workspace = true }
+tower-http = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
 utoipa = { workspace = true }
+utoipa-axum = { workspace = true }
+utoipa-scalar = { workspace = true }
 
 [dev-dependencies]
-serde_json = { workspace = true }
+http-body-util = { workspace = true }
+testkit = { workspace = true }
 
 [lints]
 workspace = true

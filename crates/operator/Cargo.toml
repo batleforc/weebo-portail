@@ -10,5 +10,19 @@ publish.workspace = true
 name = "catalog-operator"
 path = "src/main.rs"
 
+[dependencies]
+anyhow = { workspace = true }
+axum = { workspace = true }
+catalog-domain = { workspace = true }
+catalog-application = { workspace = true }
+catalog-adapters-inbound = { workspace = true }
+catalog-adapters-outbound = { workspace = true }
+kube = { workspace = true }
+serde = { workspace = true }
+tokio = { workspace = true }
+toml = { workspace = true }
+tracing = { workspace = true }
+weebo-kit-runtime = { workspace = true }
+
 [lints]
 workspace = true

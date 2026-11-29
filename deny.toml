@@ -56,6 +56,27 @@ skip = [
     { name = "syn", version = "2" },             # held by bindgen, cbindgen, derive_more, jiff
     { name = "windows-sys", version = "0.52" },  # held by ring
     { name = "windows-sys", version = "0.59" },  # held by fs-set-times
+    # Lot 1 (portal, operator runtime). None can be upgraded away from here:
+    # the older line is pinned by the holder's own latest release.
+    { name = "cpufeatures", version = "0.2" },   # held by aes, polyval (cookie 0.18 private jar); 0.3 by sha2 0.11 (kit)
+    { name = "crypto-common", version = "0.1" }, # held by aead, cipher (cookie 0.18 private jar)
+    { name = "getrandom", version = "0.3" },     # held by rand_core 0.9 (opentelemetry_sdk, kit runtime)
+    { name = "r-efi", version = "5" },           # held by getrandom 0.3 (uefi only)
+    { name = "rand", version = "0.8" },          # held by cookie 0.18
+    { name = "rand", version = "0.9" },          # held by opentelemetry_sdk (kit runtime)
+    { name = "rand_chacha", version = "0.3" },   # held by rand 0.8 (cookie)
+    { name = "rand_core", version = "0.6" },     # held by rand 0.8, crypto-common 0.1 (cookie)
+    { name = "rand_core", version = "0.9" },     # held by rand 0.9 (opentelemetry_sdk)
+    { name = "lock_api", version = "0.4" },      # held by parking_lot 0.12 (prometheus, kit runtime)
+    { name = "parking_lot", version = "0.12" },  # held by prometheus (kit runtime)
+    { name = "parking_lot_core", version = "0.9" }, # held by parking_lot 0.12
+    { name = "redox_syscall", version = "0.5" }, # held by parking_lot_core 0.9 (redox only)
+    { name = "untrusted", version = "0.7" },     # held by aws-lc-rs
+    { name = "tower-http", version = "0.6" },    # held by reqwest 0.13; kube-client uses 0.7
+    { name = "toml", version = "0.8" },          # held by cbindgen (envtest build, tests only)
+    { name = "toml_datetime", version = "0.6" }, # held by toml 0.8 (cbindgen)
+    { name = "serde_spanned", version = "0.6" }, # held by toml 0.8 (cbindgen)
+    { name = "winnow", version = "0.7" },        # held by toml_edit 0.22 (cbindgen)
 ]
 # Workspace crates depend on each other via versionless `{ path = … }`, which
 # cargo-deny counts as wildcards. The security value is `deny`, not this.

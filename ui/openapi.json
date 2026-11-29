@@ -13,6 +13,342 @@
     },
     "version": "0.1.0"
   },
-  "paths": {},
-  "components": {}
+  "paths": {
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "The signed-in user",
+        "operationId": "get_me",
+        "responses": {
+          "200": {
+            "description": "The signed-in user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/resources": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "The platform bricks the viewer may read, and the catalog's freshness",
+        "operationId": "list_resources",
+        "parameters": [
+          {
+            "name": "continue",
+            "in": "query",
+            "description": "The `next` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of bricks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrickPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid page token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Absent, or refused by the apiserver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The apiserver does not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/auth/callback": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Come back from Dex: opens the session",
+        "operationId": "callback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "description": "Set by the issuer when it refuses (`access_denied`: not in the\nallowed group, RFC 0007 decision O7).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "To the portal, with the session cookie or an error code"
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Start signing in: redirects to Dex",
+        "operationId": "login",
+        "responses": {
+          "303": {
+            "description": "To the issuer's authorization page"
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Sign out: drops the session cookie",
+        "operationId": "logout",
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Brick": {
+        "type": "object",
+        "description": "A platform brick of `catalog-public`.",
+        "required": [
+          "name",
+          "title",
+          "owner"
+        ],
+        "properties": {
+          "health": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`https://` only (threat T9)."
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "sync": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "BrickPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "catalog": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Freshness",
+                "description": "On the first page only: later pages do not read the index again."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Brick"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass it back as `continue` for the next page."
+          }
+        }
+      },
+      "ErrorBody": {
+        "type": "object",
+        "description": "The body of every error.",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "A stable code: `unauthenticated`, `not_found`, `unavailable`,\n`bad_request`, `internal`."
+          }
+        }
+      },
+      "Freshness": {
+        "type": "object",
+        "description": "How fresh the catalog is: the index heartbeat (RFC 0007 §5.4).",
+        "required": [
+          "stale"
+        ],
+        "properties": {
+          "stale": {
+            "type": "boolean",
+            "description": "Past three resyncs without a beat: show the \"stale\" banner."
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The operator's oldest beat, RFC 3339; absent if never."
+          }
+        }
+      },
+      "Me": {
+        "type": "object",
+        "description": "The signed-in user.",
+        "required": [
+          "email",
+          "groups",
+          "expiresAt"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "When the session ends (the token's expiry), RFC 3339."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-portal"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "session",
+      "description": "Connexion par Dex, session"
+    },
+    {
+      "name": "catalog",
+      "description": "Le catalogue, lu avec le jeton de l'appelant"
+    }
+  ]
 }

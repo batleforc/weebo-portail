@@ -6,7 +6,7 @@
   "packageManager": "pnpm@10.33.0",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc --noEmit && vite build",
+    "build": "vue-tsc --noEmit && vite build && mkdir -p dist/assets/scalar && cp node_modules/@scalar/api-reference/dist/browser/standalone.js dist/assets/scalar/",
     "generate": "openapi-ts",
     "lint": "vue-tsc --noEmit && eslint . --max-warnings 0",
     "test": "vitest run"
@@ -18,6 +18,7 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@hey-api/openapi-ts": "0.99.0",
+    "@scalar/api-reference": "1.85.0",
     "@vitejs/plugin-vue": "6.0.11",
     "@vue/test-utils": "2.6.0",
     "eslint": "10.16.0",

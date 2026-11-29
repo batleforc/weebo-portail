@@ -19,3 +19,44 @@ readOnlyRootFilesystem: true
 capabilities:
   drop: [ALL]
 {{- end }}
+
+{{/* The operator's TOML (RFC 0007 §4.1), no secret. */}}
+{{- define "weebo-portail.operatorConfig" -}}
+health_listen = "0.0.0.0:8081"
+
+[catalog]
+resync_seconds = {{ int .Values.catalog.resyncSeconds }}
+public_namespace = {{ .Values.catalog.publicNamespace | quote }}
+unclaimed_namespace = {{ .Values.catalog.unclaimedNamespace | quote }}
+
+[features.argocd]
+enabled = {{ .Values.operator.argocd.enabled }}
+namespace = {{ .Values.operator.argocd.namespace | quote }}
+url = {{ .Values.operator.argocd.url | quote }}
+{{- end }}
+
+{{/* The portal's TOML (RFC 0007 §4.1); secrets are files, never values. */}}
+{{- define "weebo-portail.portalConfig" -}}
+[server]
+listen = "0.0.0.0:8080"
+health_listen = "0.0.0.0:8081"
+public_url = {{ .Values.portal.publicUrl | quote }}
+static_dir = "/app/ui/dist"
+
+[auth]
+issuer = {{ .Values.portal.auth.issuer | quote }}
+client_id = {{ .Values.portal.auth.clientId | quote }}
+client_secret_file = "/run/secrets/oidc/client_secret"
+kube_audience = {{ .Values.portal.auth.kubeAudience | quote }}
+session_key_file = "/run/secrets/session/key"
+{{- if .Values.portal.auth.caConfigMap }}
+ca_file = "/run/oidc-ca/ca.crt"
+{{- end }}
+
+[kube]
+api_url = {{ .Values.portal.kube.apiUrl | quote }}
+ca_file = "/run/kube/ca.crt"
+
+[catalog]
+public_namespace = {{ .Values.catalog.publicNamespace | quote }}
+{{- end }}

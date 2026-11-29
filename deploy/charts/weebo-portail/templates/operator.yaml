@@ -1,24 +1,136 @@
-# The catalog operator: one pod, one account (RFC 0007 §6.2). Its rights
-# (ClusterRole, catalog-operator-grants) arrive with lot 1.
+{{- if .Values.operator.clusterSecrets }}
+{{- fail "operator.clusterSecrets must stay false: the catalog operator reads no Secret (RFC 0007 §6.4)" }}
+{{- end }}
+{{- $ns := .Release.Namespace }}
+# The catalog operator: one pod, one account (RFC 0007 §6.2). Its rights,
+# listed one by one (clusterSecrets: false): read the Argo CD Applications
+# and the namespaces cluster-wide; write the bricks in the two catalog
+# namespaces; patch the index ConfigMap by name. Every Role or binding it
+# could ever create is bounded by catalog-operator-grants (admission.yaml).
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: catalog-operator
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ $ns }}
   labels:
     {{- include "weebo-portail.labels" . | nindent 4 }}
     app.kubernetes.io/name: catalog-operator
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catalog-operator-config
+  namespace: {{ $ns }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+    app.kubernetes.io/name: catalog-operator
+data:
+  config.toml: |
+    {{- include "weebo-portail.operatorConfig" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: catalog-operator
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [applications]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: catalog-operator
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: catalog-operator
+subjects:
+  - kind: ServiceAccount
+    name: catalog-operator
+    namespace: {{ $ns }}
+{{- range list .Values.catalog.publicNamespace .Values.catalog.unclaimedNamespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: catalog-operator-writer
+  namespace: {{ . }}
+  labels:
+    {{- include "weebo-portail.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [catalog.weebo.io]
+    resources: [resources]
+    verbs: [get, list, watch, create, patch, update, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: catalog-operator-writer
+  namespace: {{ . }}
+  labels:
+    {{- include "weebo-portail.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: catalog-operator-writer
+subjects:
+  - kind: ServiceAccount
+    name: catalog-operator
+    namespace: {{ $ns }}
+{{- end }}
+---
+# The index: created here, empty; the operator only patches its data, by
+# name. `create` cannot be restricted to a name, so it is never granted.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: catalog-index-writer
+  namespace: {{ .Values.catalog.publicNamespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [catalog-index]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: catalog-index-writer
+  namespace: {{ .Values.catalog.publicNamespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: catalog-index-writer
+subjects:
+  - kind: ServiceAccount
+    name: catalog-operator
+    namespace: {{ $ns }}
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: catalog-operator
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ $ns }}
   labels:
     {{- include "weebo-portail.labels" . | nindent 4 }}
     app.kubernetes.io/name: catalog-operator
 spec:
   replicas: 1
+  # One writer at a time: no leader election in phase 1.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: catalog-operator
@@ -26,6 +138,8 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: catalog-operator
+      annotations:
+        checksum/config: {{ include "weebo-portail.operatorConfig" . | sha256sum | trunc 16 }}
     spec:
       serviceAccountName: catalog-operator
       securityContext:
@@ -33,7 +147,26 @@ spec:
       containers:
         - name: catalog-operator
           image: "{{ .Values.operator.image.repository }}:{{ .Values.operator.image.tag | default .Chart.AppVersion }}"
+          args: [--config, /etc/catalog-operator/config.toml]
+          env:
+            - name: RUST_LOG
+              value: {{ .Values.operator.logLevel | quote }}
+            - name: LOG_FORMAT
+              value: json
+          ports:
+            - { name: health, containerPort: 8081, protocol: TCP }
+          readinessProbe:
+            httpGet: { path: /readyz, port: health }
+          livenessProbe:
+            httpGet: { path: /livez, port: health }
+            periodSeconds: 30
+          volumeMounts:
+            - { name: config, mountPath: /etc/catalog-operator, readOnly: true }
           securityContext:
             {{- include "weebo-portail.containerSecurityContext" . | nindent 12 }}
           resources:
             {{- toYaml .Values.operator.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: catalog-operator-config

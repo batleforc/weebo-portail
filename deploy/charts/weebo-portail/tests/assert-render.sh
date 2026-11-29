@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# Assertions on a rendered chart (task chart:test), RFC 0007 §5.1 and §6.3:
+# Assertions on a rendered chart (task chart:test), RFC 0007 §5.1, §6.2-§6.4:
 #   - no Role/ClusterRole grants `secrets`, the `impersonate` verb or `*`;
-#   - no binding names the portal's ServiceAccount (the portal has no right);
-#   - the portal never mounts a ServiceAccount token.
+#   - no binding names the portal's ServiceAccount (the portal has no right,
+#     §6.P.9), and the only ServiceAccount ever bound is catalog-operator;
+#   - the portal never mounts a ServiceAccount token;
+#   - catalog-reader reads catalog.weebo.io only, and is bound to a Group;
+#   - catalog-index-reader gets the catalog-index ConfigMap, by name, only;
+#   - catalog-operator-grants exists, fails closed, and is bound with Deny;
+#   - the portal's CiliumNetworkPolicy lets nothing out to the Internet
+#     (no FQDN, CIDR or world entity, §6.P.11); the operator has one too.
 # Prints one line per violation and exits with their count (0: clean).
 # Usage: assert-render.sh <rendered.yaml>
 #        assert-render.sh --self-test   (the checks can fail: a fixture that
-#        breaks each rule once must give exactly 7 violations)
+#        breaks each rule once must give exactly 15 violations)
 set -euo pipefail
 
 if [ "${1:-}" = --self-test ]; then
@@ -50,28 +56,95 @@ spec:
     spec:
       serviceAccountName: portal
       containers: [{ name: portal, image: portal }]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: catalog-reader }
+rules:
+  - apiGroups: [catalog.weebo.io]
+    resources: [components]
+    verbs: [get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: catalog-reader, namespace: catalog-public }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: catalog-reader }
+subjects:
+  - { kind: User, name: someone }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: catalog-index-reader, namespace: catalog-public }
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: catalog-operator-grants }
+spec:
+  failurePolicy: Ignore
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: portal, namespace: portal }
+spec:
+  endpointSelector: { matchLabels: { app.kubernetes.io/name: portal } }
+  egress:
+    - toFQDNs: [{ matchName: api.github.com }]
+    - toEntities: [world]
 FIXTURE
   set +e
   "$0" "$fixture" 2>/dev/null
   n=$?
   set -e
-  [ "$n" = 7 ] || { echo "self-test: $n violations in the fixture, expected 7 (secrets, impersonate, * resource, * verb, portal binding, account token, pod token)" >&2; exit 1; }
-  echo "self-test: the 7 violations of the fixture are found"
+  # secrets, impersonate, * resource, * verb, portal binding, account token,
+  # pod token, catalog-reader verb, binding to a non-Group, index-reader
+  # without resourceNames, policy fails open, policy unbound, FQDN egress,
+  # world egress, operator policy missing.
+  [ "$n" = 15 ] || { echo "self-test: $n violations in the fixture, expected 15" >&2; exit 1; }
+  echo "self-test: the 15 violations of the fixture are found"
   exit 0
 fi
 
 violations=$(yq -o=json -I=0 '.' "$1" | jq -rs '
   map(select(. != null)) as $docs
-  | ($docs[] | select(.kind == "Role" or .kind == "ClusterRole") | .rules[]?
+  | def kind($k): $docs[] | select(.kind == $k);
+    def named($k; $n): $docs[] | select(.kind == $k and .metadata.name == $n);
+    def require($k; $n): if any($docs[]; .kind == $k and .metadata.name == $n) then empty else "\($k) \($n) missing" end;
+  ((kind("Role"), kind("ClusterRole")) | .rules[]?
       | ((.resources // [])[] | select(. == "secrets" or . == "*") | "role \(.) resource"),
         ((.verbs // [])[] | select(. == "impersonate" or . == "*") | "role \(.) verb")),
-    ($docs[] | select(.kind == "RoleBinding" or .kind == "ClusterRoleBinding") | .subjects[]?
-      | select(.kind == "ServiceAccount" and .name == "portal") | "binding names the portal account"),
-    ($docs[] | select(.kind == "ServiceAccount" and .metadata.name == "portal")
-      | select(.automountServiceAccountToken != false) | "portal account mounts its token"),
-    ($docs[] | select(.kind == "Deployment" and .metadata.name == "portal")
-      | select(.spec.template.spec.automountServiceAccountToken != false) | "portal pod mounts a token"),
-    (if any($docs[]; .kind == "Deployment" and .metadata.name == "portal") then empty else "portal Deployment missing" end)
+  ((kind("RoleBinding"), kind("ClusterRoleBinding")) | .subjects[]?
+      | select(.kind == "ServiceAccount")
+      | if .name == "portal" then "binding names the portal account"
+        elif .name != "catalog-operator" then "binding names the account \(.name)"
+        else empty end),
+  (named("ServiceAccount"; "portal") | select(.automountServiceAccountToken != false) | "portal account mounts its token"),
+  (named("Deployment"; "portal") | select(.spec.template.spec.automountServiceAccountToken != false) | "portal pod mounts a token"),
+  require("Deployment"; "portal"),
+  require("ClusterRole"; "catalog-reader"),
+  (named("ClusterRole"; "catalog-reader") | .rules[]
+      | select((.apiGroups != ["catalog.weebo.io"])
+               or any(.resources[]; . != "components" and . != "resources")
+               or any(.verbs[]; . != "get" and . != "list" and . != "watch"))
+      | "catalog-reader grants more than catalog reads"),
+  require("RoleBinding"; "catalog-reader"),
+  (named("RoleBinding"; "catalog-reader") | .subjects[] | select(.kind != "Group") | "catalog-reader bound to a \(.kind), not the readers group"),
+  require("Role"; "catalog-index-reader"),
+  (named("Role"; "catalog-index-reader") | .rules[]
+      | select(.resources != ["configmaps"] or .verbs != ["get"] or .resourceNames != ["catalog-index"])
+      | "catalog-index-reader is not get on catalog-index by name"),
+  require("ValidatingAdmissionPolicy"; "catalog-operator-grants"),
+  (named("ValidatingAdmissionPolicy"; "catalog-operator-grants") | select(.spec.failurePolicy != "Fail") | "catalog-operator-grants does not fail closed"),
+  (if any($docs[]; .kind == "ValidatingAdmissionPolicyBinding" and .spec.policyName == "catalog-operator-grants" and (.spec.validationActions | index("Deny")))
+   then empty else "catalog-operator-grants has no Deny binding" end),
+  require("CiliumNetworkPolicy"; "portal"),
+  (named("CiliumNetworkPolicy"; "portal") | .spec.egress[]?
+      | (select(has("toFQDNs") or has("toCIDR") or has("toCIDRSet")) | "portal egress to an address outside the cluster"),
+        ((.toEntities // [])[] | select(. == "world" or . == "all") | "portal egress to entity \(.)")),
+  require("CiliumNetworkPolicy"; "catalog-operator")
 ')
 if [ -n "$violations" ]; then
   printf '%s\n' "$violations" >&2

@@ -1,1 +1,201 @@
-//! Operator outbound adapters: forges, apiserver writes. Empty until lot 1.
+//! Operator outbound adapters (phase 1): the Argo CD Applications read with
+//! the operator's account, and the catalog written in the apiserver.
+
+use std::collections::BTreeMap;
+
+use catalog_api::{
+    CatalogIndex, INDEX_NAME, LABEL_MANAGED_BY, LABEL_SOURCE, MANAGED_BY, Resource, Source,
+};
+use catalog_application::{ApplicationSource, CatalogStore, PortError};
+use catalog_domain::{ApplicationView, Brick, Placement};
+use k8s_openapi::api::core::v1::{ConfigMap, Namespace};
+use kube::api::{
+    Api, ApiResource, DeleteParams, DynamicObject, GroupVersionKind, ListParams, ObjectMeta, Patch,
+    PatchParams,
+};
+use kube::{Client, ResourceExt};
+
+/// Field manager of every server-side apply.
+pub const FIELD_MANAGER: &str = "catalog-operator";
+/// Label of a team namespace (RFC 0007 §4.2, decision O11).
+pub const LABEL_TEAM_NAMESPACE: &str = "platform.weebo.io/team";
+/// One page of a list: the catalog is a few dozen objects (RFC 0007 §10.3).
+const PAGE: u32 = 500;
+
+fn port(e: impl std::fmt::Display) -> PortError {
+    PortError(e.to_string())
+}
+
+/// `applications.argoproj.io` in one namespace.
+pub struct ArgoApplications {
+    api: Api<DynamicObject>,
+}
+
+impl ArgoApplications {
+    pub fn new(client: Client, namespace: &str) -> Self {
+        let gvk = GroupVersionKind::gvk("argoproj.io", "v1alpha1", "Application");
+        let ar = ApiResource::from_gvk(&gvk);
+        Self {
+            api: Api::namespaced_with(client, namespace, &ar),
+        }
+    }
+}
+
+fn status_field(app: &DynamicObject, part: &str) -> Option<String> {
+    app.data
+        .pointer(&format!("/status/{part}/status"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+}
+
+impl ApplicationSource for ArgoApplications {
+    async fn list(&self) -> Result<Vec<ApplicationView>, PortError> {
+        let mut views = Vec::new();
+        let mut params = ListParams::default().limit(PAGE);
+        loop {
+            let page = self.api.list(&params).await.map_err(port)?;
+            views.extend(page.items.iter().map(|app| ApplicationView {
+                name: app.name_any(),
+                labels: app.labels().clone(),
+                sync: status_field(app, "sync"),
+                health: status_field(app, "health"),
+            }));
+            match page.metadata.continue_.filter(|c| !c.is_empty()) {
+                Some(token) => params = params.continue_token(&token),
+                None => return Ok(views),
+            }
+        }
+    }
+}
+
+/// The catalog namespaces and the index.
+pub struct KubeCatalog {
+    client: Client,
+    public_namespace: String,
+    unclaimed_namespace: String,
+}
+
+impl KubeCatalog {
+    pub fn new(client: Client, public_namespace: String, unclaimed_namespace: String) -> Self {
+        Self {
+            client,
+            public_namespace,
+            unclaimed_namespace,
+        }
+    }
+
+    fn namespace(&self, placement: Placement) -> &str {
+        match placement {
+            Placement::Public => &self.public_namespace,
+            Placement::Unclaimed => &self.unclaimed_namespace,
+        }
+    }
+
+    fn resources(&self, placement: Placement) -> Api<Resource> {
+        Api::namespaced(self.client.clone(), self.namespace(placement))
+    }
+}
+
+fn labels(source: Source) -> BTreeMap<String, String> {
+    BTreeMap::from([
+        (LABEL_MANAGED_BY.to_owned(), MANAGED_BY.to_owned()),
+        (LABEL_SOURCE.to_owned(), source.as_str().to_owned()),
+    ])
+}
+
+impl CatalogStore for KubeCatalog {
+    async fn apply(&self, brick: &Brick) -> Result<(), PortError> {
+        let object = Resource {
+            metadata: ObjectMeta {
+                name: Some(brick.name.clone()),
+                labels: Some(labels(brick.spec.source)),
+                ..ObjectMeta::default()
+            },
+            spec: brick.spec.clone(),
+        };
+        self.resources(brick.placement)
+            .patch(
+                &brick.name,
+                &PatchParams::apply(FIELD_MANAGER).force(),
+                &Patch::Apply(&object),
+            )
+            .await
+            .map(drop)
+            .map_err(port)
+    }
+
+    async fn existing(&self, source: Source) -> Result<Vec<(Placement, String)>, PortError> {
+        let selector = format!(
+            "{LABEL_MANAGED_BY}={MANAGED_BY},{LABEL_SOURCE}={}",
+            source.as_str()
+        );
+        let mut found = Vec::new();
+        for placement in [Placement::Public, Placement::Unclaimed] {
+            let params = ListParams::default().labels(&selector).limit(PAGE);
+            let list = self
+                .resources(placement)
+                .list(&params)
+                .await
+                .map_err(port)?;
+            found.extend(list.items.iter().map(|r| (placement, r.name_any())));
+        }
+        Ok(found)
+    }
+
+    async fn delete(&self, placement: Placement, name: &str) -> Result<(), PortError> {
+        match self
+            .resources(placement)
+            .delete(name, &DeleteParams::default())
+            .await
+        {
+            Ok(_) => Ok(()),
+            Err(kube::Error::Api(s)) if s.code == 404 => Ok(()),
+            Err(e) => Err(port(e)),
+        }
+    }
+
+    async fn team_namespaces(&self) -> Result<Vec<String>, PortError> {
+        let api: Api<Namespace> = Api::all(self.client.clone());
+        let list = api
+            .list(&ListParams::default().labels(LABEL_TEAM_NAMESPACE))
+            .await
+            .map_err(port)?;
+        Ok(list.items.iter().map(ResourceExt::name_any).collect())
+    }
+
+    async fn read_index(&self) -> Result<Option<CatalogIndex>, PortError> {
+        let api: Api<ConfigMap> = Api::namespaced(self.client.clone(), &self.public_namespace);
+        let Some(cm) = api.get_opt(INDEX_NAME).await.map_err(port)? else {
+            return Ok(None);
+        };
+        // A ConfigMap created empty by the chart is no index yet.
+        match cm.data {
+            Some(data) if !data.is_empty() => {
+                CatalogIndex::from_data(&data).map(Some).map_err(port)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Server-side apply of `data` on the ConfigMap the chart created: the
+    /// operator holds `patch` on it by name, never `create`.
+    async fn write_index(&self, index: &CatalogIndex) -> Result<(), PortError> {
+        let api: Api<ConfigMap> = Api::namespaced(self.client.clone(), &self.public_namespace);
+        let cm = ConfigMap {
+            metadata: ObjectMeta {
+                name: Some(INDEX_NAME.to_owned()),
+                ..ObjectMeta::default()
+            },
+            data: Some(index.to_data().map_err(port)?),
+            ..ConfigMap::default()
+        };
+        api.patch(
+            INDEX_NAME,
+            &PatchParams::apply(FIELD_MANAGER).force(),
+            &Patch::Apply(&cm),
+        )
+        .await
+        .map(drop)
+        .map_err(port)
+    }
+}

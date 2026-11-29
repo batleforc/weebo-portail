@@ -19,6 +19,11 @@ export default defineConfig(
       },
     },
     rules: {
+      // T9: a descriptor's text is never rendered as HTML.
+      "vue/no-v-html": "error",
+      // The type checker resolves globals (typescript-eslint guidance); eslint's
+      // own pass does not know the DOM inside .vue files.
+      "no-undef": "off",
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-non-null-assertion": "error",
       "@typescript-eslint/consistent-type-assertions": ["error", { assertionStyle: "never" }],

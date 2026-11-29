@@ -1,18 +1,68 @@
-# Lot 0: the two workloads, no right for anyone yet (RFC 0007 §6.3: the
-# portal never gets one; the operator's arrive with lot 1).
+# weebo-portail: the catalog operator and the portal (RFC 0007).
+# The portal never gets a right of its own (RFC 0007 §6.3, decision O3):
+# tests/assert-render.sh fails the render otherwise.
 
-portal:
-  image:
-    repository: ghcr.io/batleforc/weebo-portail
-    tag: ""  # defaults to the chart's appVersion
-  resources:
-    requests: { cpu: 10m, memory: 32Mi }
-    limits: { memory: 128Mi }
+# The catalog namespaces are created by the wrapper chart (weebo-si,
+# 2.argo/helm/portal); this chart only puts its Roles, bindings and the
+# index ConfigMap in them.
+catalog:
+  publicNamespace: catalog-public
+  unclaimedNamespace: catalog-unclaimed
+  # "Tout utilisateur" (decision V1): reads catalog-public and its index.
+  # Every person signed in through Dex is in it; a ServiceAccount is not.
+  publicReadersGroup: "labsso:weebo_user"
+  # Pass interval of the operator; the portal shows its "stale" banner past
+  # three of them (RFC 0007 §4.5).
+  resyncSeconds: 600
 
 operator:
   image:
     repository: ghcr.io/batleforc/weebo-portail-operator
-    tag: ""
+    tag: ""  # defaults to the chart's appVersion
+  # The kit chart's knob (weebo-operator-lib): no Secret in the operator's
+  # ClusterRole. RFC 0007 §6.4 requires false; true fails the render.
+  clusterSecrets: false
+  argocd:
+    enabled: true
+    namespace: argocd
+    # Base of the "Argo CD" link of a brick (https only).
+    url: https://argo.weebo.poc
+  logLevel: info
   resources:
     requests: { cpu: 10m, memory: 64Mi }
     limits: { memory: 256Mi }
+
+portal:
+  image:
+    repository: ghcr.io/batleforc/weebo-portail
+    tag: ""
+  publicUrl: https://portal.weebo.poc
+  auth:
+    issuer: https://dex.weebo.poc
+    clientId: portal
+    # The audience the apiserver accepts (Dex's weebo-kube, trustedPeers).
+    kubeAudience: weebo-kube
+    # Secrets written by the wrapper's ExternalSecrets (Vault mv/portal/*).
+    oidcSecret: portal-oidc         # key: client_secret
+    sessionSecret: portal-session   # key: key (64 bytes or more)
+    # CA that signed dex.weebo.poc, from a ConfigMap of the release
+    # namespace; empty: the image's system roots.
+    caConfigMap: ""
+    caKey: ca.crt
+  kube:
+    apiUrl: https://kubernetes.default.svc
+  logLevel: info
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+# CiliumNetworkPolicy for both pods (RFC 0007 §6.4): the portal reaches the
+# apiserver and Dex, nothing on the Internet; the operator the apiserver
+# only (forges arrive with lot 2). *.weebo.poc is rewritten by CoreDNS to
+# Traefik, so Dex is reached through Traefik's endpoints, not by FQDN.
+networkPolicy:
+  enabled: true
+  traefik:
+    namespace: traefik
+    labels: { app.kubernetes.io/name: traefik }
+    port: "8443"

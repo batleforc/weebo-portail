@@ -77,12 +77,9 @@ dernière, épingle 4.2.0, touché par trois avis *high*.
 
 ## Reste ouvert après le lot 0
 
-- `ui/tsconfig.json` exclut `src/client` : le code généré par HeyApi 0.99
-  ne compile pas avec `exactOptionalPropertyTypes`. Le lot 1, qui importera
-  le client, devra trancher (option du générateur, ou contrôle relâché pour
-  ce dossier seul).
-- Pas encore de route, donc ni Scalar, ni Spectral, ni test de contrat des
-  corps de réponse : ils arrivent avec la première route (lot 1).
-- Le chart n'utilise pas encore `weebo-operator-lib` : il arrive avec les
-  droits de l'opérateur (lot 1).
+- ~~`ui/tsconfig.json` exclut `src/client`~~ : tranché au lot 1 (en-tête
+  `@ts-nocheck` sur le code généré, `docs/briques.md`).
+- ~~Pas encore de route~~ : Scalar et le test de contrat arrivent au lot 1 ;
+  Spectral (`openapi:lint`) reste à brancher.
+- Le chart n'utilise pas `weebo-operator-lib` (voir `docs/briques.md`).
 - Pas de cible de fuzz : aucun analyseur avant le lot 2 (descripteur).

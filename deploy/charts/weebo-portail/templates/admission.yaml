@@ -1,0 +1,53 @@
+{{- $operator := printf "system:serviceaccount:%s:catalog-operator" .Release.Namespace }}
+# catalog-operator-grants (RFC 0007 §5.1, decision V2): RBAC alone lets an
+# account bind anything it holds itself, and the operator holds the catalog's
+# write. This policy refuses its account any Role but catalog reads, any
+# RoleBinding but to catalog-reader or a catalog-share-* Role, and any
+# cluster-wide RBAC object. Fails closed.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: catalog-operator-grants
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [rbac.authorization.k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [roles, rolebindings, clusterroles, clusterrolebindings]
+  matchConditions:
+    - name: catalog-operator-only
+      expression: request.userInfo.username == {{ $operator | squote }}
+  validations:
+    - expression: request.resource.resource in ['roles', 'rolebindings']
+      message: the catalog operator never writes cluster-wide RBAC
+    - expression: >-
+        request.resource.resource != 'roles' ||
+        (has(object.rules) && object.rules.all(r,
+          (has(r.apiGroups) && r.apiGroups == ['catalog.weebo.io'] &&
+           has(r.resources) && r.resources.all(x, x in ['components', 'resources']) &&
+           r.verbs.all(v, v in ['get', 'list', 'watch'])) ||
+          (has(r.apiGroups) && r.apiGroups == [''] &&
+           has(r.resources) && r.resources == ['configmaps'] &&
+           has(r.resourceNames) && r.resourceNames == ['catalog-index'] &&
+           r.verbs == ['get'])))
+      message: a catalog operator Role only reads catalog.weebo.io, or gets catalog-index
+    - expression: >-
+        request.resource.resource != 'rolebindings' ||
+        (object.roleRef.apiGroup == 'rbac.authorization.k8s.io' &&
+         ((object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'catalog-reader') ||
+          (object.roleRef.kind == 'Role' && object.roleRef.name.startsWith('catalog-share-'))))
+      message: a catalog operator RoleBinding only points to catalog-reader or a catalog-share-* Role
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: catalog-operator-grants
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+spec:
+  policyName: catalog-operator-grants
+  validationActions: [Deny]

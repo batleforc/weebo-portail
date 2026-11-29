@@ -16,6 +16,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "*.config.ts"],
-  "exclude": ["src/client"]
+  "include": ["src/**/*.ts", "src/**/*.vue", "*.config.ts"]
 }

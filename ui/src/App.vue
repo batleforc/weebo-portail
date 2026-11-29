@@ -1,9 +1,314 @@
 <script setup lang="ts">
-// Empty shell until lot 1 (page Briques, batlehub-design).
+// The Briques page (RFC 0007 §4.5): who is signed in, the platform bricks,
+// the "stale" banner from the index heartbeat, and every refusal as a panel.
+import { computed, nextTick, onMounted, ref, watchEffect } from "vue";
+import type { Brick, Freshness, Me } from "./client";
+import { fetchBricks, fetchMe, signOut, type Failure } from "./api";
+import BricksTable from "./components/BricksTable.vue";
+import StateMatrix from "./components/StateMatrix.vue";
+import { formatDate, messages as m } from "./messages";
+
+type Phase = "loading" | "ready" | Failure;
+
+const phase = ref<Phase>("loading");
+const me = ref<Me>();
+const bricks = ref<Brick[]>([]);
+const freshness = ref<Freshness>();
+const next = ref<string>();
+const loadingMore = ref(false);
+const announce = ref("");
+
+// Set by /auth/callback when the issuer or the exchange refused.
+const login = new URLSearchParams(window.location.search).get("login");
+const loginPanel = computed(() => {
+  if (login === "denied") {
+    return m.denied;
+  }
+  if (login === "error") {
+    return m.loginError;
+  }
+  return m.signedOut;
+});
+
+const failurePanel = computed(() => {
+  switch (phase.value) {
+    case "notFound":
+      return m.notFound;
+    case "unavailable":
+      return m.unavailable;
+    case "internal":
+      return m.internal;
+    case "loading":
+    case "ready":
+    case "signedOut":
+      return undefined;
+  }
+});
+
+const updatedAt = computed(() => freshness.value?.updatedAt ?? undefined);
+
+// The tab says what the page says (refusals included).
+watchEffect(() => {
+  const panel = phase.value === "signedOut" ? loginPanel.value : failurePanel.value;
+  document.title = `${panel?.title ?? m.bricks.title} · ${m.brand}`;
+});
+
+/** The button that had focus is gone: land on the page's content. */
+async function focusMain(): Promise<void> {
+  await nextTick();
+  document.getElementById("main")?.focus();
+}
+
+async function load(refocus = false): Promise<void> {
+  phase.value = "loading";
+  try {
+    await fetchAll();
+  } finally {
+    if (refocus) {
+      await focusMain();
+    }
+  }
+}
+
+async function fetchAll(): Promise<void> {
+  try {
+    const who = await fetchMe();
+    if (!who.ok) {
+      phase.value = who.failure;
+      return;
+    }
+    me.value = who.value;
+    const page = await fetchBricks();
+    if (!page.ok) {
+      phase.value = page.failure;
+      return;
+    }
+    bricks.value = page.value.items;
+    freshness.value = page.value.catalog ?? undefined;
+    next.value = page.value.next ?? undefined;
+    phase.value = "ready";
+  } catch {
+    phase.value = "unavailable";
+  }
+}
+
+async function loadMore(): Promise<void> {
+  if (next.value === undefined || loadingMore.value) {
+    return;
+  }
+  loadingMore.value = true;
+  announce.value = "";
+  try {
+    const page = await fetchBricks(next.value);
+    if (page.ok) {
+      bricks.value = [...bricks.value, ...page.value.items];
+      next.value = page.value.next ?? undefined;
+      announce.value = m.bricks.loaded(page.value.items.length);
+    } else {
+      phase.value = page.failure;
+    }
+  } catch {
+    phase.value = "unavailable";
+  } finally {
+    loadingMore.value = false;
+  }
+}
+
+async function leave(): Promise<void> {
+  try {
+    await signOut();
+  } finally {
+    me.value = undefined;
+    phase.value = "signedOut";
+    await focusMain();
+  }
+}
+
+onMounted(() => load());
 </script>
 
 <template>
-  <main>
-    <h1>Weebo portail</h1>
+  <a
+    class="skip-link ctl"
+    href="#main"
+  >{{ m.skip }}</a>
+  <header class="masthead">
+    <p class="brand pixel">
+      {{ m.brand }}
+    </p>
+    <nav :aria-label="m.nav">
+      <a
+        class="nav-cell current"
+        href="/"
+        aria-current="page"
+      >{{ m.navBricks }}</a>
+    </nav>
+    <div
+      v-if="me"
+      class="who"
+    >
+      <span class="meta"><span class="visually-hidden">{{ m.signedInAs }} </span>{{ me.email }}</span>
+      <button
+        type="button"
+        class="ctl"
+        @click="leave"
+      >
+        {{ m.signOut }}
+      </button>
+    </div>
+  </header>
+
+  <main
+    id="main"
+    tabindex="-1"
+  >
+    <h1 class="pixel title">
+      {{ m.bricks.title }}
+    </h1>
+
+    <p
+      v-if="phase === 'loading'"
+      role="status"
+      class="meta"
+    >
+      {{ m.loading }}
+    </p>
+
+    <section
+      v-else-if="phase === 'signedOut'"
+      class="panel"
+      :class="{ error: login === 'denied' || login === 'error' }"
+      aria-labelledby="panel-title"
+    >
+      <h2 id="panel-title">
+        {{ loginPanel.title }}
+      </h2>
+      <p>{{ loginPanel.body }}</p>
+      <a
+        class="action"
+        href="/auth/login"
+      >{{ m.signIn }}</a>
+    </section>
+
+    <section
+      v-else-if="failurePanel"
+      class="panel error"
+      role="alert"
+      aria-labelledby="panel-title"
+    >
+      <h2 id="panel-title">
+        {{ failurePanel.title }}
+      </h2>
+      <p>{{ failurePanel.body }}</p>
+      <button
+        type="button"
+        class="ctl"
+        @click="load(true)"
+      >
+        {{ m.retry }}
+      </button>
+    </section>
+
+    <template v-else>
+      <section
+        v-if="freshness?.stale"
+        class="stale"
+        role="status"
+        aria-labelledby="stale-title"
+      >
+        <StateMatrix
+          kind="stale"
+          :word="m.stale.title"
+          aria-hidden="true"
+        />
+        <h2
+          id="stale-title"
+          class="visually-hidden"
+        >
+          {{ m.stale.title }}
+        </h2>
+        <p>{{ updatedAt ? m.stale.body(formatDate(updatedAt)) : m.stale.never }}</p>
+      </section>
+
+      <p
+        v-if="bricks.length === 0"
+        class="panel"
+      >
+        {{ m.bricks.empty }}
+      </p>
+      <BricksTable
+        v-else
+        :bricks="bricks"
+      />
+
+      <p
+        v-if="next"
+        class="more"
+      >
+        <button
+          type="button"
+          class="ctl"
+          :aria-disabled="loadingMore"
+          @click="loadMore"
+        >
+          {{ m.bricks.more }}
+        </button>
+      </p>
+
+      <p
+        class="visually-hidden"
+        role="status"
+      >
+        {{ announce }}
+      </p>
+
+      <footer class="meta foot">
+        {{ updatedAt ? m.updatedAt(formatDate(updatedAt)) : m.neverUpdated }}
+      </footer>
+    </template>
   </main>
 </template>
+
+<style scoped>
+.masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s4);
+  padding: var(--s3) var(--s5);
+  border-bottom: 1px dashed var(--rule-soft);
+}
+.brand { font-size: var(--t-px-md); font-weight: 700; margin: 0; }
+nav { display: flex; border: 1px solid var(--rule-strong); }
+.nav-cell {
+  padding: var(--s2) var(--s3);
+  font-size: var(--t-meta);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  text-decoration: none;
+}
+.nav-cell.current { background: var(--ink); color: var(--ground); font-weight: 700; }
+.who { margin-left: auto; display: flex; align-items: center; gap: var(--s3); min-width: 0; }
+.who .meta { overflow-wrap: anywhere; }
+main { padding: var(--s6) var(--s5); }
+main:focus { outline: none; }
+.title { font-size: var(--t-display); font-weight: 700; line-height: 0.92; margin: 0 0 var(--s5); }
+.stale {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  align-items: baseline;
+  padding: var(--s3) 0;
+  margin-bottom: var(--s5);
+  border-top: 1px solid var(--copper);
+  border-bottom: 1px solid var(--copper);
+}
+.stale p { margin: 0; max-width: 72ch; }
+.more { margin: var(--s4) 0 0; }
+.foot { margin-top: var(--s5); padding-top: var(--s3); border-top: 1px dashed var(--rule-soft); }
+@media (max-width: 900px) {
+  .masthead { padding: var(--s3) var(--s4); }
+  main { padding: var(--s5) var(--s4); }
+}
+</style>

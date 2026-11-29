@@ -1,28 +1,198 @@
-//! `portal` (RFC 0007 §6.3). Only `portal dump-spec` exists before lot 1.
+//! `portal` (RFC 0007 §6.3).
+//! - `portal [--config <file.toml>]` (default `/etc/portal/config.toml`)
+//! - `portal dump-spec`: the OpenAPI spec on stdout (`task recu`).
 
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::get;
+use axum_extra::extract::cookie::Key;
+use portal_auth::{Oidc, OidcConfig, Secret};
+use portal_http::config::{self, Config};
+use portal_http::relay::TokenClients;
+use portal_http::{AppState, AuthLimiter};
+
+const DEFAULT_CONFIG: &str = "/etc/portal/config.toml";
+const KEYS_REFRESH: Duration = Duration::from_secs(600);
+const DISCOVERY_RETRY: Duration = Duration::from_secs(5);
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match args
+    let config_path = match args
         .iter()
         .map(String::as_str)
         .collect::<Vec<_>>()
         .as_slice()
     {
-        ["dump-spec"] => match portal_http::openapi_spec().to_pretty_json() {
-            Ok(json) => {
-                println!("{json}");
-                ExitCode::SUCCESS
-            }
-            Err(e) => {
-                eprintln!("serializing the OpenAPI spec: {e}");
-                ExitCode::FAILURE
-            }
-        },
+        ["dump-spec"] => {
+            return match portal_http::openapi_spec().to_pretty_json() {
+                Ok(json) => {
+                    println!("{json}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("serializing the OpenAPI spec: {e}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        ["--config", path] => (*path).to_owned(),
+        [] => DEFAULT_CONFIG.to_owned(),
         _ => {
-            eprintln!("usage: portal dump-spec");
-            ExitCode::from(2)
+            eprintln!("usage: portal [--config <file.toml>] | portal dump-spec");
+            return ExitCode::from(2);
+        }
+    };
+    tracing_subscriber::fmt()
+        .json()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .init();
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => {
+            tracing::error!(error = %e, "tokio runtime");
+            return ExitCode::FAILURE;
+        }
+    };
+    match runtime.block_on(run(&config_path)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            tracing::error!(error = %e, "portal failed");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn read(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|e| format!("reading {}: {e}", path.display()))
+}
+
+async fn run(config_path: &str) -> Result<(), String> {
+    let text =
+        std::fs::read_to_string(config_path).map_err(|e| format!("reading {config_path}: {e}"))?;
+    let config: Config = config::parse(&text).map_err(|e| e.to_string())?;
+    // At least 64 bytes (RFC 0007 §4.3): no forgeable session.
+    let key = Key::try_from(read(&config.auth.session_key_file)?.as_slice())
+        .map_err(|_| "the session key must hold at least 64 bytes".to_owned())?;
+    let secret = String::from_utf8(read(&config.auth.client_secret_file)?)
+        .map_err(|_| "the client secret is not UTF-8".to_owned())?;
+    let secret = secret.trim().to_owned();
+    if secret.is_empty() {
+        return Err("the client secret is empty".into());
+    }
+    let ca_pem = config.auth.ca_file.as_deref().map(read).transpose()?;
+    let api_url = config
+        .kube
+        .api_url
+        .parse()
+        .map_err(|_| "kube.api_url is not a URL".to_owned())?;
+
+    // Probes first: red until the issuer is known (RFC 0007 §10.2).
+    let ready = Arc::new(AtomicBool::new(false));
+    let health = axum::Router::new()
+        .route("/healthz", get(|| async { "ok" }))
+        .route(
+            "/readyz",
+            get(|State(ready): State<Arc<AtomicBool>>| async move {
+                if ready.load(Ordering::Relaxed) {
+                    (StatusCode::OK, "ok")
+                } else {
+                    (StatusCode::SERVICE_UNAVAILABLE, "issuer not reached")
+                }
+            }),
+        )
+        .with_state(ready.clone());
+    let health_listener = tokio::net::TcpListener::bind(config.server.health_listen)
+        .await
+        .map_err(|e| format!("binding {}: {e}", config.server.health_listen))?;
+    tokio::spawn(async move {
+        if let Err(e) = axum::serve(health_listener, health).await {
+            tracing::error!(error = %e, "health server stopped");
+        }
+    });
+
+    let redirect_uri = format!(
+        "{}/auth/callback",
+        config.server.public_url.trim_end_matches('/')
+    );
+    let oidc = loop {
+        let attempt = Oidc::discover(OidcConfig {
+            issuer: config.auth.issuer.clone(),
+            client_id: config.auth.client_id.clone(),
+            client_secret: Secret::new(secret.clone()),
+            redirect_uri: redirect_uri.clone(),
+            audience: config.auth.kube_audience.clone(),
+            ca_pem: ca_pem.clone(),
+        })
+        .await;
+        match attempt {
+            Ok(oidc) => break Arc::new(oidc),
+            Err(e) => {
+                tracing::warn!(reason = %e, "issuer not reached, retrying");
+                tokio::time::sleep(DISCOVERY_RETRY).await;
+            }
+        }
+    };
+    ready.store(true, Ordering::Relaxed);
+    let refresher = oidc.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(KEYS_REFRESH).await;
+            if let Err(e) = refresher.refresh_keys().await {
+                tracing::warn!(reason = %e, "refreshing the issuer keys");
+            }
+        }
+    });
+
+    let state = AppState {
+        oidc,
+        clients: Arc::new(TokenClients {
+            api_url,
+            ca_file: config.kube.ca_file.clone(),
+        }),
+        key,
+        public_namespace: config.catalog.public_namespace.clone(),
+        limiter: Arc::new(AuthLimiter::default()),
+    };
+    let app = portal_http::app(state, config.server.static_dir.as_deref());
+    let listener = tokio::net::TcpListener::bind(config.server.listen)
+        .await
+        .map_err(|e| format!("binding {}: {e}", config.server.listen))?;
+    tracing::info!(listen = %config.server.listen, "portal listening");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(terminated())
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// SIGTERM (a rollout) or SIGINT: PID 1 in its container ignores them
+/// without a handler.
+async fn terminated() {
+    use tokio::signal::unix::{SignalKind, signal};
+    match (
+        signal(SignalKind::terminate()),
+        signal(SignalKind::interrupt()),
+    ) {
+        (Ok(mut term), Ok(mut int)) => {
+            tokio::select! {
+                _ = term.recv() => {}
+                _ = int.recv() => {}
+            }
+        }
+        _ => {
+            tracing::warn!("no signal handler: the portal stops only when killed");
+            std::future::pending::<()>().await;
         }
     }
 }

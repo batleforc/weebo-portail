@@ -1,0 +1,54 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $traefik := dict "k8s:io.kubernetes.pod.namespace" .Values.networkPolicy.traefik.namespace }}
+{{- $traefik = merge $traefik .Values.networkPolicy.traefik.labels }}
+# RFC 0007 §6.4: the portal reaches the apiserver and Dex (through
+# Traefik), nothing on the Internet (§6.P.11); the operator the apiserver
+# only in phase 1. Both resolve names through kube-dns.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: portal
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: portal
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {{ toJson $traefik }}
+      toPorts:
+        - ports: [{ port: "8080", protocol: TCP }]
+  egress:
+    - toEntities: [kube-apiserver]
+    - toEndpoints:
+        - matchLabels: { "k8s:io.kubernetes.pod.namespace": kube-system, k8s-app: kube-dns }
+      toPorts:
+        - ports: [{ port: "53", protocol: UDP }, { port: "53", protocol: TCP }]
+    - toEndpoints:
+        - matchLabels: {{ toJson $traefik }}
+      toPorts:
+        - ports: [{ port: {{ .Values.networkPolicy.traefik.port | quote }}, protocol: TCP }]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: catalog-operator
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: catalog-operator
+  # An empty rule: nothing comes in (probes come from the node).
+  ingress:
+    - {}
+  egress:
+    - toEntities: [kube-apiserver]
+    - toEndpoints:
+        - matchLabels: { "k8s:io.kubernetes.pod.namespace": kube-system, k8s-app: kube-dns }
+      toPorts:
+        - ports: [{ port: "53", protocol: UDP }, { port: "53", protocol: TCP }]
+{{- end }}

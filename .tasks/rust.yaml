@@ -44,9 +44,9 @@ tasks:
       - mise exec -- cargo run -q -p portal-http --bin portal -- dump-spec > ui/openapi.json
 
   crdgen:
-    desc: "Write the CRDs of catalog-api into deploy/crd/"
+    desc: "Write the CRDs of catalog-api into deploy/crd/ and the chart's crds/"
     cmds:
-      - mise exec -- cargo run -q -p crdgen -- --out deploy/crd
+      - mise exec -- cargo run -q -p crdgen -- --out deploy/crd --out deploy/charts/weebo-portail/crds
 
   audit:rust:
     desc: "RUSTSEC advisories of Cargo.lock (cargo audit, no suppression)"

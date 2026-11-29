@@ -2,3 +2,7 @@
 
 Every project keeps its documentation here, either as plain markdown or as a
 [fumadocs](https://fumadocs.dev/) static site (ask the project owner which one they want).
+
+- [Le socle (lot 0)](socle.md)
+- [La page Briques (lot 1)](briques.md)
+- [Plan d'implémentation](plan-implementation.md), [rapport de nuit](rapport-nuit.md)

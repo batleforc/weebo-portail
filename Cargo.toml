@@ -27,7 +27,17 @@ repository = "https://github.com/batleforc/weebo-portail"
 # RFC 0007 §8 holds the versions chosen at lot 0 for what is not used yet;
 # a dependency enters here with its first user (cargo warns on unused ones).
 [workspace.dependencies]
+# Workspace crates.
+catalog-api = { path = "crates/catalog-api" }
+catalog-domain = { path = "crates/domain" }
+catalog-application = { path = "crates/application" }
+catalog-adapters-inbound = { path = "crates/adapters-inbound" }
+catalog-adapters-outbound = { path = "crates/adapters-outbound" }
+portal-auth = { path = "crates/portal-auth" }
+testkit = { path = "crates/testkit" }
+
 # Shared operator kit, pinned by tag (same as weebo-forgejo).
+weebo-kit-runtime = { git = "https://github.com/weebo-si-operator/weebo-operator-kit", tag = "v0.33.0" }
 weebo-kit-testkit = { git = "https://github.com/weebo-si-operator/weebo-operator-kit", tag = "v0.33.0" }
 
 # The kit's versions: a mismatch links two copies of kube/k8s-openapi.
@@ -39,7 +49,30 @@ anyhow = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net", "signal"] }
 # Portal OpenAPI (weebo-api-contract, axum flavour: axum, utoipa's
 # axum_extras, utoipa-axum and utoipa-scalar join with the first route, lot 1).
-utoipa = "6"
+utoipa = { version = "6", features = ["axum_extras"] }
+utoipa-axum = "0.3"
+utoipa-scalar = { version = "0.4", features = ["axum"] }
+axum = "0.8"
+# PrivateCookieJar: the session cookie, AES-256-GCM (cookie 0.18, RFC 0007 §8).
+axum-extra = { version = "0.12", features = ["cookie-private"] }
+tower = { version = "0.5", features = ["limit", "timeout", "util"] }
+tower-http = { version = "0.7", features = ["fs", "timeout", "compression-gzip"] }
+serde = { version = "1", features = ["derive"] }
+schemars = "1.2"
+jiff = { version = "0.2", features = ["serde"] }
+toml = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+# Dex (portal). rustls only, no redirect followed (set in code).
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
+# ID token verification (RS256 from Dex's JWKS). aws-lc-rs backend: the
+# rust_crypto one pulls `rsa`, under RUSTSEC-2023-0071 with no fix, as does
+# `openidconnect` (RFC 0007 §8 named it; see docs/briques.md).
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
+# Randomness and SHA-256 of the portal (state, nonce, PKCE); already linked by rustls.
+aws-lc-rs = "1"
+base64 = "0.22"
+http-body-util = "0.1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"                      # LANG-UNSAFE; "deny", not "forbid": #[expect(unsafe_code, reason)] must stay possible for FFI

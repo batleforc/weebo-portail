@@ -1,6 +1,7 @@
 # The portal has no Kubernetes identity of its own (RFC 0007 §5.1, §6.3):
 # no token is mounted, and no Role or binding names this account
-# (tests/assert-render.sh).
+# (tests/assert-render.sh). It reaches the apiserver with each user's
+# token, trusting the cluster CA from kube-root-ca.crt.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -10,6 +11,32 @@ metadata:
     {{- include "weebo-portail.labels" . | nindent 4 }}
     app.kubernetes.io/name: portal
 automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: portal-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+    app.kubernetes.io/name: portal
+data:
+  config.toml: |
+    {{- include "weebo-portail.portalConfig" . | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: portal
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+    app.kubernetes.io/name: portal
+spec:
+  selector:
+    app.kubernetes.io/name: portal
+  ports:
+    - { name: http, port: 8080, targetPort: http, protocol: TCP }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -28,6 +55,8 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: portal
+      annotations:
+        checksum/config: {{ include "weebo-portail.portalConfig" . | sha256sum | trunc 16 }}
     spec:
       serviceAccountName: portal
       automountServiceAccountToken: false
@@ -36,7 +65,50 @@ spec:
       containers:
         - name: portal
           image: "{{ .Values.portal.image.repository }}:{{ .Values.portal.image.tag | default .Chart.AppVersion }}"
+          args: [--config, /etc/portal/config.toml]
+          env:
+            - name: RUST_LOG
+              value: {{ .Values.portal.logLevel | quote }}
+          ports:
+            - { name: http, containerPort: 8080, protocol: TCP }
+            - { name: health, containerPort: 8081, protocol: TCP }
+          readinessProbe:
+            httpGet: { path: /readyz, port: health }
+          livenessProbe:
+            httpGet: { path: /healthz, port: health }
+            periodSeconds: 30
+          volumeMounts:
+            - { name: config, mountPath: /etc/portal, readOnly: true }
+            - { name: oidc, mountPath: /run/secrets/oidc, readOnly: true }
+            - { name: session, mountPath: /run/secrets/session, readOnly: true }
+            - { name: kube-ca, mountPath: /run/kube, readOnly: true }
+            {{- if .Values.portal.auth.caConfigMap }}
+            - { name: oidc-ca, mountPath: /run/oidc-ca, readOnly: true }
+            {{- end }}
           securityContext:
             {{- include "weebo-portail.containerSecurityContext" . | nindent 12 }}
           resources:
             {{- toYaml .Values.portal.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: portal-config
+        - name: oidc
+          secret:
+            secretName: {{ .Values.portal.auth.oidcSecret }}
+            items: [{ key: client_secret, path: client_secret }]
+        - name: session
+          secret:
+            secretName: {{ .Values.portal.auth.sessionSecret }}
+            items: [{ key: key, path: key }]
+        # The cluster CA only: the token of the account is not mounted.
+        - name: kube-ca
+          configMap:
+            name: kube-root-ca.crt
+            items: [{ key: ca.crt, path: ca.crt }]
+        {{- if .Values.portal.auth.caConfigMap }}
+        - name: oidc-ca
+          configMap:
+            name: {{ .Values.portal.auth.caConfigMap }}
+            items: [{ key: {{ .Values.portal.auth.caKey }}, path: ca.crt }]
+        {{- end }}

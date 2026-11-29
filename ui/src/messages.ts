@@ -1,0 +1,77 @@
+// French strings of the portal (RFC 0007 §11: French in v1, one file).
+// Condition reasons and brick states stay as their codes (Synced, Healthy).
+
+export const messages = {
+  brand: "Weebo-SI",
+  skip: "Aller au contenu",
+  nav: "Navigation principale",
+  navBricks: "Briques",
+  signIn: "Se connecter",
+  signOut: "Se déconnecter",
+  signedInAs: "Connecté en tant que",
+  signedOut: {
+    title: "Portail de plateforme",
+    body: "Connectez-vous avec votre compte Weebo pour voir les briques de la plateforme.",
+  },
+  denied: {
+    title: "Accès refusé",
+    body: "Votre compte n'a pas accès au portail.",
+  },
+  loginError: {
+    title: "Connexion impossible",
+    body: "Votre session a expiré et la reconnexion a échoué.",
+  },
+  unavailable: {
+    title: "Cluster injoignable",
+    body: "Le cluster ne répond pas. Le catalogue n'est pas lisible pour le moment.",
+  },
+  notFound: {
+    title: "Page introuvable (404)",
+    body: "Cette page n'existe pas, ou vous n'y avez pas accès.",
+  },
+  internal: {
+    title: "Erreur",
+    body: "Le portail n'a pas pu lire le catalogue.",
+  },
+  retry: "Réessayer",
+  loading: "Chargement du catalogue…",
+  bricks: {
+    title: "Briques",
+    caption: (count: number) => `${String(count)} brique${count > 1 ? "s" : ""} de la plateforme, celles qui demandent attention d'abord`,
+    colState: "État",
+    colBrick: "Brique",
+    colSync: "Sync",
+    colHealth: "Santé",
+    colLink: "Lien",
+    linkLabel: (title: string) => `${title} dans Argo CD (nouvel onglet)`,
+    linkText: "Argo CD",
+    ok: "À jour",
+    attention: "À voir",
+    unknown: "inconnu",
+    hidden: (count: number) => `… ${String(count)} autre${count > 1 ? "s" : ""}, toutes`,
+    quietStates: "Synced / Healthy",
+    show: "Afficher",
+    hide: "Masquer",
+    more: "Charger la suite",
+    loaded: (count: number) => `${String(count)} brique${count > 1 ? "s" : ""} de plus chargée${count > 1 ? "s" : ""}`,
+    empty: "Aucune brique publique pour le moment.",
+  },
+  updatedAt: (at: string) => `mis à jour par l'opérateur le ${at}`,
+  neverUpdated: "jamais mis à jour par l'opérateur",
+  stale: {
+    title: "Catalogue périmé",
+    body: (at: string) => `L'opérateur de catalogue n'a rien écrit depuis le ${at}. Ce que vous voyez date de cette heure.`,
+    never: "L'opérateur de catalogue n'a encore rien écrit. Ce que vous voyez peut être incomplet.",
+  },
+} as const;
+
+/** `29/11 à 21:58`, in the viewer's time zone. */
+export function formatDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  const day = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "2-digit" }).format(date);
+  const time = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" }).format(date);
+  return `${day} à ${time}`;
+}
