@@ -11,10 +11,11 @@ Statuts : `Draft`, `In review`, `Accepted`, `Implemented`, `Rejected`,
 | [0007](0007-portail-catalogue.md) | Le portail de plateforme : un catalogue des briques et des projets | Accepted |
 | [0008](0008-catalogue-etendu-sante.md) | Catalogue étendu : interfaces, technologies, santé des projets et accès par onglet | Accepted |
 | [0009](0009-tableau-de-bord.md) | Le tableau de bord : mes workspaces, mes projets, mes CI | Accepted |
+| [0010](0010-self-service.md) | Le self-service : demander un objet de plateforme depuis le portail | Accepted |
 
 Les numéros continuent ceux de
 [weebo-si](https://github.com/batleforc/weebo-si), où ces trois RFC ont été
-écrites avant d'être transmises ici le 2026-11-29. La prochaine est la 0010.
+écrites avant d'être transmises ici le 2026-11-29. La prochaine est la 0011.
 
 Ordre de lecture : la 0007 pose le socle (portail sans privilège, opérateur
 de catalogue), la 0008 et la 0009 s'appuient dessus.

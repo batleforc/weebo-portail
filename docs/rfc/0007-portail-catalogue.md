@@ -23,6 +23,7 @@ superseded-by: []
 | Co-auteur  | Claude Fable 5.2 |
 | Créée      | 2026-11-28, réécrite le 2026-11-29 |
 | Remplace   | — |
+| Amendée    | Q26 par la [RFC 0010](0010-self-service.md), décision 24 (2026-11-29) |
 | Touche     | dépôt `weebo-portail` (nouveau, issu de `weebo-base` : portail et opérateur), `2.argo/helm/portal` (nouveau), la configuration de Dex, `2.argo/app`, les namespaces de team, `0.docs` |
 | Risque     | high (§7) |
 
@@ -1324,7 +1325,7 @@ injoignable.
 | Q11 | Quelle cible GitLab ? | **gitlab.com, dépôt de test public, en phase 3** (2026-11-28) |
 | Q12 | Par quoi la team règle-t-elle ses droits ? | Un CRD déclaratif, lecture seule en v1, refus en V2 (2026-11-28). **Précisée par Q34 et Q37** |
 | Q13 | Avec quelle identité le portail lit-il ? | **Il n'emprunte aucune identité et utilise le jeton de l'utilisateur pour tout, quitte à le faire se reconnecter.** Renverse l'architecture du premier texte (2026-11-29) |
-| Q26 | Qui fait ce qui demande une autre identité ? | **Un opérateur, qui fait toute la synchronisation, avec ses comptes isolés de celui du portail.** Le portail peut garder un jeton en lecture, à condition qu'il ne permette de contourner aucun droit (2026-11-29) |
+| Q26 | Qui fait ce qui demande une autre identité ? | **Un opérateur, qui fait toute la synchronisation, avec ses comptes isolés de celui du portail.** Le portail peut garder un jeton en lecture, à condition qu'il ne permette de contourner aucun droit (2026-11-29). **Amendée par la RFC 0010 (décision 24)** : pour le self-service, le portail tient le temps d'une requête un jeton OAuth2 Forgejo de la personne, jamais gardé |
 | Q27 | Où vit le catalogue ? | **En objets Kubernetes, écrits par l'opérateur** (2026-11-29) |
 | Q28 | Comment la visibilité est-elle appliquée ? | **Par le RBAC Kubernetes, par namespace de team** (2026-11-29) |
 | Q29 | Par où se connecte-t-on ? | **Par Dex, comme Che ; la session est le jeton ; le compte admin reste à part** (2026-11-29) |
