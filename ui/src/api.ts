@@ -1,9 +1,9 @@
 // The portal's API through the generated HeyApi client (weebo-api-contract).
 // Every failure becomes one of a few states the page knows how to show.
 
-import { cloneCheck, getComponent, getDaily, getDashboard, getMe, getResource, getWorkspace, listComponents, listOffers, listResources, listWorkspaces, logout, openPullRequest, renderOffer, teamTodo } from "./client";
+import { cloneCheck, getComponent, getDaily, getDashboard, getIdentity, getMe, getResource, getWorkspace, listComponents, listOffers, listResources, listWorkspaces, logout, openPullRequest, renderOffer, teamTodo } from "./client";
 import { client } from "./client/client.gen";
-import type { BrickDetail, CloneCheck, BrickPage, Daily, FieldProblem, HomeBlocks, Me, Project, ProjectPage, PullRequestStart, RenderError, RenderRequest, Rendered, SelfServicePage, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
+import type { BrickDetail, CloneCheck, BrickPage, Daily, FieldProblem, HomeBlocks, Identity, Me, Project, ProjectPage, PullRequestStart, RenderError, RenderRequest, Rendered, SelfServicePage, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
 
 // Same origin: the session cookie travels by itself (HttpOnly, never read here).
 client.setConfig({ baseURL: window.location.origin });
@@ -30,6 +30,14 @@ function failureOf(status: number | undefined): Failure {
 
 export async function fetchMe(): Promise<Result<Me>> {
   const res = await getMe();
+  if (res.data !== undefined) {
+    return { ok: true, value: res.data };
+  }
+  return { ok: false, failure: failureOf(res.response?.status) };
+}
+
+export async function fetchIdentity(): Promise<Result<Identity>> {
+  const res = await getIdentity();
   if (res.data !== undefined) {
     return { ok: true, value: res.data };
   }

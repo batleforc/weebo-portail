@@ -8,6 +8,7 @@ async function stubApi(): Promise<Plugin> {
   const { memeSvgs } = await import("./src/stub/memes");
   const routes: [RegExp, (m: RegExpMatchArray) => unknown][] = [
     [/^\/api\/v1\/me$/, () => data.me],
+    [/^\/api\/v1\/me\/identity$/, () => data.identity],
     [/^\/api\/v1\/me\/dashboard$/, () => data.home],
     [/^\/api\/v1\/daily$/, () => data.daily],
     [/^\/api\/v1\/me\/workspaces$/, () => data.workspaceList],

@@ -8,6 +8,7 @@
 //   #/briques/<namespace>/<name>[/build|/exploitation] → one brick, its tab
 //   #/teams/<team>/a-faire                    → what a team has to do
 //   #/self-service[/<offer>]                  → the offers, one offer's form (RFC 0010)
+//   #/me                                      → my account: the token and the apiserver's view of it
 
 /** In the order of RFC 0008 §4.5: Code, Build, Interfaces, Déploiement, Exploitation. */
 export type Tab = "code" | "build" | "interfaces" | "deploiement" | "exploitation";
@@ -23,7 +24,8 @@ export type Route =
   | { page: "projects" }
   | { page: "project"; namespace: string; name: string; tab: Tab }
   | { page: "todo"; team: string }
-  | { page: "selfService"; offer?: string | undefined };
+  | { page: "selfService"; offer?: string | undefined }
+  | { page: "me" };
 
 /** A DNS name, as the API checks it; anything else is not a project path. */
 const DNS = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
@@ -37,6 +39,9 @@ export function parseRoute(hash: string): Route {
     if (team !== undefined && TEAM.test(team)) {
       return { page: "todo", team };
     }
+  }
+  if (parts[0] === "me" && parts.length === 1) {
+    return { page: "me" };
   }
   if (parts[0] === "self-service" && parts.length <= 2) {
     const offer = parts[1];

@@ -27,6 +27,7 @@ use catalog_api::{
     WorkspaceUsage,
 };
 use futures::AsyncReadExt;
+use k8s_openapi::api::authentication::v1::{SelfSubjectReview, UserInfo};
 use k8s_openapi::api::authorization::v1::{
     SelfSubjectRulesReview, SelfSubjectRulesReviewSpec, SubjectRulesReviewStatus,
 };
@@ -215,6 +216,16 @@ impl KubeClient {
             .list(&ListParams::default().limit(1))
             .await
             .map(drop)
+    }
+
+    /// Who the apiserver says the viewer is: the user name and the groups
+    /// its own claim mappings made of the token, which is what RBAC decides
+    /// on (the token's `groups` claim is only their source).
+    pub async fn whoami(&self) -> Result<UserInfo, kube::Error> {
+        Api::<SelfSubjectReview>::all(self.0.clone())
+            .create(&PostParams::default(), &SelfSubjectReview::default())
+            .await
+            .map(|r| r.status.and_then(|s| s.user_info).unwrap_or_default())
     }
 
     /// What the viewer may do in `namespace`, to find the objects shared

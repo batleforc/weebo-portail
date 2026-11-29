@@ -32,6 +32,31 @@ pub struct Me {
     pub self_service: bool,
 }
 
+/// Everything the portal knows about the signed-in user, for the « Mon
+/// compte » page: the token's claims, and who the apiserver makes of them.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Identity {
+    pub email: String,
+    /// `preferred_username`; absent when Dex did not send it.
+    pub username: Option<String>,
+    pub sub: Option<String>,
+    /// The token's `groups` claim, as Dex sent it.
+    pub groups: Vec<String>,
+    /// When the session ends (the token's expiry), RFC 3339.
+    pub expires_at: String,
+    /// Who the apiserver says this is; absent when it did not answer.
+    pub cluster: Option<ClusterIdentity>,
+}
+
+/// The identity Kubernetes authorizes: every right is bound to these names.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterIdentity {
+    pub username: String,
+    pub groups: Vec<String>,
+}
+
 /// A platform brick of `catalog-public`.
 #[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -119,6 +144,46 @@ pub async fn get_me(State(state): State<AppState>, viewer: Viewer) -> Result<Jso
         expires_at,
         dashboard: state.dashboard.is_some(),
         self_service: state.self_service.is_some(),
+    }))
+}
+
+/// The signed-in user's identity, in the token and for the apiserver
+#[utoipa::path(
+    get,
+    path = "/me/identity",
+    tag = "session",
+    responses(
+        (status = 200, description = "The token's claims and the apiserver's view of them", body = Identity),
+        (status = 401, description = "No valid session", body = ErrorBody),
+    ),
+    security(("session" = []))
+)]
+pub async fn get_identity(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> Result<Json<Identity>, ApiError> {
+    let expires_at = Timestamp::from_second(viewer.expires_at)
+        .map_err(|_| ApiError::Internal)?
+        .to_string();
+    // The page is for finding out why a read is refused: an apiserver that
+    // does not answer leaves `cluster` out instead of failing it.
+    let cluster = match client(&state, &viewer)?.whoami().await {
+        Ok(user) => Some(ClusterIdentity {
+            username: user.username.unwrap_or_default(),
+            groups: user.groups.unwrap_or_default(),
+        }),
+        Err(error) => {
+            tracing::info!(%error, "self subject review");
+            None
+        }
+    };
+    Ok(Json(Identity {
+        email: viewer.email,
+        username: viewer.username,
+        sub: viewer.sub,
+        groups: viewer.groups,
+        expires_at,
+        cluster,
     }))
 }
 

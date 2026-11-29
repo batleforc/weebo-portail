@@ -7,6 +7,7 @@ import type {
   CloneCheck,
   Daily,
   HomeBlocks,
+  Identity,
   Me,
   Project,
   ProjectCheck,
@@ -27,6 +28,15 @@ const MOUNT =
   'Detected unrecoverable event FailedMount 25 times: MountVolume.MountDevice failed for volume "pvc-1" : rpc error: code = Internal desc = volume pvc-1 is not ready for workloads';
 
 export const me: Me = { email: "max@weebo.internal", groups: ["weebo_user", "weebo_moderator"], expiresAt: new Date(Date.now() + 8 * 3600_000).toISOString(), dashboard: true, selfService: true };
+
+export const identity: Identity = {
+  email: me.email,
+  username: "batleforc",
+  sub: "CgNtYXgSBXdlZWJv",
+  groups: ["weebo_admin", "batleforc"],
+  expiresAt: me.expiresAt,
+  cluster: { username: "labsso:max@weebo.internal", groups: ["labsso:batleforc", "system:authenticated"] },
+};
 
 const ok = (name: string, reason: string): ProjectCheck => ({ name, value: "ok", reason, message: "" });
 

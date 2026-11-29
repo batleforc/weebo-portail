@@ -406,6 +406,21 @@ export const messages = {
     link: (team: string) => `Ce que la team ${team} a à faire`,
     truncated: "La liste est tronquée : la team a plus de projets que ce que le portail lit en une page.",
   },
+  account: {
+    title: "Mon compte",
+    link: "Mon compte",
+    token: "Ce que dit le jeton",
+    cluster: "Qui je suis pour le cluster",
+    clusterNote: "Les droits de lecture du catalogue sont accordés à ce nom et à ces groupes, pas à ceux du jeton.",
+    clusterUnknown: "Le cluster n'a pas répondu : son avis sur ce compte n'est pas connu.",
+    clusterUser: "Utilisateur",
+    email: "Adresse",
+    username: "Nom d'utilisateur",
+    groups: "Groupes",
+    noGroup: "Aucun groupe",
+    none: "Non transmis",
+    expires: "Fin de la session",
+  },
   // RFC 0010 §4.3, §4.5 (phase 1). Kubernetes terms stay as they are.
   selfService: {
     title: "Self-service",

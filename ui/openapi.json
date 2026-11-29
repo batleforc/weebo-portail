@@ -360,6 +360,42 @@
         ]
       }
     },
+    "/api/v1/me/identity": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "The signed-in user's identity, in the token and for the apiserver",
+        "operationId": "get_identity",
+        "responses": {
+          "200": {
+            "description": "The token's claims and the apiserver's view of them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Identity"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/workspaces": {
       "get": {
         "tags": [
@@ -1434,6 +1470,25 @@
           "noClone"
         ]
       },
+      "ClusterIdentity": {
+        "type": "object",
+        "description": "The identity Kubernetes authorizes: every right is bound to these names.",
+        "required": [
+          "username",
+          "groups"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
       "Daily": {
         "type": "object",
         "required": [
@@ -1692,6 +1747,55 @@
           "truncated": {
             "type": "boolean",
             "description": "The read budget was reached: not everything is shown."
+          }
+        }
+      },
+      "Identity": {
+        "type": "object",
+        "description": "Everything the portal knows about the signed-in user, for the « Mon\ncompte » page: the token's claims, and who the apiserver makes of them.",
+        "required": [
+          "email",
+          "groups",
+          "expiresAt"
+        ],
+        "properties": {
+          "cluster": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ClusterIdentity",
+                "description": "Who the apiserver says this is; absent when it did not answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "email": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "When the session ends (the token's expiry), RFC 3339."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The token's `groups` claim, as Dex sent it."
+          },
+          "sub": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`preferred_username`; absent when Dex did not send it."
           }
         }
       },

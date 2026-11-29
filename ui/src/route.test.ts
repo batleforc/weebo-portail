@@ -7,6 +7,8 @@ test("hash routes", () => {
   expect(parseRoute("#/workspaces/weebo-si")).toEqual({ page: "workspace", name: "weebo-si" });
   expect(workspaceHref("weebo-si")).toBe("#/workspaces/weebo-si");
   expect(parseRoute("#/briques")).toEqual({ page: "bricks" });
+  expect(parseRoute("#/me")).toEqual({ page: "me" });
+  expect(parseRoute("#/me/x")).toEqual({ page: "bricks" });
   expect(parseRoute("#/projets")).toEqual({ page: "projects" });
   expect(parseRoute("#/projets/team-weebo/weebodevimage")).toEqual({
     page: "project",

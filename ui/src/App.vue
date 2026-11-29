@@ -4,12 +4,13 @@
 // Briques page, the Projets page and a project's card; a workspace's card; the "stale" banner from the index
 // heartbeat; every refusal as a panel.
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "vue";
-import type { Brick, BrickDetail, Daily, Freshness, HomeBlocks as Blocks, Me, Project, ProjectSummary, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
+import type { Brick, BrickDetail, Daily, Freshness, HomeBlocks as Blocks, Identity, Me, Project, ProjectSummary, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
 import {
   fetchBrick,
   fetchBricks,
   fetchDaily,
   fetchHome,
+  fetchIdentity,
   fetchMe,
   fetchProject,
   fetchProjects,
@@ -28,6 +29,7 @@ import MemeWidget from "./components/MemeWidget.vue";
 import ProjectCard from "./components/ProjectCard.vue";
 import ProjectsTable from "./components/ProjectsTable.vue";
 import StateMatrix from "./components/StateMatrix.vue";
+import MePage from "./components/MePage.vue";
 import TodoPage from "./components/TodoPage.vue";
 import WorkspaceCard from "./components/WorkspaceCard.vue";
 import WorkspacesRail from "./components/WorkspacesRail.vue";
@@ -51,6 +53,7 @@ const projects = ref<ProjectSummary[]>([]);
 const truncated = ref(false);
 const project = ref<Project>();
 const todo = ref<TeamTodo>();
+const identity = ref<Identity>();
 const workspaces = ref<WorkspaceList>();
 const workspace = ref<WorkspaceDetail>();
 const brick = ref<BrickDetail>();
@@ -125,6 +128,8 @@ const pageTitle = computed(() => {
       return m.todo.title(route.value.team);
     case "selfService":
       return m.selfService.title;
+    case "me":
+      return m.account.title;
   }
 });
 
@@ -260,6 +265,16 @@ async function fetchAll(): Promise<void> {
       workspaces.value = list.value;
       // Blocks 2 and 3 never stop the page: unreadable, they are not shown.
       home.value = blocks.ok ? blocks.value : undefined;
+    } else if (r.page === "me") {
+      const who = await fetchIdentity();
+      if (!current()) {
+        return;
+      }
+      if (!who.ok) {
+        phase.value = who.failure;
+        return;
+      }
+      identity.value = who.value;
     } else if (r.page === "selfService") {
       // The page reads its offers itself: nothing to read here.
     } else if (r.page === "todo") {
@@ -401,7 +416,11 @@ onBeforeUnmount(() => {
       v-if="me"
       class="who"
     >
-      <span class="meta"><span class="visually-hidden">{{ m.signedInAs }} </span>{{ me.email }}</span>
+      <a
+        class="meta"
+        href="#/me"
+        :aria-current="route.page === 'me' ? 'page' : undefined"
+      ><span class="visually-hidden">{{ m.signedInAs }} </span>{{ me.email }}<span class="visually-hidden"> — {{ m.account.link }}</span></a>
       <button
         type="button"
         class="ctl"
@@ -473,7 +492,7 @@ onBeforeUnmount(() => {
 
     <template v-else>
       <section
-        v-if="freshness?.stale && route.page !== 'project' && route.page !== 'brick' && route.page !== 'selfService' && !onDashboard"
+        v-if="freshness?.stale && route.page !== 'project' && route.page !== 'brick' && route.page !== 'selfService' && route.page !== 'me' && !onDashboard"
         class="stale"
         role="status"
         aria-labelledby="stale-title"
@@ -525,6 +544,10 @@ onBeforeUnmount(() => {
       <TodoPage
         v-else-if="route.page === 'todo' && todo"
         :todo="todo"
+      />
+      <MePage
+        v-else-if="route.page === 'me' && identity"
+        :identity="identity"
       />
       <SelfServicePage
         v-else-if="route.page === 'selfService'"
@@ -584,7 +607,7 @@ onBeforeUnmount(() => {
       </p>
 
       <footer
-        v-if="route.page !== 'project' && route.page !== 'brick' && route.page !== 'selfService' && !onDashboard"
+        v-if="route.page !== 'project' && route.page !== 'brick' && route.page !== 'selfService' && route.page !== 'me' && !onDashboard"
         class="meta foot"
       >
         {{ updatedAt ? m.updatedAt(formatDate(updatedAt)) : m.neverUpdated }}
