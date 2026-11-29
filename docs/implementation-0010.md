@@ -94,6 +94,32 @@ pas : éteindre la phase 2 ne supprime pas l'application OAuth2, suppression
 
 Phase 3 : voir le tableau plus haut.
 
+## Premier déploiement (2026-11-29, soir)
+
+weebo-si `develop` déploie le portail **`0.1.1`** ; les deux pods tournent,
+l'opérateur fait ses passes sans erreur, `team-weebo` et `team-mobile` sont
+synchronisées. Quatre défauts trouvés et corrigés en déployant :
+
+1. `templates/secrets.yaml` du wrapper weebo-si n'était pas commité (règle
+   `secrets.yaml` du `.gitignore`) : renommé `external-secrets.yaml`.
+2. weebo-portail `0.1.0` liait deux fournisseurs rustls (`ring` par kube,
+   `aws-lc-rs` par reqwest) et paniquait au premier client TLS : `0.1.1`
+   en installe un au démarrage des deux binaires, avec un test.
+3. Argo CD ne faisait pas confiance à `git.weebo.poc` : `inject-certs` sur
+   le repo-server (`1.pulu-conf`, appliqué par `task puluconf:up`).
+4. Cette injection remplace `/etc/ssl/certs` par le bundle seul et cassait
+   `git` pour tous les dépôts : `GIT_SSL_CAINFO` sur le repo-server.
+
+Faits par CRD dans weebo-si : jeton de lecture du catalogue, organisations,
+teams et dépôts `<team>/platform` (`main` protégé). Décision 26 : la durée
+des jetons n'est jamais raccourcie.
+
+Lots allumés : 4 et 8 (« Mes workspaces », `workspaceUsage`), `0f13f7e4`.
+Le kubeconfig admin `weebo-si/0.config/kubeconfig.yaml` sert aux lectures.
+
+Déjà là avant ce soir, sans lien : `che-user-batleforc-test` dégradée
+(depuis le 2026-11-05), `eclipse-che-operator` `OutOfSync` (depuis le 18).
+
 ## Ce qui reste
 
 État au 2026-11-29 au soir : tout est publié (weebo-portail `v0.1.0`,
