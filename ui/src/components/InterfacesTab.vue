@@ -8,6 +8,7 @@ import { safeHref } from "../bricks";
 import { messages } from "../messages";
 import CheckList from "./CheckList.vue";
 import StateMatrix from "./StateMatrix.vue";
+import DotIcon from "./DotIcon.vue";
 
 defineProps<{ project: Project; checks: Project["checks"] }>();
 const t = messages.interfaces;
@@ -77,7 +78,7 @@ const t = messages.interfaces;
                 target="_blank"
                 rel="noopener noreferrer"
                 :aria-label="t.linkLabel(i.name)"
-              >{{ t.linkText }}<span aria-hidden="true"> ↗</span></a>
+              >{{ t.linkText }}<DotIcon name="out" /></a>
             </td>
           </tr>
         </tbody>

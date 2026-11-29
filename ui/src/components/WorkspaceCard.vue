@@ -11,6 +11,7 @@ import { formatDate, formatGio, formatQuantity, messages, resourceName } from ".
 import CheckList from "./CheckList.vue";
 import ClonePanel from "./ClonePanel.vue";
 import WorkspaceState from "./WorkspaceState.vue";
+import DotIcon from "./DotIcon.vue";
 
 const props = defineProps<{ detail: WorkspaceDetail }>();
 const d = messages.dashboard;
@@ -61,7 +62,7 @@ const quotaText = computed(() => {
       target="_blank"
       rel="noopener noreferrer"
       :aria-label="d.openLabel[detail.workspace.open.kind](detail.workspace.name)"
-    >{{ d.open[detail.workspace.open.kind] }}<span aria-hidden="true"> ↗</span></a>
+    >{{ d.open[detail.workspace.open.kind] }}<DotIcon name="out" /></a>
   </p>
 
   <section

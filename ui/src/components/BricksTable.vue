@@ -5,6 +5,7 @@ import { needsAttention, safeHref, sortBricks } from "../bricks";
 import { messages } from "../messages";
 import { brickHref } from "../route";
 import StateMatrix from "./StateMatrix.vue";
+import DotIcon from "./DotIcon.vue";
 
 const props = defineProps<{ bricks: readonly Brick[] }>();
 const t = messages.bricks;
@@ -91,7 +92,7 @@ const folded = computed(() => attention.value.length > 0 && quiet.value.length >
               target="_blank"
               rel="noopener noreferrer"
               :aria-label="t.linkLabel(brick.title)"
-            >{{ t.linkText }}<span aria-hidden="true"> ↗</span></a>
+            >{{ t.linkText }}<DotIcon name="out" /></a>
             <span v-else>{{ t.unknown }}</span>
           </td>
         </tr>

@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-29T12:00:00Z",
+  "title": "Design System: Weebo-SI portail",
+  "extensions": {
+    "inherits": {
+      "baseline": ".claude/skills/batlehub-design/DESIGN.md",
+      "tokens": "ui/src/styles/tokens.css (vendored from batlehub-design upstream 2336695)"
+    },
+    "colorMeta": {
+      "ground": { "role": "neutral", "displayName": "Near-Black Ground", "canonical": "oklch(0.07 0.018 18)", "light": "oklch(0.97 0.008 18)", "tonalRamp": ["oklch(0.15 0.018 18)", "oklch(0.26 0.018 18)", "oklch(0.37 0.018 18)", "oklch(0.48 0.018 18)", "oklch(0.6 0.016 18)", "oklch(0.72 0.014 18)", "oklch(0.84 0.01 18)", "oklch(0.95 0.008 18)"] },
+      "ground-raised": { "role": "neutral", "displayName": "Raised Ground", "canonical": "oklch(0.155 0.022 18)", "light": "oklch(0.935 0.01 18)" },
+      "ground-sunk": { "role": "neutral", "displayName": "Sunk Ground", "canonical": "oklch(0.045 0.014 18)", "light": "oklch(0.99 0.004 18)" },
+      "ink": { "role": "neutral", "displayName": "Ink", "canonical": "oklch(0.93 0.018 25)", "light": "oklch(0.2 0.022 20)", "tonalRamp": ["oklch(0.15 0.018 25)", "oklch(0.26 0.018 25)", "oklch(0.37 0.018 25)", "oklch(0.48 0.018 25)", "oklch(0.6 0.018 25)", "oklch(0.72 0.018 25)", "oklch(0.84 0.018 25)", "oklch(0.95 0.012 25)"] },
+      "ink-dim": { "role": "neutral", "displayName": "Dim Ink", "canonical": "oklch(0.62 0.045 30)", "light": "oklch(0.44 0.04 25)" },
+      "rule-soft": { "role": "neutral", "displayName": "Soft Rule", "canonical": "oklch(0.34 0.03 25)", "light": "oklch(0.8 0.02 25)" },
+      "rule-strong": { "role": "neutral", "displayName": "Strong Rule", "canonical": "oklch(0.52 0.06 25)", "light": "oklch(0.62 0.05 25)" },
+      "accent": { "role": "primary", "displayName": "Crimson", "canonical": "oklch(0.65 0.235 25)", "light": "oklch(0.52 0.21 25)", "tonalRamp": ["oklch(0.15 0.06 25)", "oklch(0.26 0.1 25)", "oklch(0.37 0.14 25)", "oklch(0.48 0.18 25)", "oklch(0.6 0.22 25)", "oklch(0.72 0.17 25)", "oklch(0.84 0.09 25)", "oklch(0.95 0.025 25)"] },
+      "accent-ink": { "role": "neutral", "displayName": "Counter-Ink", "canonical": "oklch(0.1 0.02 18)", "light": "oklch(0.99 0.004 18)" },
+      "copper": { "role": "secondary", "displayName": "Copper", "canonical": "oklch(0.72 0.14 52)", "light": "oklch(0.5 0.12 52)", "tonalRamp": ["oklch(0.15 0.04 52)", "oklch(0.26 0.06 52)", "oklch(0.37 0.08 52)", "oklch(0.48 0.11 52)", "oklch(0.6 0.13 52)", "oklch(0.72 0.14 52)", "oklch(0.84 0.08 52)", "oklch(0.95 0.025 52)"] },
+      "focus": { "role": "tertiary", "displayName": "Amber Focus", "canonical": "oklch(0.85 0.16 85)", "light": "oklch(0.55 0.11 85)" }
+    },
+    "typographyMeta": {
+      "section-head": { "displayName": "Section head", "purpose": "The queue's h2, the brand, and a visible H1. Never a poster." },
+      "group-head": { "displayName": "Group head", "purpose": "Queue h3 groups, rail headings, the « Du jour » label." },
+      "row": { "displayName": "Row", "purpose": "Names, phrases, command-bar labels, the band message." },
+      "body": { "displayName": "Body", "purpose": "Default text." },
+      "meta": { "displayName": "Meta", "purpose": "State words, summaries, nav cells, controls, the author." }
+    },
+    "shadows": [
+      { "name": "action-hover-ring", "value": "0 0 0 2px var(--ground), 0 0 0 3px var(--accent)", "purpose": "Hover on the one filled action (baseline Flat-At-Rest Rule)." }
+    ],
+    "motion": [
+      { "name": "resolve", "value": "520ms cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Inherited: the one authored motion, an artifact resolving. Off under reduced motion." }
+    ],
+    "breakpoints": [
+      { "name": "row-collapse", "value": "720px" },
+      { "name": "band-stack", "value": "900px" },
+      { "name": "home-one-column", "value": "1024px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Filled action",
+      "kind": "button",
+      "refersTo": "control-primary",
+      "description": "The view's one crimson fill; on the home page, the first failed workspace's start.",
+      "html": "<a class=\"ds-ctl ds-ctl-primary\" href=\"#\">Démarrer<svg class=\"ds-dot\" viewBox=\"0 0 16 16\" width=\"14\" height=\"14\" aria-hidden=\"true\"><rect x=\"6\" y=\"3\" width=\"2\" height=\"2\"/><rect x=\"8\" y=\"3\" width=\"2\" height=\"2\"/><rect x=\"10\" y=\"3\" width=\"2\" height=\"2\"/><rect x=\"12\" y=\"3\" width=\"2\" height=\"2\"/><rect x=\"12\" y=\"5\" width=\"2\" height=\"2\"/><rect x=\"12\" y=\"7\" width=\"2\" height=\"2\"/><rect x=\"12\" y=\"9\" width=\"2\" height=\"2\"/><rect x=\"10\" y=\"5\" width=\"2\" height=\"2\"/><rect x=\"8\" y=\"7\" width=\"2\" height=\"2\"/><rect x=\"6\" y=\"9\" width=\"2\" height=\"2\"/><rect x=\"4\" y=\"11\" width=\"2\" height=\"2\"/></svg></a>",
+      "css": ".ds-ctl { display: inline-block; font-family: var(--face-text); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; text-decoration: none; padding: 8px 12px; border: 1px solid var(--rule-strong); border-radius: 0; background: transparent; color: var(--ink-dim); cursor: pointer; white-space: nowrap; } .ds-ctl-primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); } .ds-ctl-primary:hover { box-shadow: 0 0 0 2px var(--ground), 0 0 0 3px var(--accent); } .ds-ctl:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; } .ds-dot { display: inline-block; vertical-align: -2px; fill: currentColor; shape-rendering: crispEdges; margin-left: 4px; }"
+    },
+    {
+      "name": "Control",
+      "kind": "button",
+      "refersTo": "control",
+      "description": "Every other gesture: open, check, next.",
+      "html": "<button type=\"button\" class=\"ds-ctl2\">Ouvrir</button>",
+      "css": ".ds-ctl2 { font-family: var(--face-text); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; padding: 8px 12px; border: 1px solid var(--rule-strong); border-radius: 0; background: transparent; color: var(--ink-dim); cursor: pointer; } .ds-ctl2:hover { color: var(--ink); border-color: var(--ink-dim); } .ds-ctl2:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }"
+    },
+    {
+      "name": "Command bar",
+      "kind": "input",
+      "refersTo": "command-input",
+      "description": "« Aller à… » combobox, Ctrl K; filters projects, workspaces and bricks in place.",
+      "html": "<div class=\"ds-cmd\"><input class=\"ds-cmd-input\" placeholder=\"Aller à…\" aria-label=\"Aller à\"><kbd class=\"ds-cmd-kbd\">Ctrl K</kbd><ul class=\"ds-cmd-list\"><li class=\"ds-cmd-opt ds-on\"><span>portail</span><span class=\"ds-cmd-detail\">weebo</span><span class=\"ds-cmd-kind\">Projet</span></li><li class=\"ds-cmd-opt\"><span>portail-dev</span><span class=\"ds-cmd-detail\">workspace</span><span class=\"ds-cmd-kind\">Workspace</span></li></ul></div>",
+      "css": ".ds-cmd { position: relative; max-width: 560px; font-family: var(--face-text); } .ds-cmd-input { width: 100%; box-sizing: border-box; font: inherit; font-size: 15px; color: var(--ink); background: var(--ground); border: 1px solid var(--rule-strong); border-radius: 0; padding: 8px 72px 8px 12px; caret-color: var(--accent); } .ds-cmd-input::placeholder { color: var(--ink-dim); } .ds-cmd-input:hover { border-color: var(--ink-dim); } .ds-cmd-input:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-color: var(--ink); } .ds-cmd-kbd { position: absolute; right: 8px; top: 18px; translate: 0 -50%; font: inherit; font-size: 12px; letter-spacing: 0.1em; color: var(--ink-dim); border: 1px solid var(--rule-soft); padding: 0 4px; } .ds-cmd-list { list-style: none; margin: -1px 0 0; padding: 0; background: var(--ground); border: 1px solid var(--ink); } .ds-cmd-opt { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: baseline; padding: 8px 12px; border-bottom: 1px dashed var(--rule-soft); font-size: 15px; color: var(--ink); cursor: pointer; } .ds-cmd-opt:last-child { border-bottom: 0; } .ds-cmd-detail, .ds-cmd-kind { font-size: 12px; color: var(--ink-dim); } .ds-cmd-kind { letter-spacing: 0.1em; text-transform: uppercase; } .ds-on, .ds-cmd-opt:hover { background: var(--ink); color: var(--ground); } .ds-on .ds-cmd-detail, .ds-on .ds-cmd-kind { color: var(--ground); }"
+    },
+    {
+      "name": "Navigation",
+      "kind": "nav",
+      "refersTo": "nav-cell-current",
+      "description": "Segmented strip; the current cell is inverted.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-cell ds-cur\" href=\"#\">Accueil</a><a class=\"ds-nav-cell\" href=\"#\">Projets</a><a class=\"ds-nav-cell\" href=\"#\">Briques</a></nav>",
+      "css": ".ds-nav { display: inline-flex; border: 1px solid var(--rule-strong); } .ds-nav-cell { padding: 8px 12px; font-family: var(--face-text); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-dim); text-decoration: none; } .ds-nav-cell:hover { color: var(--ink); } .ds-nav-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; } .ds-cur { background: var(--ink); color: var(--ground); font-weight: 700; }"
+    },
+    {
+      "name": "« Du jour » band",
+      "kind": "custom",
+      "refersTo": "daily-band",
+      "description": "The one ink strip, under the header; raised ground with a rule in the dark rendition.",
+      "html": "<aside class=\"ds-band\" aria-label=\"Du jour\"><span class=\"ds-band-tag\" aria-hidden=\"true\">Du jour</span><p class=\"ds-band-msg\">Maintenance Longhorn ce soir à 20 h.</p><span class=\"ds-band-by\">par admin</span></aside>",
+      "css": ".ds-band { display: flex; align-items: baseline; gap: 16px; padding: 12px 24px; background: var(--ink); color: var(--ground); font-family: var(--face-text); } .ds-band-tag { font-family: var(--face-display); font-size: 16px; letter-spacing: 0.04em; flex: none; } .ds-band-msg { margin: 0; font-size: 15px; max-width: 110ch; } .ds-band-by { margin-left: auto; flex: none; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; } @media not (prefers-color-scheme: light) { .ds-band { background: var(--ground-raised); color: var(--ink); border-bottom: 1px solid var(--rule-strong); } }"
+    },
+    {
+      "name": "Triage queue row",
+      "kind": "custom",
+      "refersTo": "row",
+      "description": "State matrix + word | the thing, phrase, detail | one gesture at the right edge.",
+      "html": "<ul class=\"ds-rows\"><li class=\"ds-row\"><span class=\"ds-state ds-todo\"><span class=\"ds-mx ds-coarse\" aria-hidden=\"true\"><i class=\"ds-lit\"></i><i class=\"ds-lit\"></i><i class=\"ds-lit\"></i><i></i></span>À faire</span><div class=\"ds-what\"><a class=\"ds-name\" href=\"#\">portail-dev</a><span class=\"ds-text\">Le workspace a échoué</span><span class=\"ds-detail\">Volume plein à 98 %</span></div><div class=\"ds-act\"><a class=\"ds-ctl3\" href=\"#\">Démarrer</a></div></li><li class=\"ds-row\"><span class=\"ds-state ds-watch\"><span class=\"ds-mx ds-fine\" aria-hidden=\"true\"><i class=\"ds-lit\"></i><i class=\"ds-lit\"></i><i class=\"ds-lit\"></i><i class=\"ds-lit\"></i><i></i><i class=\"ds-lit\"></i><i class=\"ds-lit\"></i><i class=\"ds-lit\"></i><i class=\"ds-lit\"></i></span>À surveiller</span><div class=\"ds-what\"><a class=\"ds-name\" href=\"#\">catalogue</a><span class=\"ds-text\">Miroir en retard</span></div><div class=\"ds-act\"></div></li></ul>",
+      "css": ".ds-rows { list-style: none; margin: 0; padding: 0; font-family: var(--face-text); color: var(--ink); } .ds-row { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr) auto; gap: 16px; align-items: baseline; padding: 12px 0; border-bottom: 1px dashed var(--rule-soft); } .ds-state { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; } .ds-todo { color: var(--accent); } .ds-watch { color: var(--copper); } .ds-mx { display: inline-grid; gap: 1px; } .ds-coarse { grid-template-columns: repeat(2, 8px); grid-auto-rows: 8px; } .ds-fine { grid-template-columns: repeat(3, 5px); grid-auto-rows: 5px; } .ds-mx i { background: currentColor; opacity: 0.18; } .ds-mx i.ds-lit { opacity: 1; } .ds-what { display: flex; flex-wrap: wrap; column-gap: 12px; row-gap: 4px; align-items: baseline; min-width: 0; } .ds-name { font-size: 15px; color: var(--accent); } .ds-text { font-size: 15px; } .ds-detail { flex-basis: 100%; font-size: 12px; color: var(--ink-dim); } .ds-act { display: flex; justify-content: flex-end; } .ds-ctl3 { font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; text-decoration: none; padding: 8px 12px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); } .ds-ctl3:hover { box-shadow: 0 0 0 2px var(--ground), 0 0 0 3px var(--accent); } .ds-ctl3:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }"
+    },
+    {
+      "name": "Meme of the day",
+      "kind": "card",
+      "refersTo": "rail",
+      "description": "Same-origin still image, required alt, author and « Suivant »; no animated images.",
+      "html": "<section class=\"ds-meme\"><h2 class=\"ds-meme-h\">Meme du jour</h2><figure class=\"ds-meme-fig\"><div class=\"ds-meme-img\" role=\"img\" aria-label=\"Un chat devant un terminal\"></div><figcaption class=\"ds-meme-cap\"><span>par admin</span><button type=\"button\" class=\"ds-meme-next\">Suivant</button></figcaption></figure></section>",
+      "css": ".ds-meme { max-width: 400px; font-family: var(--face-text); color: var(--ink); } .ds-meme-h { font-family: var(--face-display); font-size: 16px; letter-spacing: 0.04em; margin: 0; padding: 24px 0 8px; border-bottom: 1px solid var(--rule-strong); } .ds-meme-fig { margin: 12px 0 0; border: 1px solid var(--rule-strong); } .ds-meme-img { aspect-ratio: 400 / 240; background: var(--ground-raised); } .ds-meme-cap { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; border-top: 1px dashed var(--rule-soft); font-size: 12px; color: var(--ink-dim); } .ds-meme-next { font: inherit; letter-spacing: 0.1em; text-transform: uppercase; padding: 8px 12px; border: 1px solid var(--rule-strong); background: transparent; color: var(--ink-dim); cursor: pointer; } .ds-meme-next:hover { color: var(--ink); border-color: var(--ink-dim); } .ds-meme-next:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Morning Answer",
+    "overview": "The portal is **batlehub-design, inherited whole**. Its tokens, both renditions, the two faces, the dot grid and every Named Rule live in the house baseline (`.claude/skills/batlehub-design/DESIGN.md`, tokens vendored into `ui/src/styles/tokens.css` at upstream 2336695). This file does not restate them. The baseline governs anything not written here; where this file decides something, the portal follows this file. The frontmatter mirrors the vendored dark rendition, which is the default, so the tooling has something to render. Refresh the values from the skill, never by editing them here. The light rendition's values are in the sidecar.\n\nWhat the portal adds is one composition idea: the first screen answers \"what blocks me today\" before it shows any inventory. One triaged queue owns the left column. A narrow rail holds what you own and a small daily ritual. A command field sits always at hand in the header. The page title never takes the first viewport. The one extension to the material is a single strip of ink (or of raised ground) carrying the admin's message of the day.",
+    "keyCharacteristics": [
+      "Baseline tokens, faces, zero radius and Named Rules, inherited by reference.",
+      "The home is a queue with a 400px rail, split by a dashed vertical rule.",
+      "State is pattern, word and hue together. À faire is crimson, à surveiller is copper.",
+      "Exactly one filled action per view.",
+      "Icons are figures on the 16px dot grid, never glyphs."
+    ],
+    "rules": [
+      { "name": "The Queue Hue Rule", "body": "In a triage row, à faire is always crimson on the coarse 2×2 matrix (three of four cells lit) and à surveiller is always copper on the fine 3×3 matrix (eight of nine lit), with the word written beside it. A queue row never carries a hue without its matrix and its word.", "section": "colors" },
+      { "name": "The No-Poster H1 Rule", "body": "Every page has one H1. On the home page and on the subject pages (project, brick, workspace) it is visually hidden, because the subject's own card or the queue is the first thing worth seeing. Where it is shown, it is a 24px section head, never the baseline's 56–72px display step. No portal page opens on a title poster.", "section": "typography" },
+      { "name": "The Queue-First Rule", "body": "On the home page the left column is the triaged answer and nothing else. Inventory (my workspaces) and the ritual (the meme) live in the rail, and the rail never comes before the queue in source order or on a narrow screen.", "section": "layout" },
+      { "name": "The One Filled Action Rule", "body": "A view carries exactly one crimson fill. On the home page it is the start of the **first failed workspace** in the queue. Every other gesture is a control, including the other workspaces' starts. If no workspace has failed, the home page has no fill.", "section": "components" },
+      { "name": "The No-Glyph Icon Rule", "body": "An arrow, lock or tick is a DotIcon figure, never a Unicode character or an icon font. A new icon is a new cell list on the 16px grid.", "section": "components" }
+    ],
+    "dos": [
+      "**Do** inherit every token, face and Named Rule from batlehub-design. Write here only what the portal changes or adds.",
+      "**Do** give each home queue row its state matrix and word, the thing, its detail and exactly one gesture at the right edge.",
+      "**Do** keep one crimson fill per view. On the home page it is the first failed workspace's start.",
+      "**Do** split the home page into queue | 400px rail on a dashed vertical rule, collapsing to one column at 1024px and below.",
+      "**Do** carry the « Du jour » band on ink in light and on raised ground with a solid rule in dark.",
+      "**Do** open the command bar with Ctrl K only."
+    ],
+    "donts": [
+      "**Don't** show a page H1 as a poster. Hide it on home and on subject pages, and keep any visible one at 24px.",
+      "**Don't** add a single-key keyboard shortcut.",
+      "**Don't** use a glyph or an icon font as an icon. Use DotIcon.",
+      "**Don't** serve a meme from another origin, without alt text, or animated.",
+      "**Don't** add a hue for a fifth condition. À faire is crimson (`blocked`) and à surveiller is copper."
+    ]
+  }
+}

@@ -5,6 +5,7 @@
 import type { ProjectOperations } from "../client";
 import { safeHref } from "../bricks";
 import { messages } from "../messages";
+import DotIcon from "./DotIcon.vue";
 
 defineProps<{ operations: ProjectOperations; name: string }>();
 const t = messages.operations;
@@ -22,7 +23,7 @@ const t = messages.operations;
           target="_blank"
           rel="noopener noreferrer"
           :aria-label="t.linkLabel(name)"
-        >{{ t.link }}<span aria-hidden="true"> ↗</span></a>
+        >{{ t.link }}<DotIcon name="out" /></a>
       </p>
       <p class="meta">
         {{ t.note }}

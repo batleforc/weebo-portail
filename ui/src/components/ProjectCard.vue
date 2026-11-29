@@ -21,6 +21,7 @@ import CheckList from "./CheckList.vue";
 import InterfacesTab from "./InterfacesTab.vue";
 import OperationsTab from "./OperationsTab.vue";
 import StateMatrix from "./StateMatrix.vue";
+import DotIcon from "./DotIcon.vue";
 
 defineProps<{ project: Project; tab: Tab }>();
 const t = messages.project;
@@ -155,7 +156,7 @@ function kindLine(p: Project): string {
         :class="{ current: tab === k }"
         :href="projectHref(project.namespace, project.name, k)"
         :aria-current="tab === k ? 'page' : undefined"
-      >{{ messages.tabs[k] }}<template v-if="restricted(k)"><span aria-hidden="true"> 🔒</span><span class="visually-hidden"> ({{ messages.tabs.restricted }})</span></template></a>
+      >{{ messages.tabs[k] }}<template v-if="restricted(k)"><DotIcon name="lock" /><span class="visually-hidden"> ({{ messages.tabs.restricted }})</span></template></a>
     </nav>
 
     <BuildTab
@@ -236,7 +237,7 @@ function kindLine(p: Project): string {
                   target="_blank"
                   rel="noopener noreferrer"
                   :aria-label="messages.deploy.linkLabel(d.name)"
-                >{{ d.name }}<span aria-hidden="true"> ↗</span></a>
+                >{{ d.name }}<DotIcon name="out" /></a>
                 <template v-else>
                   {{ d.name }}
                 </template>
@@ -304,7 +305,7 @@ function kindLine(p: Project): string {
                   target="_blank"
                   rel="noopener noreferrer"
                   :aria-label="t.repoLabel(l.slug, l.forge)"
-                >{{ l.slug }}<span aria-hidden="true"> ↗</span></a>
+                >{{ l.slug }}<DotIcon name="out" /></a>
                 <template v-else>
                   {{ l.slug }}
                 </template>
@@ -464,7 +465,7 @@ function kindLine(p: Project): string {
               target="_blank"
               rel="noopener noreferrer"
               :aria-label="t.linkLabel(l.title ?? l.url)"
-            >{{ l.title ?? l.url }}<span aria-hidden="true"> ↗</span></a>
+            >{{ l.title ?? l.url }}<DotIcon name="out" /></a>
             <template v-else>
               {{ l.title ?? l.url }}
             </template>

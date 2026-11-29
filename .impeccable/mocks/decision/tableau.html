@@ -1,0 +1,53 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--g:oklch(.97 .008 18);--gr:oklch(.935 .01 18);--ink:oklch(.2 .022 20);--dim:oklch(.44 .04 25);--rs:oklch(.8 .02 25);--rS:oklch(.62 .05 25);--acc:oklch(.52 .21 25);--cop:oklch(.5 .12 52)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1440px;height:900px;overflow:hidden;background:var(--g);color:var(--ink);font:13px/1.5 "JetBrains Mono",monospace}
+.px{font-family:Silkscreen,monospace;text-transform:uppercase}
+header{display:flex;align-items:center;gap:24px;padding:12px 40px;border-bottom:1px dashed var(--rs)}
+header .brand{font-size:24px}
+nav a{padding:8px 12px;border:1px solid var(--rS);margin-left:-1px;color:var(--dim);text-decoration:none;font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+nav a.on{background:var(--ink);color:var(--g);border-color:var(--ink)}
+header .me{margin-left:auto;color:var(--dim);font-size:12px;letter-spacing:.08em}
+.dot{display:inline-grid;grid-template-columns:repeat(3,4px);gap:1px;vertical-align:middle;margin-right:6px}.dot i{width:4px;height:4px;background:currentColor}
+.coarse{grid-template-columns:repeat(2,6px)}.coarse i{width:6px;height:6px}
+.todo{color:var(--acc)}.watch{color:var(--cop)}.ok{color:var(--ink)}
+a.l{color:var(--acc);text-decoration:underline;text-underline-offset:3px}
+.btn{border:1px solid var(--rS);padding:6px 12px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink);white-space:nowrap}
+.btn.p{background:var(--acc);color:oklch(.99 .004 18);border-color:var(--acc)}
+.meta{color:var(--dim);font-size:12px}
+</style></head><body>
+<header><span class="px brand">Weebo-SI</span><nav><a class="on">Accueil</a><a>Projets</a><a>Briques</a></nav><span class="me">MAX@WEEBO.INTERNAL · MER. 29 NOV. 08:42</span><span class="btn">Se déconnecter</span></header>
+<style>
+.strip{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--rS)}
+.strip div{padding:16px 40px;border-right:1px dashed var(--rs)}.strip div:last-child{border:0}
+.strip b{display:block;font-family:Silkscreen;font-size:40px;line-height:1}
+.bar{display:flex;align-items:center;gap:16px;padding:16px 40px}
+.bar h1{font-family:Silkscreen;font-size:24px;text-transform:uppercase;margin-right:auto}
+.seg a{padding:6px 12px;border:1px solid var(--rS);margin-left:-1px;font-size:12px;text-transform:uppercase;letter-spacing:.08em}.seg a.on{background:var(--ink);color:var(--g)}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-weight:400;font-size:12px;color:var(--dim);letter-spacing:.08em;text-transform:uppercase;padding:8px 12px;border-bottom:1px solid var(--rS)}
+th:first-child,td:first-child{padding-left:40px}th:last-child,td:last-child{padding-right:40px;text-align:right}
+td{padding:12px;border-bottom:1px dashed var(--rs);font-size:15px;vertical-align:top}
+td small{display:block;font-size:12px;color:var(--dim)}
+tr.sep td{padding:6px 40px;font-size:12px;color:var(--dim);letter-spacing:.08em;text-transform:uppercase;background:var(--gr)}
+</style>
+<section class="strip">
+<div class="todo"><b>3</b><span class="meta">à faire</span></div>
+<div class="watch"><b>4</b><span class="meta">à surveiller</span></div>
+<div class="todo"><b>2</b><span class="meta">CI en échec</span></div>
+<div><b>4</b><span class="meta">workspaces · 2 en marche</span></div>
+</section>
+<div class="bar"><h1>Ce matin</h1><span class="seg"><a class="on">Tout</a><a>Moi</a><a>Ma team</a><a>Plateforme</a></span></div>
+<table>
+<tr><th>Gravité</th><th>Quoi</th><th>Où</th><th>Depuis</th><th>Geste</th></tr>
+<tr><td class="todo"><span class="dot coarse"><i></i><i></i><i></i><i></i></span>À faire</td><td>Workspace en échec : le volume n'a pas pu être monté<small>FailedMount · pvc-1 not ready for workloads</small></td><td><a class="l">weebodevimagekubedock</a><small>workspace</small></td><td>08:12</td><td><span class="btn">Vérifier le clone</span> <span class="btn p">Démarrer ↗</span></td></tr>
+<tr><td class="todo"><span class="dot coarse"><i></i><i></i><i></i><i></i></span>À faire</td><td>CI en échec : build-image<small>main · 3f9c2a1</small></td><td><a class="l">weebodevimage</a><small>team weebo</small></td><td>07:58</td><td><span class="btn">Voir la CI ↗</span></td></tr>
+<tr><td class="todo"><span class="dot coarse"><i></i><i></i><i></i><i></i></span>À faire</td><td>Application Argo CD dégradée<small>che-user-batleforc-test · OutOfSync</small></td><td><a class="l">weebodevimage</a><small>team weebo</small></td><td>hier</td><td><span class="btn">Déploiement ↗</span></td></tr>
+<tr class="sep"><td colspan="5">À surveiller</td></tr>
+<tr><td class="watch"><span class="dot coarse"><i></i><i></i><i></i><i></i></span>Surveiller</td><td>Volume presque plein · 93 %<small>storage-weebo-portail · 20 Gio</small></td><td><a class="l">weebo-portail</a><small>workspace</small></td><td>—</td><td><span class="btn">Ouvrir ↗</span></td></tr>
+<tr><td class="watch"><span class="dot coarse"><i></i><i></i><i></i><i></i></span>Surveiller</td><td>Miroir en retard : github pas au même commit<small>1b0e9d4 ≠ 3f9c2a1</small></td><td><a class="l">weebo-portail</a><small>team weebo</small></td><td>—</td><td><span class="btn">Code</span></td></tr>
+<tr><td class="watch"><span class="dot coarse"><i></i><i></i><i></i><i></i></span>Surveiller</td><td>Arrêté depuis 41 jours, contrat de plateforme dépassé</td><td><a class="l">weebo-si</a><small>workspace</small></td><td>19/10</td><td><span class="btn">Démarrer ↗</span></td></tr>
+</table>
+</body></html>

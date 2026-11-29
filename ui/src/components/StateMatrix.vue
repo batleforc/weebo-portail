@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Resolution as state (DESIGN.md): pattern, word and hue together.
 // ok: fine 3×3, all lit, ink. stale: fine 3×3, 8 of 9, copper.
-// attention: coarse 2×2, 3 of 4, copper.
+// attention: coarse 2×2, 3 of 4, crimson.
 import { computed } from "vue";
 
 const props = defineProps<{ kind: "ok" | "stale" | "attention"; word: string }>();
@@ -49,7 +49,9 @@ const cells = computed(() => {
   text-transform: uppercase;
 }
 .ok { color: var(--ink); }
-.stale, .attention { color: var(--copper); }
+.stale { color: var(--copper); }
+/* À faire is `blocked`, one of crimson's four jobs (One Synthetic Rule). */
+.attention { color: var(--accent); }
 .matrix { display: inline-grid; gap: 1px; }
 .fine { grid-template-columns: repeat(3, 5px); grid-auto-rows: 5px; }
 .coarse { grid-template-columns: repeat(2, 8px); grid-auto-rows: 8px; }

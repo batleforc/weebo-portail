@@ -1,0 +1,50 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--g:oklch(.97 .008 18);--gr:oklch(.935 .01 18);--ink:oklch(.2 .022 20);--dim:oklch(.44 .04 25);--rs:oklch(.8 .02 25);--rS:oklch(.62 .05 25);--acc:oklch(.52 .21 25);--cop:oklch(.5 .12 52)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1440px;height:900px;overflow:hidden;background:var(--g);color:var(--ink);font:13px/1.5 "JetBrains Mono",monospace}
+.px{font-family:Silkscreen,monospace;text-transform:uppercase}
+header{display:flex;align-items:center;gap:24px;padding:12px 40px;border-bottom:1px dashed var(--rs)}
+header .brand{font-size:24px}
+nav a{padding:8px 12px;border:1px solid var(--rS);margin-left:-1px;color:var(--dim);text-decoration:none;font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+nav a.on{background:var(--ink);color:var(--g);border-color:var(--ink)}
+header .me{margin-left:auto;color:var(--dim);font-size:12px;letter-spacing:.08em}
+.dot{display:inline-grid;grid-template-columns:repeat(3,4px);gap:1px;vertical-align:middle;margin-right:6px}.dot i{width:4px;height:4px;background:currentColor}
+.coarse{grid-template-columns:repeat(2,6px)}.coarse i{width:6px;height:6px}
+.todo{color:var(--acc)}.watch{color:var(--cop)}.ok{color:var(--ink)}
+a.l{color:var(--acc);text-decoration:underline;text-underline-offset:3px}
+.btn{border:1px solid var(--rS);padding:6px 12px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink);white-space:nowrap}
+.btn.p{background:var(--acc);color:oklch(.99 .004 18);border-color:var(--acc)}
+.meta{color:var(--dim);font-size:12px}
+.cmd{border:1px solid var(--rS);padding:12px 16px;font-size:15px;color:var(--dim);display:flex;justify-content:space-between;align-items:center;background:var(--g)}
+h2{font-family:Silkscreen;font-size:16px;text-transform:uppercase;padding:16px 0 8px;border-bottom:1px solid var(--rS);display:flex;justify-content:space-between}
+.row{display:flex;gap:16px;align-items:baseline;padding:10px 0;border-bottom:1px dashed var(--rs);font-size:15px}
+.row .w{flex:1}.row small,.ws small{display:block;font-size:12px;color:var(--dim)}
+.ws{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px dashed var(--rs)}
+.motd{background:var(--ink);color:var(--g);display:flex;gap:16px;align-items:center;padding:12px 40px;font-size:15px}
+.motd .px{font-size:16px;color:oklch(.72 .14 52)}
+.meme{border:1px solid var(--rS)}
+.meme .img{height:220px;background:oklch(.2 .022 20);color:#fff;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:12px;font:700 22px/1.1 "JetBrains Mono";text-transform:uppercase;text-align:center;letter-spacing:.02em}
+.meme .img i{font-style:normal;font-size:56px;opacity:.85}
+.meme .cap{display:flex;justify-content:space-between;padding:8px 12px;font-size:12px;color:var(--dim);border-top:1px dashed var(--rs)}
+</style></head><body>
+<header><span class="px brand">Weebo-SI</span><nav><a class="on">Accueil</a><a>Projets</a><a>Briques</a></nav><span class="me">MAX@WEEBO.INTERNAL · MER. 29 NOV. 08:42</span><span class="btn">Se déconnecter</span></header>
+<style>.grid{display:grid;grid-template-columns:1fr 1fr}.grid>div{padding:0 40px}.grid>div:first-child{border-right:1px dashed var(--rs)}
+.top{display:grid;grid-template-columns:1fr 1fr;gap:0;border-bottom:1px solid var(--rS)}.top>div{padding:16px 40px}.top>div:first-child{border-right:1px dashed var(--rs)}
+.top .meme{border:0;display:grid;grid-template-columns:200px 1fr;gap:16px;align-items:center}.top .meme .img{height:120px;font-size:14px}.top .meme .img i{font-size:28px}</style>
+<div class="top"><div><span class="px" style="font-size:16px;color:var(--cop)">Message du jour</span><p style="font-size:15px;margin:8px 0 16px">Maintenance Longhorn ce soir 20 h–21 h : sauvegardez vos workspaces.</p><div class="cmd"><span>Aller à un projet, un workspace, une brique…</span><span class="btn">Ctrl K</span></div></div>
+<div><div class="meme"><div class="img"><span>Quand la CI passe</span><i>( •_•)</i><span>du premier coup</span></div><div><span class="px" style="font-size:16px">Meme du jour</span><p class="meta">posté par la team weebo · 3 réactions</p><p style="margin-top:8px"><span class="btn">Suivant →</span></p></div></div></div></div>
+<div class="grid"><div><h2><span>Workspaces bloqués</span><span class="todo">1</span></h2>
+<div class="row"><span class="todo"><span class="dot coarse"><i></i><i></i><i></i><i></i></span>À faire</span><span class="w"><a class="l">weebodevimagekubedock</a> — le volume n'a pas pu être monté<small>FailedMount · depuis 08:12</small></span><span class="btn">Vérifier le clone</span></div>
+<h2><span>CI en échec</span><span class="todo">2</span></h2>
+<div class="row"><span class="todo"><span class="dot coarse"><i></i><i></i><i></i><i></i></span>Échec</span><span class="w"><a class="l">weebodevimage</a> — build-image<small>main · 3f9c2a1</small></span><span class="btn">Voir ↗</span></div>
+<div class="row"><span class="todo"><span class="dot coarse"><i></i><i></i><i></i><i></i></span>Échec</span><span class="w"><a class="l">dev-cli</a> — clippy<small>main · a17e0bd</small></span><span class="btn">Voir ↗</span></div>
+<h2><span>Contrôles sur mes projets</span><span class="watch">3</span></h2>
+<div class="row"><span class="todo"><span class="dot coarse"><i></i><i></i><i></i><i></i></span>À faire</span><span class="w"><a class="l">weebodevimage</a> — Application Argo CD dégradée</span></div>
+<div class="row"><span class="watch"><span class="dot coarse"><i></i><i></i><i></i><i></i></span>Surveiller</span><span class="w"><a class="l">weebodevimage</a> — image en « latest »</span></div>
+<div class="row"><span class="watch"><span class="dot coarse"><i></i><i></i><i></i><i></i></span>Surveiller</span><span class="w"><a class="l">weebo-portail</a> — miroir github en retard</span></div></div><div><h2><span>Mes workspaces</span><span>4</span></h2><div class="ws"><span><a class="l">weebodevimagekubedock</a><small class="todo">en échec</small></span><span class="btn p">Démarrer ↗</span></div>
+<div class="ws"><span><a class="l">weebo-portail</a><small class="watch">en marche · volume 93 %</small></span><span class="btn">Ouvrir ↗</span></div>
+<div class="ws"><span><a class="l">weebo-dotfiles-che</a><small>démarrage</small></span><span class="btn">Ouvrir ↗</span></div>
+<div class="ws"><span><a class="l">weebo-si</a><small class="watch">arrêté · 41 j</small></span><span class="btn">Démarrer ↗</span></div></div></div>
+</body></html>

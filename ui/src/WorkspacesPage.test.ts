@@ -18,7 +18,7 @@ vi.mock("./api", () => api);
 
 const { default: App } = await import("./App.vue");
 
-const me: Me = { email: "max@weebo.internal", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: true };
+const me: Me = { email: "max@weebo.internal", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: true, selfService: false };
 const HOSTILE = "<script>alert(1)</script><img src=x onerror=alert(2)>";
 const MOUNT = "Detected unrecoverable event FailedMount 25 times: MountVolume.MountDevice failed for volume \"pvc-1\"";
 const CHE = "https://cde.dev.weebo.poc";
@@ -89,21 +89,27 @@ async function at(hash: string): Promise<ReturnType<typeof mount>> {
   return wrapper;
 }
 
-test("the home page is « Mes workspaces »: states in words, the diagnostic, the buttons to Che", async () => {
+test("the home page: what blocks first, then « Mes workspaces »; states in words, buttons to Che", async () => {
   api.fetchWorkspaces.mockResolvedValue(list([failed, ws("weebo-dotfiles-che"), dormant]));
   const wrapper = await at("");
   expect(api.fetchBricks).not.toHaveBeenCalled();
   expect(wrapper.get("nav [aria-current='page']").text()).toBe("Accueil");
-  const rows = wrapper.findAll("li");
-  expect(rows).toHaveLength(3);
-  expect(rows[0]?.text()).toContain("En échec");
-  expect(rows[0]?.text()).toContain("Le volume du workspace n'a pas pu être monté.");
-  expect(rows[0]?.get("a[target='_blank']").attributes("href")).toBe(`${CHE}/dashboard/#/ide/dev-ws-max/weebodevimagekubedock`);
-  expect(rows[0]?.get("a[target='_blank']").attributes("aria-label")).toBe("Démarrer weebodevimagekubedock dans Che (nouvel onglet)");
-  expect(rows[1]?.get("a[target='_blank']").attributes("href")).toBe(`${CHE}/max/weebo-dotfiles-che/3100/`);
-  expect(rows[1]?.text()).toContain("En marche");
-  expect(rows[2]?.text()).toContain("À surveiller : arrêté depuis longtemps");
-  expect(rows[0]?.get("a").attributes("href")).toBe("#/workspaces/weebodevimagekubedock");
+  // The queue: the failed one first, with its diagnostic; the healthy one is not there.
+  const queue = wrapper.findAll(".queue li");
+  expect(queue.map((r) => r.get(".name").text())).toEqual(["weebodevimagekubedock", "weebo-si"]);
+  expect(queue[0]?.text()).toContain("À faire");
+  expect(queue[0]?.text()).toContain("Le volume du workspace n'a pas pu être monté.");
+  expect(queue[0]?.get("a[target='_blank']").attributes("href")).toBe(`${CHE}/dashboard/#/ide/dev-ws-max/weebodevimagekubedock`);
+  expect(queue[0]?.get("a[target='_blank']").attributes("aria-label")).toBe("Démarrer weebodevimagekubedock dans Che (nouvel onglet)");
+  expect(queue[1]?.text()).toContain("À surveiller");
+  expect(queue[1]?.text()).toContain("arrêté depuis longtemps");
+  expect(queue[0]?.get("a").attributes("href")).toBe("#/workspaces/weebodevimagekubedock");
+  // The rail: every workspace, its state, its button.
+  const rail = wrapper.findAll("[aria-labelledby='workspaces-title'] li");
+  expect(rail).toHaveLength(3);
+  expect(rail[0]?.text()).toContain("En échec");
+  expect(rail[1]?.text()).toContain("En marche");
+  expect(rail[1]?.get("a[target='_blank']").attributes("href")).toBe(`${CHE}/max/weebo-dotfiles-che/3100/`);
   expect(document.title).toBe("Accueil · Weebo-SI");
 });
 
@@ -172,12 +178,15 @@ test("§6.P.4: a volume past the threshold is « à surveiller » before it fail
   const unknown = ws("weebo-si", { checks: [...ws("x").checks, volumeCheck("unknown", "NoUsage")] });
   api.fetchWorkspaces.mockResolvedValue(list([full, unknown, ws("off")]));
   const wrapper = await at("");
-  const rows = wrapper.findAll("li");
-  expect(rows[0]?.text()).toContain("volume ≈environ 93 %");
-  expect(rows[0]?.findAll("[aria-hidden='true']").some((e) => e.text() === "≈")).toBe(true);
-  expect(rows[0]?.text()).toContain("À surveiller : le volume est presque plein");
-  expect(rows[1]?.text()).toContain("volume : inconnu");
-  expect(rows[2]?.text()).not.toContain("volume");
+  const rail = wrapper.findAll("[aria-labelledby='workspaces-title'] li");
+  expect(rail[0]?.text()).toContain("volume ≈environ 93 %");
+  expect(rail[0]?.findAll("[aria-hidden='true']").some((e) => e.text() === "≈")).toBe(true);
+  expect(rail[1]?.text()).toContain("volume : inconnu");
+  expect(rail[2]?.text()).not.toContain("volume");
+  const queue = wrapper.findAll(".queue li");
+  expect(queue).toHaveLength(1);
+  expect(queue[0]?.text()).toContain("À surveiller");
+  expect(queue[0]?.text()).toContain("le volume est presque plein");
 });
 
 test("the card shows the volume of its size and the namespace's quotas, as text", async () => {

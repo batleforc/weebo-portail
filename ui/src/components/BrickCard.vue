@@ -9,6 +9,7 @@ import { messages } from "../messages";
 import { brickHref, type BrickTab } from "../route";
 import BuildTab from "./BuildTab.vue";
 import OperationsTab from "./OperationsTab.vue";
+import DotIcon from "./DotIcon.vue";
 
 defineProps<{ detail: BrickDetail; tab: BrickTab }>();
 const t = messages.brick;
@@ -53,7 +54,7 @@ function tabsOf(d: BrickDetail): BrickTab[] {
       :class="{ current: tab === k }"
       :href="brickHref(detail.namespace, detail.brick.name, k)"
       :aria-current="tab === k ? 'page' : undefined"
-    >{{ messages.tabs[k] }}<template v-if="k !== 'deploiement'"><span aria-hidden="true"> 🔒</span><span class="visually-hidden"> ({{ messages.tabs.restricted }})</span></template></a>
+    >{{ messages.tabs[k] }}<template v-if="k !== 'deploiement'"><DotIcon name="lock" /><span class="visually-hidden"> ({{ messages.tabs.restricted }})</span></template></a>
   </nav>
   <BuildTab
     v-if="tab === 'build' && detail.build"
@@ -78,7 +79,7 @@ function tabsOf(d: BrickDetail): BrickTab[] {
         target="_blank"
         rel="noopener noreferrer"
         :aria-label="messages.bricks.linkLabel(detail.brick.title)"
-      >{{ t.link }}<span aria-hidden="true"> ↗</span></a>
+      >{{ t.link }}<DotIcon name="out" /></a>
     </p>
   </template>
   <section

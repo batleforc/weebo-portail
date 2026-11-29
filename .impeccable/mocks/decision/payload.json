@@ -1,0 +1,42 @@
+{
+  "title": "Organisation de l'accueil du portail",
+  "question": "Trois façons de répondre à « qu'est-ce qui me bloque ce matin ? » dans le monde batlehub-design. Choisissez-en une, orientez, ou relancez.",
+  "options": [
+    {
+      "id": "tableau",
+      "kind": "assigned",
+      "label": "Le tableau des départs",
+      "kicker": "THE ROLL",
+      "thesis": "Un seul tableau réglé, une ligne par chose qui demande un geste, classé par gravité.",
+      "palette": ["#f8f2f2", "#2a1a1b", "#b8202f", "#8a4a12"],
+      "materials": ["filets pleine largeur", "colonnes fixes", "points de résolution"],
+      "viewport": "Barre du haut, puis une bande de quatre compteurs (à faire, à surveiller, CI rouges, workspaces), puis LE tableau : Gravité · Quoi · Où · Depuis · Geste. Filtres Moi / Ma team / Plateforme au-dessus.",
+      "risk": "Tout dans un tableau peut sembler froid ; l'inventaire des workspaces sains passe sous le pli.",
+      "html": ".impeccable/mocks/decision/tableau.html"
+    },
+    {
+      "id": "commande",
+      "kind": "dealt",
+      "label": "Commande d'abord",
+      "thesis": "Une barre « aller à » en tête (projet, workspace, brique), puis la file de ce qui bloque.",
+      "palette": ["#f8f2f2", "#2a1a1b", "#b8202f", "#8a4a12"],
+      "materials": ["champ de recherche plein largeur", "file groupée par type"],
+      "viewport": "Barre de commande large sous l'en-tête, puis trois groupes empilés : Workspaces bloqués, CI rouges, Contrôles à faire ; mes workspaces en bande compacte à droite.",
+      "risk": "La recherche demande un index côté client ; le jour où rien ne bloque, la page paraît vide.",
+      "html": ".impeccable/mocks/decision/commande.html"
+    },
+    {
+      "id": "portee",
+      "kind": "dealt",
+      "label": "Trois portées",
+      "thesis": "Moi · Ma team · Plateforme : chaque public du matin a son onglet, même grammaire dedans.",
+      "palette": ["#f8f2f2", "#2a1a1b", "#b8202f", "#8a4a12"],
+      "materials": ["onglets de portée", "colonnes à faire / à surveiller / bon"],
+      "viewport": "Onglets de portée sous l'en-tête ; dans chaque portée, trois colonnes séparées par des filets verticaux : À faire, À surveiller, Bon (replié).",
+      "risk": "Un dev qui est aussi admin doit changer d'onglet pour tout voir ; trois colonnes serrent les libellés longs.",
+      "html": ".impeccable/mocks/decision/portee.html"
+    }
+  ],
+  "reroll": true,
+  "steer": true
+}

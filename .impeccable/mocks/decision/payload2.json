@@ -1,0 +1,45 @@
+{
+  "title": "Accueil « Commande d'abord », avec message et meme du jour",
+  "question": "Trois façons d'organiser l'accueil autour de la barre « aller à », du message du jour et du meme. Les images sont les maquettes rendues telles quelles.",
+  "options": [
+    {
+      "id": "lanceur",
+      "kind": "assigned",
+      "label": "Le lanceur du matin",
+      "kicker": "THE ROLL",
+      "thesis": "Un bandeau d'accueil : bonjour, message du jour et barre « aller à » à gauche, meme à droite ; la file dessous.",
+      "palette": ["#f8f2f2", "#2a1a1b", "#b8202f", "#8a4a12"],
+      "materials": ["bandeau d'accueil", "file groupée", "colonne workspaces"],
+      "viewport": "Bandeau : « Bonjour Max », message du jour, barre de commande ; meme encadré à droite. Dessous : Workspaces bloqués, CI en échec, Contrôles ; Mes workspaces en colonne droite.",
+      "risk": "Le bandeau prend ~240 px avant le premier blocage ; un meme trop grand vole l'attention.",
+      "comp": ".impeccable/mocks/decision/lanceur.png",
+      "html": ".impeccable/mocks/decision/lanceur.html"
+    },
+    {
+      "id": "bandeau",
+      "kind": "dealt",
+      "label": "Bande du jour",
+      "thesis": "Barre « aller à » dans l'en-tête, message du jour en bande d'encre fine ; la file occupe tout le premier écran.",
+      "palette": ["#f8f2f2", "#2a1a1b", "#b8202f", "#8a4a12"],
+      "materials": ["commande dans l'en-tête", "bande d'encre", "meme en colonne"],
+      "viewport": "En-tête avec la commande intégrée ; bande noire « Du jour » sous l'en-tête ; file à gauche ; à droite Mes workspaces puis le meme.",
+      "risk": "Le meme descend sous les workspaces et peut passer sous le pli sur un petit écran.",
+      "comp": ".impeccable/mocks/decision/bandeau.png",
+      "html": ".impeccable/mocks/decision/bandeau.html"
+    },
+    {
+      "id": "deux-colonnes",
+      "kind": "dealt",
+      "label": "Deux moitiés",
+      "thesis": "En haut, deux moitiés égales : message + commande | meme ; en bas, deux moitiés : file | workspaces.",
+      "palette": ["#f8f2f2", "#2a1a1b", "#b8202f", "#8a4a12"],
+      "materials": ["grille 2 × 2", "filets verticaux"],
+      "viewport": "Rangée du haut : message du jour et barre de commande à gauche, meme et ses réactions à droite. Rangée du bas : la file à gauche, Mes workspaces à droite.",
+      "risk": "La symétrie donne autant de poids au meme qu'aux blocages.",
+      "comp": ".impeccable/mocks/decision/deux-colonnes.png",
+      "html": ".impeccable/mocks/decision/deux-colonnes.html"
+    }
+  ],
+  "reroll": true,
+  "steer": true
+}

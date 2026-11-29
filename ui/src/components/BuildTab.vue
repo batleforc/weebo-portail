@@ -9,6 +9,7 @@ import { formatDate, messages } from "../messages";
 import { shortCommit } from "../projects";
 import CheckList from "./CheckList.vue";
 import StateMatrix from "./StateMatrix.vue";
+import DotIcon from "./DotIcon.vue";
 
 defineProps<{ build: ProjectBuild }>();
 const t = messages.build;
@@ -102,7 +103,7 @@ function kindOf(state: ProjectBuild["statuses"][number]["state"]): "ok" | "stale
                   target="_blank"
                   rel="noopener noreferrer"
                   :aria-label="t.linkLabel(s.name)"
-                >{{ t.linkText }}<span aria-hidden="true"> ↗</span></a>
+                >{{ t.linkText }}<DotIcon name="out" /></a>
               </td>
             </tr>
           </tbody>

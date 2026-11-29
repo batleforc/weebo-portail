@@ -70,6 +70,10 @@ a { color: var(--accent); text-underline-offset: 3px; }
   cursor: pointer;
 }
 .ctl:hover { color: var(--ink); border-color: var(--ink-dim); }
+/* A control that is the row's main gesture (start a failed workspace). */
+.ctl.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.ctl.primary:hover { color: var(--accent-ink); box-shadow: 0 0 0 2px var(--ground), 0 0 0 3px var(--accent); }
+::selection { background: var(--ink); color: var(--ground); }
 
 /* Empty, loading and error states. */
 .panel {
