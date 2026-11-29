@@ -11,7 +11,7 @@ Statuts : `Draft`, `In review`, `Accepted`, `Implemented`, `Rejected`,
 | [0007](0007-portail-catalogue.md) | Le portail de plateforme : un catalogue des briques et des projets | Accepted |
 | [0008](0008-catalogue-etendu-sante.md) | Catalogue étendu : interfaces, technologies, santé des projets et accès par onglet | Accepted |
 | [0009](0009-tableau-de-bord.md) | Le tableau de bord : mes workspaces, mes projets, mes CI | Accepted |
-| [0010](0010-self-service.md) | Le self-service : demander un objet de plateforme depuis le portail | Accepted |
+| [0010](0010-self-service.md) | Le self-service : demander un objet de plateforme depuis le portail | Implemented |
 
 Les numéros continuent ceux de
 [weebo-si](https://github.com/batleforc/weebo-si), où ces trois RFC ont été

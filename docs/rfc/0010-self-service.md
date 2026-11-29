@@ -2,11 +2,11 @@
 
 | Field       | Value                                                        |
 | ----------- | ------------------------------------------------------------ |
-| Status      | Accepted (2026-11-29)                                         |
+| Status      | Implemented (2026-11-29, code livré ; pas encore déployé, voir §18) |
 | Short       | Self-service                                                  |
 | Settles     | Comment un développeur obtient un objet de plateforme depuis le portail, sous sa propre identité, sans que le portail gagne un droit propre |
 | Author      | Max Batleforc                                                 |
-| Co-author   | Claude Opus 5.5                                               |
+| Co-author   | Claude Opus 5.5 (texte), Claude Fable 5.2 (§18)               |
 | Created     | 2026-11-29                                                    |
 | Supersedes  | —                                                             |
 | Touches     | `crates/catalog-api`, `crates/domain`, `crates/application`, `crates/adapters-outbound`, `crates/adapters-inbound`, `crates/portal-auth`, `crates/portal-http`, `ui`, `deploy/charts/weebo-portail`, weebo-operator-kit (`crates/weebo-kit-domain/src/allow_list.rs`), weebo-forgejo (CRD `ForgejoOrganization`, admission, montée du kit), weebo-si (`2.argo/helm/catalog-teams`, `2.argo/helm/forgejo` : politique, `[oauth2]`, `ForgejoOAuth2Application`), docs |
@@ -905,7 +905,8 @@ flowchart LR
 | 17 | Comment le portail lit-il le schéma ? | **Copié par l'opérateur dans le `status` de l'offre** ; les utilisateurs ne lisent pas les CRD [R19] ; dialecte Kubernetes converti. Relecture |
 | 18 | `branch-protection` par quel appel ? | **Champ `protected` de `GET branches/{b}`**, déjà lu ; `/branch_protections` exige l'admin du dépôt [R20]. Relecture |
 | 19 | `branch-protection` allumé pour tous ? | **Non, derrière un réglage éteint par défaut** : il ferait passer en « à faire » les projets existants. Relecture |
-| 20 | Comment refuser `weebo-x` à la team `portail`, et `portail-B` ? | **Politique et `Deny` générés par `catalog-teams` ; règle de casse sur `spec.name`.** Relecture |
+| 20 | Comment refuser `weebo-x` à la team `portail`, et `portail-B` ? | **Politique et `Deny` générés par `catalog-teams` ; règle de casse sur `spec.name`.** Relecture. **La règle de casse est renversée par la décision 25** |
+| 25 | La règle de casse CEL sur `spec.name` et `spec.username` casse l'adoption d'un compte existant (`Alice_X`) par l'importer de weebo-forgejo : que faire ? | **Aucune règle CEL ; weebo-forgejo compare les noms d'organisation et d'utilisateur sans casse, côté requête et côté règles.** Renverse la décision 20 sur ce point ; §6.3, §6.P.11 et T12 se lisent avec le §18. Exploitant, 2026-11-29 |
 | 21 | L'organisation `<team>` elle-même ? | **Non proposée** : elle existe déjà, elle porte le dépôt « team ». Relecture |
 | 22 | Les teams sont-elles secrètes dans l'offre ? | **Non : `status.teams[]` lisible par tout utilisateur connecté, accepté (T8).** Relecture |
 | 23 | Le risque de la phase 2, sur une prémisse corrigée (le refus des admins est fait par le portail ; un portail compromis obtient des jetons complets, qui peuvent poser une clé SSH durable [R23]) ? | **L'application OAuth2 reste la voie**, en connaissance de cause, avec les prérequis du §13 (comptes admin séparés, jetons de 5 min, `INVALIDATE_REFRESH_TOKENS`). Va dans le sens de la recommandation. Exploitant, 2026-11-29 |
@@ -956,3 +957,136 @@ Aucune.
 | R23 | Forgejo `routers/api/v1/api.go:639-642`, `:688-711` (clés SSH, applications OAuth2, runners, courriels de l'utilisateur accessibles au jeton) ; `:595` (seule la création de jeton d'accès est refusée à un jeton OAuth2) | tag `v16.0.7`, lu le 2026-11-29 | §7, T5, T6, décision 23 |
 | R24 | `git -C weebo-si remote -v` : `github.com/batleforc/weebo-si` et `git.batleforc.fr` ; sources des Applications de `2.argo/app` sur `github.com` | weebo-si `02cd046b`, 2026-11-29 | §7, décision 23 |
 | R25 | `crates/portal-http/src/config.rs:22-27` et `crates/operator/src/main.rs:121-134` (`deny_unknown_fields`) | weebo-portail `7bf6b7a` | §13 |
+| R26 | Commits livrés : weebo-portail `c457f99` (phases 1 et 2), `86ef9ba` (phase 3), tag `v0.1.0` ; weebo-operator-kit tag `v0.34.0` ; weebo-forgejo `8a52ae2`, tags `v0.12.0` et `v0.12.1` ; weebo-si `e61cbc50` sur `feat/portal-catalog` (re-épingle R3) | 2026-11-29 | §18 |
+| R27 | CI de `main` de weebo-portail (`26a56f0`), `task audit` local ; `cog bump` de weebo-forgejo (audit et suite complète) ; e2e kind du workflow `publish` de weebo-forgejo, deux variantes | 2026-11-29 | §18 |
+
+---
+
+## 18. Revision against the tree (2026-11-29)
+
+Le code des trois phases est livré [R26] ; **rien n'est déployé** : weebo-si
+attend sur `feat/portal-catalog`, et chaque fonction arrive éteinte. Ce
+paragraphe dit ce qui diffère du texte ; les sections précédentes restent
+telles qu'elles ont été acceptées.
+
+### Ce qui a été livré
+
+| Phase | Où | Version |
+| --- | --- | --- |
+| 1 et 2 | weebo-portail `c457f99` | `v0.1.0` (images et chart signés) |
+| 3, portail | weebo-portail `86ef9ba` | `v0.1.0` |
+| 3, kit | `Rule::patterned`, `pattern_matches` | weebo-operator-kit `v0.34.0` |
+| 3, opérateur | weebo-forgejo `8a52ae2` | `v0.12.1` (`v0.12.0` n'a publié que l'image `-static`) |
+| 3, plateforme | weebo-si `e61cbc50` | branche, non fusionnée |
+
+### Écarts
+
+Décision renversée :
+
+- **Décision 20, règle de casse** (§6.3, §6.P.11, T12) : pas de règle CEL
+  sur `ForgejoOrganization.spec.name` ni `ForgejoUser.spec.username`. Elle
+  refusait l'adoption d'un compte existant par l'importer (`Alice_X`).
+  weebo-forgejo met en minuscules les organisations et les utilisateurs, de
+  la requête comme des règles, avant `evaluate` : `portail-B` est jugée
+  comme `portail-b`, donc refusée par le même `Deny`. Décision 25.
+
+Phase 1 :
+
+- `teamRepo.protected` est par team (`teams[].teamRepo`), pas par offre :
+  c'est le dépôt qui est protégé, et une team n'en a qu'un.
+- `observedAt` est la dernière modification ; la fraîcheur vient d'un
+  battement `self-service` dans `catalog-index`, pour ne pas réécrire chaque
+  offre à chaque passe.
+- Appartenance = « peut lister les `Component` du namespace de la team », la
+  règle du reste du portail, au lieu d'un `get` du namespace.
+- L'onglet apparaît dès que la fonction est allumée, même sans offre.
+- §10.1 : pas de métriques Prometheus, le dépôt n'en expose aucune ; les
+  mêmes faits sont des champs de journal. Pas de « N offres » au démarrage.
+- `format` du schéma va aussi dans `notChecked` ; `kind.plural` est
+  optionnel.
+- **Raccourci** : l'onglet sonde au plus 64 namespaces de team à chaque
+  chargement, sans cache (`shortcut:` dans le code).
+
+Phase 2 :
+
+- Le message « mauvais compte » nomme le login de la session, pas le compte
+  Forgejo autorisé : le portail n'a pas à répéter un nom qu'il refuse.
+- Après une panne de Forgejo, le cookie de flux est gardé pour que
+  « Réessayer » reprenne.
+- « Commit écrit par ce flux » (T14) = auteur, message avec son suffixe,
+  contenu, tête de branche ; 502, 503 et 504 valent « Forgejo en panne ».
+- Au-delà de 8 retours simultanés, la réponse est « Forgejo ne répond pas »
+  au lieu d'une attente.
+- La CA de Forgejo réutilise `[auth] ca_file`.
+- §10.1 : l'alerte `invalid_client` n'est pas branchée.
+- §4.4 : l'API des offres renvoie en plus `forgeUrl`, `pullRequests.ready`
+  et `login` ; `Viewer` gagne `sub`.
+
+Phase 3 :
+
+- Sans `ForgejoUser` pour la personne, le rendu répond 409
+  `no_forgejo_user` ; ce n'est pas une raison de fermeture dans la liste
+  des offres (décision 11 : l'opérateur ne connaît pas le lecteur).
+- `members` de `catalog-teams` est une table `login: utilisateur
+  Kubernetes` : l'apiserver nomme les personnes `labsso:<e-mail>`, pas par
+  leur login.
+- La copie du CRD `ForgejoOrganization` dans les tests du portail n'a pas de
+  test de dérive (le dépôt source est ailleurs).
+
+### §6.P : ce qui a été observé
+
+**Aucune des douze observations n'a été faite contre le client réel** :
+ni Chrome, ni `git.weebo.poc`, ni le cluster. Ce que les suites ont observé
+à la place [R27] :
+
+| Observation | Preuve dans l'arbre |
+| --- | --- |
+| 1, 2 | `the_offers_list_the_viewer_teams_and_a_team_is_required`, `render_gives_the_yaml_the_file_and_the_link_once_protected` (apiserver simulé) |
+| 3 | non observée : demande Argo CD et l'opérateur sur le cluster |
+| 4, 5, 6 | `the_schema_refuses_under_the_field_and_types_come_first`, `a_team_that_is_not_yours_is_refused_before_any_read`, `closed_and_forged_offers_are_refused` |
+| 7, 8 | `the_pull_request_is_opened_under_the_person_and_the_token_never_leaks`, `admins_unknown_admins_and_other_logins_are_refused_before_any_write` (réponses Forgejo enregistrées) ; l'absence d'écran de consentement à la seconde PR n'est pas observée |
+| 9 | tests de la passe `branch-protection` (réponses enregistrées) |
+| 10 | `a_tampered_state_another_session_or_a_wrong_verifier_write_nothing` |
+| 11 | `an_organization_is_owned_by_the_developers_forgejo_user` ; côté opérateur, tests d'admission de weebo-forgejo (`an_organization_without_owner_is_the_instance_admins`, casse) ; les messages de refus sur le cluster ne sont pas cités |
+| 12 | `patterns_only_in_declared_dimensions` (kit), `organizations_match_patterns_users_do_not` (weebo-forgejo) ; e2e kind de weebo-forgejo vert ; les politiques déployées de weebo-si n'ont pas été rejouées |
+
+Ces observations restent à faire au déploiement, lot par lot ; un écart
+trouvé alors s'ajoute ici.
+
+### §7 : une preuve par menace
+
+| # | Preuve |
+| --- | --- |
+| T1 | `closed_and_forged_offers_are_refused`, `a_stale_pass_closes_every_offer` ; le refus d'Argo CD n'est pas testé ici |
+| T2 | `a_team_that_is_not_yours_is_refused_before_any_read` ; la revérification entre le clic et le retour de Forgejo est écrite mais **pas testée** |
+| T3 | `every_shipped_offer_matches_its_crd`, `the_gate_refuses_a_broken_offer`, `closed_and_forged_offers_are_refused` |
+| T4 | `hostile_values_never_shape_the_yaml` ; cible de fuzz `selfservice_render` |
+| T5 | `the_pull_request_is_opened_under_the_person_and_the_token_never_leaks`, `only_https_forges` ; les réglages `[oauth2]` sont écrits dans weebo-si, non appliqués |
+| T6 | `admins_unknown_admins_and_other_logins_are_refused_before_any_write` ; risque résiduel inchangé (décision 23) |
+| T7 | `the_origin_guard_refuses_cross_site_posts`, `the_origin_guard_wants_json_and_our_origin` |
+| T8 | accepté, sans test |
+| T9 | `thirty_renders_a_minute_per_user`, `the_origin_guard_the_rate_and_the_protected_branch_hold` |
+| T10 | `assert-render.sh` (aucun rôle ne lit `secrets`) |
+| T11 | `a_tampered_state_another_session_or_a_wrong_verifier_write_nothing`, `begin_asks_for_a_code_with_pkce_and_no_scope` |
+| T12 | la règle de casse **n'existe pas** (décision 25) ; à sa place : comparaison sans casse, prouvée par `organizations_match_patterns_users_do_not` de weebo-forgejo ; le rendu du chart `catalog-teams` n'a pas de test automatique |
+| T13 | `assert-render.sh` (écriture de `selfserviceoffers` réservée à l'opérateur), `closed_and_forged_offers_are_refused` |
+| T14 | `a_branch_prepared_by_someone_else_is_refused` |
+| T15 | `a_pull_request_url_outside_the_forge_is_not_shown` |
+
+### §8 : ce qui a été livré
+
+- `jsonschema` `=0.63.2`, `default-features = false` ; kit `v0.34.0`.
+- `task audit` de weebo-portail : vert le 2026-11-29.
+- weebo-forgejo `v0.12.1` porte deux exceptions datées, expirant le
+  2026-12-05, après quoi son `task audit` échoue de lui-même :
+  RUSTSEC-2026-0620 (`curve25519-dalek` 4.1.3 par `ssh-key`, sans version
+  stable corrigée) et CVE-2026-137898 (`pam-libs` de l'image de base Red
+  Hat, sans correctif ; rien dans l'image n'appelle PAM).
+- Images du portail : `linux/amd64` seulement.
+
+### §4.5 : les maquettes
+
+Les écrans livrés n'ont pas été comparés aux maquettes dans un navigateur :
+aucune capture. Écarts connus par le code : le message « mauvais compte »
+(phase 2, plus haut) et un message `no_forgejo_user` que les maquettes ne
+prévoyaient pas.
