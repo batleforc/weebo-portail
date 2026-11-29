@@ -1,0 +1,227 @@
+# A `v*` tag (cut by `cog bump` on main) builds and publishes both images and
+# the chart, signed keylessly, into one DRAFT release that a person reads and
+# publishes. Modelled on batlehub's build.yaml (weebo-release).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+  # What weebo-si pulls: oci://ghcr.io/batleforc/charts/weebo-portail.
+  CHART_NAMESPACE: oci://ghcr.io/${{ github.repository_owner }}/charts
+  CHART: deploy/charts/weebo-portail
+
+jobs:
+  # First and alone, so the other jobs fill one draft instead of racing to
+  # create it.
+  draft:
+    name: Draft release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        run: |
+          echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: "weebo-portail ${{ steps.version.outputs.tag }}"
+          draft: true
+          generate_release_notes: true
+          body: |
+            ### What's in the box
+            - **Portal image**: `ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }}`
+            - **Catalog operator image**: `ghcr.io/${{ github.repository }}-operator:${{ steps.version.outputs.version }}`
+            - **Helm chart**: `${{ env.CHART_NAMESPACE }}/weebo-portail`, version `${{ steps.version.outputs.version }}`
+            - **SBOMs** (CycloneDX) of both images, attached and attested
+            - **`checksums.txt`** and its Sigstore bundle
+
+            linux/amd64 only.
+
+            ### Verify it
+            ```bash
+            cosign verify \
+              --certificate-identity-regexp '^https://github.com/${{ github.repository }}/' \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }}
+            cosign verify-blob --bundle checksums.txt.sigstore.json \
+              --certificate-identity-regexp '^https://github.com/${{ github.repository }}/' \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              checksums.txt
+            sha256sum -c checksums.txt
+            ```
+
+            #### Changes
+
+  image:
+    name: Image (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    needs: draft
+    permissions:
+      contents: write
+      packages: write
+      id-token: write # keyless signing and attestation
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: portal
+            image: ghcr.io/${{ github.repository }}
+          - target: operator
+            image: ghcr.io/${{ github.repository }}-operator
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # shortcut: linux/amd64 only (the Containerfile builds for
+      # x86_64-unknown-linux-musl); add arm64 when a node needs it.
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Containerfile
+          target: ${{ matrix.target }}
+          push: true
+          platforms: linux/amd64
+          tags: ${{ matrix.image }}:${{ needs.draft.outputs.version }}
+          provenance: false
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+      # By digest, never by tag: a tag is a mutable pointer.
+      - name: Sign the image
+        env:
+          IMAGE: ${{ matrix.image }}@${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "$IMAGE"
+      - name: SBOM (Syft, CycloneDX)
+        uses: anchore/sbom-action@3ad7283483fc7af8ff2b4ea19663c2d5ca935e26 # v0.24.2
+        with:
+          image: ${{ matrix.image }}@${{ steps.build.outputs.digest }}
+          format: cyclonedx-json
+          output-file: sbom-${{ matrix.target }}.cdx.json
+          artifact-name: sbom-${{ matrix.target }}.cdx.json
+          upload-release-assets: false
+      - name: Attest the SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ matrix.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          sbom-path: sbom-${{ matrix.target }}.cdx.json
+          push-to-registry: true
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ matrix.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - name: Attach the SBOM to the release
+        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        with:
+          tag_name: ${{ needs.draft.outputs.tag }}
+          draft: true
+          files: sbom-${{ matrix.target }}.cdx.json
+          fail_on_unmatched_files: true
+      # Last gate: a fixable HIGH/CRITICAL fails the release run.
+      - name: Trivy gate
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ matrix.image }}@${{ steps.build.outputs.digest }}
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  chart:
+    name: Helm chart
+    runs-on: ubuntu-latest
+    needs: draft
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # keyless signing of the pushed chart
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The version comes from the tag, whatever Chart.yaml says.
+      - name: Package
+        env:
+          VERSION: ${{ needs.draft.outputs.version }}
+        run: |
+          mkdir -p dist
+          helm package "$CHART" --destination dist --version "$VERSION" --app-version "$VERSION"
+      # `helm push` prints the digest on stderr; a chart in an OCI registry
+      # is an image as far as cosign is concerned.
+      - name: Push and sign
+        env:
+          VERSION: ${{ needs.draft.outputs.version }}
+        run: |
+          set -euo pipefail
+          helm push "dist/weebo-portail-${VERSION}.tgz" "$CHART_NAMESPACE" 2>&1 | tee push.log
+          digest=$(grep -oE 'sha256:[0-9a-f]{64}' push.log | head -n1)
+          if [ -z "$digest" ]; then
+            echo "helm push printed no digest: refusing to sign a tag" >&2
+            exit 1
+          fi
+          cosign sign --yes "${CHART_NAMESPACE#oci://}/weebo-portail@${digest}"
+
+  # Last: it can only list the assets that exist.
+  sign:
+    name: Checksums and signature
+    runs-on: ubuntu-latest
+    needs: [draft, image, chart]
+    permissions:
+      contents: write
+      id-token: write # keyless signing
+    steps:
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Download the release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.draft.outputs.tag }}
+        run: |
+          mkdir -p assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir assets --clobber
+          ls -la assets
+      - name: Checksum and sign
+        run: |
+          set -euo pipefail
+          cd assets
+          # Sorted and without the checksum files: identical on a re-run.
+          find . -maxdepth 1 -type f ! -name 'checksums.txt*' -printf '%f\n' | sort | xargs sha256sum > ../checksums.txt
+          cd ..
+          cat checksums.txt
+          cosign sign-blob --yes --bundle checksums.txt.sigstore.json checksums.txt
+      - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        with:
+          tag_name: ${{ needs.draft.outputs.tag }}
+          draft: true
+          files: |
+            checksums.txt
+            checksums.txt.sigstore.json
+          fail_on_unmatched_files: true

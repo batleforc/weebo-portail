@@ -9,6 +9,7 @@ includes:
   chart: { taskfile: ./.tasks/chart.yaml, flatten: true }
   test: { taskfile: ./.tasks/test.yaml, flatten: true }
   image: { taskfile: ./.tasks/image.yaml, flatten: true }
+  release: { taskfile: ./.tasks/release.yaml, flatten: true }
 
 # crates/testkit builds the `envtest` crate: its bindgen step needs
 # libclang.so and the C headers (Fedora's clang-libs + gcc by default; an

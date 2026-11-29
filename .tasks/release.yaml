@@ -1,0 +1,61 @@
+# The release version (weebo-release). Flattened, prefixed `version:`.
+#
+# It is written in the Rust workspace (every crate inherits it), the lockfile,
+# the pnpm project, the checked-in OpenAPI spec and the chart (`version` and
+# `appVersion`, the image tag it deploys). `cog bump` calls `version:set` as
+# its pre-bump hook (cog.toml): the tag and the files cannot disagree.
+version: "3"
+
+vars:
+  CHART: deploy/charts/weebo-portail/Chart.yaml
+
+tasks:
+  version:set:
+    desc: "Set the release version everywhere it is written (usage: task version:set VERSION=1.2.0)"
+    silent: true
+    requires:
+      vars: [VERSION]
+    cmds:
+      - |
+        set -eu
+        v='{{.VERSION}}'
+        # cocogitto hands the bare version; a `v` here would break every file.
+        case "$v" in
+          [0-9]*.[0-9]*.[0-9]*) ;;
+          *) echo "VERSION must be a bare semver like 1.2.0, got '$v'" >&2; exit 1 ;;
+        esac
+        # Scoped to [workspace.package]: `version = ` also pins dependencies.
+        sed -i '/^\[workspace\.package\]/,/^\[/ s/^version = ".*"$/version = "'"$v"'"/' Cargo.toml
+        sed -i '0,/"version": ".*"/s//"version": "'"$v"'"/' ui/package.json
+        # `info.version` comes from the workspace version through utoipa: the
+        # edit `task recu` would make, without building.
+        sed -i '0,/"version": ".*"/s//"version": "'"$v"'"/' ui/openapi.json
+        sed -i 's/^version: .*/version: '"$v"'/; s/^appVersion: .*/appVersion: "'"$v"'"/' {{.CHART}}
+        # Rewrites the workspace entries of Cargo.lock, nothing else.
+        mise exec -- cargo metadata --format-version 1 --offline >/dev/null
+        git add Cargo.toml Cargo.lock ui/package.json ui/openapi.json {{.CHART}}
+      - task: version:check
+
+  version:check:
+    desc: "Fail, naming the file, if a version declaration disagrees with Cargo.toml"
+    silent: true
+    cmds:
+      - |
+        set -eu
+        cargo_v=$(sed -n '/^\[workspace\.package\]/,/^\[/ s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+        lock_v=$(sed -n '/^name = "portal-http"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)
+        ui_v=$(mise exec -- jq -r .version ui/package.json)
+        spec_v=$(mise exec -- jq -r .info.version ui/openapi.json)
+        chart_v=$(sed -n 's/^version: //p' {{.CHART}})
+        app_v=$(sed -n 's/^appVersion: "\(.*\)"$/\1/p' {{.CHART}})
+        fail=0
+        for pair in "Cargo.lock:$lock_v" "ui/package.json:$ui_v" "ui/openapi.json:$spec_v" \
+                    "Chart.yaml version:$chart_v" "Chart.yaml appVersion:$app_v"; do
+          where=${pair%:*}; got=${pair##*:}
+          if [ "$got" != "$cargo_v" ]; then
+            echo "$where says '$got', Cargo.toml says '$cargo_v'" >&2
+            fail=1
+          fi
+        done
+        [ "$fail" -eq 0 ] || { echo "run 'task version:set VERSION=<x.y.z>'" >&2; exit 1; }
+        echo "every version declaration says $cargo_v"

@@ -17,4 +17,5 @@ Every project keeps its documentation here, either as plain markdown or as a
 - [Interfaces et Exploitation (lot 11)](interfaces-et-exploitation.md)
 - [Le message et les mèmes du jour](du-jour.md)
 - [Le self-service, phase 1 (RFC 0010)](self-service.md)
+- [Publier une version](release.md)
 - [Plan d'implémentation](plan-implementation.md), [rapport de nuit](rapport-nuit.md)

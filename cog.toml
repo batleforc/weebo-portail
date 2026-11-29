@@ -3,14 +3,19 @@ ignore_merge_commits = false
 disable_changelog = false
 disable_bump_commit = false
 generate_mono_repository_global_tag = true
-branch_whitelist = []
+# A release is cut from main only.
+branch_whitelist = ["main"]
 skip_ci = "[skip ci]"
 skip_untracked = false
 post_bump_hooks = []
 post_package_bump_hooks = []
 tag_prefix = "v"
 
-pre_bump_hooks = []
+# `{{version}}` is bare (1.2.0): every version file follows the tag, in the
+# bump commit. The changelog is generated from the conventional commits.
+pre_bump_hooks = [
+  "task version:set VERSION={{version}}",
+]
 
 
 [git_hooks]
@@ -43,7 +48,7 @@ release = { changelog_title = "Releases" }
 path = "CHANGELOG.md"
 template = "remote"
 remote = "github.com"
-repository = "weebo-base"
+repository = "weebo-portail"
 owner = "batleforc"
 
 [bump_profiles]
