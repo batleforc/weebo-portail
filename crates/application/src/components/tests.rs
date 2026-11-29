@@ -211,6 +211,8 @@ struct FakeForge {
     statuses: Mutex<BTreeMap<String, Result<Vec<catalog_api::CommitStatus>, ForgeFailure>>>,
     /// Repository files (phase 4) by `slug path`; absent by default.
     repo_files: Mutex<BTreeMap<String, Result<FileRead, ForgeFailure>>>,
+    /// RFC 0010: the `protected` of every branch (none by default).
+    protected: Mutex<Option<bool>>,
 }
 
 impl Forge for &FakeForge {
@@ -231,7 +233,7 @@ impl Forge for &FakeForge {
             .cloned()
             .unwrap_or(FileRead::Absent))
     }
-    async fn head(&self, slug: &Slug, _: &str) -> Result<String, ForgeFailure> {
+    async fn head(&self, slug: &Slug, _: &str) -> Result<BranchHead, ForgeFailure> {
         self.calls.lock().unwrap().push(format!("head {slug}"));
         Ok(self
             .heads
@@ -239,7 +241,16 @@ impl Forge for &FakeForge {
             .unwrap()
             .get(&slug.to_string())
             .cloned()
-            .unwrap_or_else(|| "a1b2c3d".into()))
+            .map_or_else(
+                || BranchHead {
+                    commit: "a1b2c3d".into(),
+                    protected: *self.protected.lock().unwrap(),
+                },
+                |commit| BranchHead {
+                    commit,
+                    protected: *self.protected.lock().unwrap(),
+                },
+            ))
     }
     async fn root_file(
         &self,
@@ -363,6 +374,7 @@ fn forge() -> FakeForge {
         root: Mutex::default(),
         statuses: Mutex::default(),
         repo_files: Mutex::default(),
+        protected: Mutex::default(),
     }
 }
 
@@ -1048,3 +1060,53 @@ async fn the_mirror_gap_follows_the_heads_of_both_forges() {
 mod build;
 mod interfaces;
 mod technologies;
+
+/// RFC 0010 §4.2, §6.P.9: `branch-protection` follows the `protected` of
+/// the head call (no other call); « à faire », then « bon » at the next
+/// poll; off (decision 19), no such check at all.
+#[tokio::test]
+async fn branch_protection_follows_the_head_and_is_off_by_default() {
+    let f = forge();
+    *f.protected.lock().unwrap() = Some(false);
+    let s = store(vec![component(
+        "team-weebo",
+        "weebodevimage",
+        &[IMAGE],
+        &[],
+    )]);
+    let check = |s: &Store| {
+        status_of(s, "weebodevimage")
+            .checks
+            .into_iter()
+            .find(|c| c.name == BRANCH_PROTECTION)
+    };
+    let mut off = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>);
+    off.run(at("2026-11-29T21:00:00Z")).await;
+    assert_eq!(check(&s), None);
+
+    let s = store(vec![component(
+        "team-weebo",
+        "weebodevimage",
+        &[IMAGE],
+        &[],
+    )]);
+    let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>)
+        .with_branch_protection(true);
+    let r = pass.run(at("2026-11-29T21:00:00Z")).await;
+    assert_eq!(r.forge_calls, 3, "no call beyond repo, descriptor, head");
+    let c = check(&s).unwrap();
+    assert_eq!(
+        (c.value, c.reason.as_str()),
+        (catalog_api::CheckValue::Todo, "Unprotected")
+    );
+    *f.protected.lock().unwrap() = Some(true);
+    pass.run(at("2026-11-29T21:15:00Z")).await;
+    assert_eq!(check(&s).unwrap().value, catalog_api::CheckValue::Ok);
+    assert!(
+        f.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|c| !c.contains("protection"))
+    );
+}

@@ -18,6 +18,7 @@ libfuzzer-sys = "0.4"
 catalog-domain = { path = "../crates/domain" }
 catalog-api = { path = "../crates/catalog-api" }
 serde_json = "1"
+serde-saphyr = "2.2"
 
 [[bin]]
 name = "descriptor"
@@ -100,5 +101,13 @@ doc = false
 [[bin]]
 name = "ingress_route"
 path = "fuzz_targets/ingress_route.rs"
+test = false
+doc = false
+
+# RFC 0010 phase 1 (threat T4): the form's values become a typed object,
+# serialised by serde; never YAML shaped by the input.
+[[bin]]
+name = "selfservice_render"
+path = "fuzz_targets/selfservice_render.rs"
 test = false
 doc = false

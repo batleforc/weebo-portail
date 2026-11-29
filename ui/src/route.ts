@@ -7,6 +7,7 @@
 //   #/projets/<namespace>/<name>[/<tab>]      → one project, its tab
 //   #/briques/<namespace>/<name>[/build|/exploitation] → one brick, its tab
 //   #/teams/<team>/a-faire                    → what a team has to do
+//   #/self-service[/<offer>]                  → the offers, one offer's form (RFC 0010)
 
 /** In the order of RFC 0008 §4.5: Code, Build, Interfaces, Déploiement, Exploitation. */
 export type Tab = "code" | "build" | "interfaces" | "deploiement" | "exploitation";
@@ -21,7 +22,8 @@ export type Route =
   | { page: "brick"; namespace: string; name: string; tab: BrickTab }
   | { page: "projects" }
   | { page: "project"; namespace: string; name: string; tab: Tab }
-  | { page: "todo"; team: string };
+  | { page: "todo"; team: string }
+  | { page: "selfService"; offer?: string | undefined };
 
 /** A DNS name, as the API checks it; anything else is not a project path. */
 const DNS = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
@@ -34,6 +36,15 @@ export function parseRoute(hash: string): Route {
     const team = parts[1];
     if (team !== undefined && TEAM.test(team)) {
       return { page: "todo", team };
+    }
+  }
+  if (parts[0] === "self-service" && parts.length <= 2) {
+    const offer = parts[1];
+    if (offer === undefined || offer === "") {
+      return { page: "selfService" };
+    }
+    if (/^[a-z0-9-]{1,40}$/.test(offer)) {
+      return { page: "selfService", offer };
     }
   }
   if (parts[0] === "workspaces" && parts.length === 2) {
@@ -84,4 +95,8 @@ export function todoHref(team: string): string {
 
 export function workspaceHref(name: string): string {
   return `#/workspaces/${encodeURIComponent(name)}`;
+}
+
+export function selfServiceHref(offer?: string): string {
+  return offer === undefined ? "#/self-service" : `#/self-service/${encodeURIComponent(offer)}`;
 }

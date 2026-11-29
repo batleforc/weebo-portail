@@ -5,6 +5,7 @@
 pub mod config;
 pub mod dashboard;
 pub mod error;
+pub mod forge;
 mod limit;
 pub mod relay;
 pub mod routes;
@@ -16,9 +17,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{MatchedPath, Request};
-use axum::http::{HeaderValue, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
-use axum::response::Response;
+use axum::response::{IntoResponse as _, Response};
 use axum_extra::extract::cookie::Key;
 use portal_auth::Oidc;
 use utoipa::OpenApi;
@@ -42,6 +43,8 @@ use crate::relay::ClientSource;
         (name = "session", description = "Connexion par Dex, session"),
         (name = "catalog", description = "Le catalogue, lu avec le jeton de l'appelant"),
         (name = "dashboard", description = "Mes workspaces, lus dans mon namespace avec mon jeton"),
+        (name = "daily", description = "Le message et les mèmes du jour, lus dans la configuration"),
+        (name = "self-service", description = "Les offres de la plateforme, l'objet d'une offre et, en phase 2, la pull request ouverte sous l'identité du développeur"),
     ),
     modifiers(&SecurityAddon),
 )]
@@ -79,6 +82,11 @@ pub struct AppState {
     pub show_eol: bool,
     /// `[catalog] platform_namespace`: the Builds of the global bricks.
     pub platform_namespace: String,
+    /// `[features.daily]`; `None`: off, `/api/v1/daily` answers empty.
+    pub daily: Option<Arc<config::DailyConfig>>,
+    /// `[features.self_service]` on (RFC 0010); `None`: no tab, its routes
+    /// answer `404`.
+    pub self_service: Option<Arc<routes::self_service::SelfService>>,
 }
 
 /// `/api/v1` and `/auth`, and the spec they describe.
@@ -87,6 +95,7 @@ pub fn app_router() -> (axum::Router<AppState>, utoipa::openapi::OpenApi) {
     doc.info.version = env!("CARGO_PKG_VERSION").to_owned();
     let api = OpenApiRouter::new()
         .routes(routes!(routes::api::get_me))
+        .routes(routes!(routes::daily::get_daily))
         .routes(routes!(routes::api::list_resources))
         .routes(routes!(routes::projects::list_components))
         .routes(routes!(routes::projects::get_component))
@@ -96,11 +105,15 @@ pub fn app_router() -> (axum::Router<AppState>, utoipa::openapi::OpenApi) {
         .routes(routes!(routes::teams::team_todo))
         .routes(routes!(routes::workspaces::list_workspaces))
         .routes(routes!(routes::workspaces::get_workspace))
-        .routes(routes!(routes::workspaces::clone_check));
+        .routes(routes!(routes::workspaces::clone_check))
+        .routes(routes!(routes::self_service::list_offers))
+        .routes(routes!(routes::self_service::render_offer))
+        .routes(routes!(routes::self_service::open_pull_request));
     let auth = OpenApiRouter::new()
         .routes(routes!(routes::auth::login))
         .routes(routes!(routes::auth::callback))
-        .routes(routes!(routes::auth::logout));
+        .routes(routes!(routes::auth::logout))
+        .routes(routes!(routes::self_service::forgejo_callback));
     OpenApiRouter::with_openapi(doc)
         .nest("/api/v1", api)
         .nest("/auth", auth)
@@ -128,6 +141,8 @@ async fn headers(req: Request, next: Next) -> Response {
         .to_owned();
     let method = req.method().clone();
     let mut res = next.run(req).await;
+    // A 304 keeps the meme's cache: `no-cache` on it would replace the stored one.
+    let found = res.status().is_success() || res.status() == StatusCode::NOT_MODIFIED;
     let h = res.headers_mut();
     let csp = if path.starts_with("/scalar") {
         API_DOCS_CSP
@@ -149,6 +164,9 @@ async fn headers(req: Request, next: Next) -> Response {
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     let cache = if path.starts_with("/api/") || path.starts_with("/auth/") {
         "no-store"
+    } else if path.starts_with(routes::daily::MEMES_PATH) && found {
+        // Behind the session: no shared cache keeps them.
+        "private, max-age=86400"
     } else if path.starts_with("/assets/") && !path.starts_with("/assets/scalar/") {
         // Vite names its assets by their hash; the Scalar bundle is not.
         "public, max-age=31536000, immutable"
@@ -164,11 +182,43 @@ async fn headers(req: Request, next: Next) -> Response {
     res
 }
 
+/// 10 s per request (RFC 0007 §7.5), except the Forgejo callback, which
+/// keeps its own 30 s (RFC 0010 §6.2) and ends in a redirect before this
+/// backstop.
+async fn timeout(req: Request, next: Next) -> Response {
+    let limit = if req.uri().path() == routes::self_service::CALLBACK_PATH {
+        routes::self_service::CALLBACK_TIMEOUT.saturating_add(Duration::from_secs(1))
+    } else {
+        Duration::from_secs(10)
+    };
+    match tokio::time::timeout(limit, next.run(req)).await {
+        Ok(res) => res,
+        Err(_) => StatusCode::REQUEST_TIMEOUT.into_response(),
+    }
+}
+
 /// The whole application: API, auth (rate limited), `/scalar`, the UI.
 /// 64 requests at once, 10 s each (RFC 0007 §7.5).
 pub fn app(state: AppState, static_dir: Option<&Path>) -> axum::Router {
     let (router, openapi) = app_router();
     let mut app = router.merge(scalar::scalar(openapi, static_dir));
+    // Only the listed images are reachable, signed in: one route per file,
+    // never the directory (the names are checked by `config::parse`).
+    if let Some(d) = state.daily.as_deref()
+        && let Some(dir) = &d.memes_dir
+    {
+        let mut memes = axum::Router::new();
+        for m in &d.memes {
+            memes = memes.route_service(
+                &format!("{}{}", routes::daily::MEMES_PATH, m.file),
+                tower_http::services::ServeFile::new(dir.join(&m.file)),
+            );
+        }
+        app = app.merge(memes.route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            routes::daily::signed_in,
+        )));
+    }
     if let Some(dir) = static_dir {
         app = app.fallback_service(tower_http::services::ServeDir::new(dir));
     }
@@ -177,10 +227,9 @@ pub fn app(state: AppState, static_dir: Option<&Path>) -> axum::Router {
         limit::limit_auth,
     ))
     .layer(middleware::from_fn(headers))
-    .layer(tower_http::timeout::TimeoutLayer::with_status_code(
-        axum::http::StatusCode::REQUEST_TIMEOUT,
-        Duration::from_secs(10),
-    ))
+    // RFC 0010 §7.5: no request body over 64 KiB (`render` is the only one).
+    .layer(axum::extract::DefaultBodyLimit::max(64 * 1024))
+    .layer(middleware::from_fn(timeout))
     .layer(tower::limit::GlobalConcurrencyLimitLayer::new(64))
     .with_state(state)
 }

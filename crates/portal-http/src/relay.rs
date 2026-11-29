@@ -23,7 +23,8 @@ use std::time::Duration;
 use axum::http::Uri;
 use catalog_api::clone_log::{CLONE_CONTAINER, MAX_BYTES, RawLog, WORKSPACE_ID_LABEL};
 use catalog_api::{
-    CatalogBuild, CatalogOperations, Component, Resource, USAGE_NAME, WorkspaceUsage,
+    CatalogBuild, CatalogOperations, Component, Resource, SelfServiceOffer, USAGE_NAME,
+    WorkspaceUsage,
 };
 use futures::AsyncReadExt;
 use k8s_openapi::api::authorization::v1::{
@@ -161,6 +162,28 @@ impl KubeClient {
         Api::<Resource>::namespaced(self.0.clone(), namespace)
             .get(name)
             .await
+    }
+
+    /// One page (100) of the self-service offers (RFC 0010 §5.1), readable
+    /// through `catalog-selfservice-reader`.
+    pub async fn list_offers(&self) -> Result<ObjectList<SelfServiceOffer>, kube::Error> {
+        Api::<SelfServiceOffer>::all(self.0.clone())
+            .list(&ListParams::default().limit(PAGE))
+            .await
+    }
+
+    pub async fn get_offer(&self, name: &str) -> Result<SelfServiceOffer, kube::Error> {
+        Api::<SelfServiceOffer>::all(self.0.clone()).get(name).await
+    }
+
+    /// Whether the viewer reads the team namespace `namespace` (RFC 0010
+    /// §4.2, RFC 0007 §5.4): one `Component` listed at most, with their
+    /// token; a refusal is not their team.
+    pub async fn reads_team(&self, namespace: &str) -> Result<(), kube::Error> {
+        Api::<Component>::namespaced(self.0.clone(), namespace)
+            .list(&ListParams::default().limit(1))
+            .await
+            .map(drop)
     }
 
     /// What the viewer may do in `namespace`, to find the objects shared

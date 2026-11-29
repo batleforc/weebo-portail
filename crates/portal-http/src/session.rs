@@ -73,14 +73,78 @@ impl FromRequestParts<AppState> for Viewer {
         let jar = PrivateCookieJar::<Key>::from_request_parts(parts, state)
             .await
             .map_err(|_| ApiError::Unauthenticated)?;
-        // A cookie that does not decrypt with our key is simply absent.
-        let token = jar
-            .get(SESSION_COOKIE)
-            .map(|c| c.value().to_owned())
-            .ok_or(ApiError::Unauthenticated)?;
-        state.oidc.session(token).map_err(|reason| {
-            tracing::info!(%reason, "session refused");
-            ApiError::Unauthenticated
-        })
+        viewer_of(&jar, state)
     }
+}
+
+/// The session of `jar`, for a route that must redirect rather than answer
+/// `401` (the Forgejo callback).
+pub fn viewer_of(jar: &PrivateCookieJar, state: &AppState) -> Result<Viewer, ApiError> {
+    // A cookie that does not decrypt with our key is simply absent.
+    let token = jar
+        .get(SESSION_COOKIE)
+        .map(|c| c.value().to_owned())
+        .ok_or(ApiError::Unauthenticated)?;
+    state.oidc.session(token).map_err(|reason| {
+        tracing::info!(%reason, "session refused");
+        ApiError::Unauthenticated
+    })
+}
+
+/// RFC 0010 §4.2: one Forgejo flow per cookie, `__Host-portal-forge-` and
+/// the first 8 characters of its `state`; never the login cookie.
+pub const FORGE_COOKIE_PREFIX: &str = "__Host-portal-forge-";
+/// Ten minutes to come back from Forgejo.
+const FORGE_TTL_SECS: i64 = 600;
+
+/// The flow cookie's name for `state` (base64url: cookie-name safe).
+pub fn forge_cookie_name(state: &str) -> Option<String> {
+    state
+        .get(..8)
+        .filter(|p| {
+            p.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        })
+        .map(|p| format!("{FORGE_COOKIE_PREFIX}{p}"))
+}
+
+/// The flow cookie holding `value` (already JSON), encrypted by the jar.
+pub fn forge_cookie(name: String, value: String) -> Cookie<'static> {
+    let mut cookie = Cookie::build((name, value))
+        .path("/")
+        .secure(true)
+        .http_only(true)
+        .same_site(SameSite::Lax)
+        .build();
+    cookie.set_max_age(Duration::seconds(FORGE_TTL_SECS));
+    cookie
+}
+
+/// The removal of the flow cookie `name`.
+pub fn forge_removal(name: String) -> Cookie<'static> {
+    Cookie::build((name, String::new()))
+        .path("/")
+        .secure(true)
+        .http_only(true)
+        .same_site(SameSite::Lax)
+        .build()
+}
+
+/// Length of the `Set-Cookie` line of `name` as the browser receives it
+/// (encrypted, base64), to refuse what it would drop (over 4000 bytes).
+pub fn set_cookie_len(jar: &PrivateCookieJar, name: &str) -> usize {
+    use axum::response::IntoResponse as _;
+    let response = jar.clone().into_response();
+    response
+        .headers()
+        .get_all(axum::http::header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .filter(|v| {
+            v.strip_prefix(name)
+                .is_some_and(|rest| rest.starts_with('='))
+        })
+        .map(str::len)
+        .max()
+        .unwrap_or(0)
 }

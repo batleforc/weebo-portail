@@ -39,6 +39,7 @@ use catalog_domain::deploy::{argocd_check, argocd_facets};
 use catalog_domain::descriptor::Hints;
 use catalog_domain::interfaces::RouteView;
 use catalog_domain::objects::{ObjectView, object_facets, objects_check};
+use catalog_domain::self_service::{BRANCH_PROTECTION, BranchProtection};
 use catalog_domain::slug::Slug;
 use catalog_domain::technologies::{
     Files, RUNTIME_EOL, RUNTIME_PINNED, RootFile, collect, runtime_eol, runtime_pinned,
@@ -198,6 +199,15 @@ pub enum FileRead {
     TooLarge,
 }
 
+/// The head commit of a branch, and whether the forge protects it: the
+/// `protected` field the three forges already answer on that call (RFC
+/// 0010 §6.1, decision 18); `None` when the answer lacks it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BranchHead {
+    pub commit: String,
+    pub protected: Option<bool>,
+}
+
 /// One forge, read only (threat T11): three `GET`s, nothing else (and,
 /// for a GitHub App, the creation of its read-only installation token).
 pub trait Forge {
@@ -211,7 +221,7 @@ pub trait Forge {
         &self,
         slug: &Slug,
         branch: &str,
-    ) -> impl Future<Output = Result<String, ForgeFailure>> + Send;
+    ) -> impl Future<Output = Result<BranchHead, ForgeFailure>> + Send;
     /// A root file at commit `rev` (RFC 0008 §5.3): one of five exact
     /// names, 64 KiB at most.
     fn root_file(
@@ -354,6 +364,8 @@ pub struct ComponentPass<S, F, M, E = NoEol> {
     /// `[features.operations]` (RFC 0008 phase 5); `None`: off, every
     /// `CatalogOperations` and Exploitation right is swept.
     operations: Option<OperationsSettings>,
+    /// `[features.checks] branch_protection` (RFC 0010 §4.2, decision 19).
+    branch_protection: bool,
 }
 
 fn quota_wait(poll: SignedDuration, retry: Option<u64>) -> SignedDuration {
@@ -386,6 +398,7 @@ impl<S, F, M> ComponentPass<S, F, M, NoEol> {
             build: None,
             interfaces: false,
             operations: None,
+            branch_protection: false,
         }
     }
 }
@@ -405,7 +418,14 @@ impl<S, F, M, E> ComponentPass<S, F, M, E> {
             build: self.build,
             interfaces: self.interfaces,
             operations: self.operations,
+            branch_protection: self.branch_protection,
         }
+    }
+
+    /// Turns `branch-protection` on (RFC 0010 §4.2), or keeps it off.
+    pub fn with_branch_protection(mut self, on: bool) -> Self {
+        self.branch_protection = on;
+        self
     }
 
     /// Turns the Interfaces tab on (RFC 0008 phase 4), or keeps it off.
@@ -702,6 +722,21 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                     .for_tab(Tab::Code)
                     .extend(mirror.into_iter().chain(code));
                 writer.for_tab(Tab::Interfaces).extend(interfaces);
+                // RFC 0010 §4.2: read with the head; a forge that did not
+                // answer keeps the last judgement, like the other checks.
+                if self.branch_protection {
+                    match c.spec.locations.first().and_then(|l| reads.get(l)) {
+                        Some(LocationRead::Confirmed { protected, .. }) => {
+                            writer.write(&BranchProtection, protected);
+                        }
+                        _ => writer.for_tab(Tab::Code).extend(
+                            old.checks
+                                .iter()
+                                .filter(|k| k.name == BRANCH_PROTECTION)
+                                .cloned(),
+                        ),
+                    }
+                }
                 writer
                     .for_tab(Tab::Deployment)
                     .extend(argocd.into_iter().chain(objects_judged));
@@ -1209,14 +1244,15 @@ async fn read_location<F: Forge>(
         Confirmation::Invalid(m) => LocationRead::Invalid(m),
         Confirmation::Confirmed(descriptor, hints) => {
             report.forge_calls = report.forge_calls.saturating_add(1);
-            let head = match entry.client.head(slug, &meta.default_branch).await {
-                Ok(h) => Some(h),
+            let (head, protected) = match entry.client.head(slug, &meta.default_branch).await {
+                Ok(h) => (Some(h.commit), h.protected),
                 Err(f) => return Some(failure(entry, now, f)),
             };
             LocationRead::Confirmed {
                 descriptor,
                 meta,
                 head,
+                protected,
                 hints,
             }
         }

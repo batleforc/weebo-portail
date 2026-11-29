@@ -39,6 +39,11 @@ testkit = { path = "crates/testkit" }
 # Shared operator kit, pinned by tag (same as weebo-forgejo).
 weebo-kit-runtime = { git = "https://github.com/weebo-si-operator/weebo-operator-kit", tag = "v0.33.0" }
 weebo-kit-testkit = { git = "https://github.com/weebo-si-operator/weebo-operator-kit", tag = "v0.33.0" }
+# RFC 0010 §6.1: `evaluate` of the *NamespacePolicy rules, not rewritten.
+weebo-kit-domain = { git = "https://github.com/weebo-si-operator/weebo-operator-kit", tag = "v0.33.0" }
+# RFC 0010 §8: the whole object against its CRD's converted schema. No
+# default feature: no remote `$ref` resolution, no network (§7.3).
+jsonschema = { version = "=0.63.2", default-features = false }
 
 # The kit's versions: a mismatch links two copies of kube/k8s-openapi.
 kube = { version = "5.2", features = ["derive", "runtime", "client"] }

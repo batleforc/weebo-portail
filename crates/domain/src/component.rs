@@ -51,6 +51,8 @@ pub enum LocationRead {
         descriptor: Descriptor,
         meta: RepoMeta,
         head: Option<String>,
+        /// The forge's `protected` of the default branch (RFC 0010 §4.2).
+        protected: Option<bool>,
         /// Other locations its descriptor names (read from the first only).
         hints: Hints,
     },

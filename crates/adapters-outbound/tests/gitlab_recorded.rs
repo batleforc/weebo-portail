@@ -10,7 +10,7 @@
 
 use catalog_adapters_outbound::forgejo::ForgeToken;
 use catalog_adapters_outbound::gitlab::GitlabForge;
-use catalog_application::components::{FileRead, Forge, ForgeFailure};
+use catalog_application::components::{BranchHead, FileRead, Forge, ForgeFailure};
 use catalog_domain::slug::Slug;
 use catalog_domain::technologies::RootFile;
 use testkit::gitlab::RecordedGitlab;
@@ -51,9 +51,13 @@ async fn every_answer_of_the_table_reads_as_the_rfc_says() {
     assert!(
         matches!(forge.descriptor(&test, "main").await.unwrap(), FileRead::Found(b) if b.starts_with(b"apiVersion"))
     );
+    // RFC 0010 §4.2, §6.P.9: `protected` comes with the head, no other call.
     assert_eq!(
         forge.head(&test, "main").await.unwrap(),
-        "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
+        BranchHead {
+            commit: "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567".into(),
+            protected: Some(true),
+        }
     );
     assert!(forge.head(&test, "release/1.0").await.is_ok());
     assert_eq!(

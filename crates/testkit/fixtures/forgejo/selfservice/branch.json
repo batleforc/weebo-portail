@@ -1,0 +1,22 @@
+{
+  "name": "@BRANCH@",
+  "commit": {
+    "id": "@COMMIT@",
+    "message": "@MESSAGE@",
+    "url": "https://git.weebo.poc/@REPO@/commit/@COMMIT@",
+    "author": { "name": "@AUTHOR@", "email": "@AUTHOR@@weebo.internal", "username": "@AUTHOR@" },
+    "committer": { "name": "@AUTHOR@", "email": "@AUTHOR@@weebo.internal", "username": "@AUTHOR@" },
+    "verification": null,
+    "timestamp": "2026-11-29T18:00:00Z",
+    "added": null,
+    "removed": null,
+    "modified": null
+  },
+  "protected": false,
+  "required_approvals": 0,
+  "enable_status_check": false,
+  "status_check_contexts": [],
+  "user_can_push": true,
+  "user_can_merge": false,
+  "effective_branch_protection_name": ""
+}

@@ -263,7 +263,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                 .client
                 .head(&slug, &meta.default_branch)
                 .await
-                .map(|h| (meta.default_branch, h)),
+                .map(|h| (meta.default_branch, h.commit)),
             Err(f) => Err(f),
         };
         match read {

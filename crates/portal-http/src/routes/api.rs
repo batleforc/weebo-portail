@@ -27,6 +27,9 @@ pub struct Me {
     pub expires_at: String,
     /// `[features.dashboard]` is on: the home page is the dashboard.
     pub dashboard: bool,
+    /// `[features.self_service]` is on: the Self-service tab, once an offer
+    /// is published (RFC 0010 §4.2).
+    pub self_service: bool,
 }
 
 /// A platform brick of `catalog-public`.
@@ -115,6 +118,7 @@ pub async fn get_me(State(state): State<AppState>, viewer: Viewer) -> Result<Jso
         groups: viewer.groups,
         expires_at,
         dashboard: state.dashboard.is_some(),
+        self_service: state.self_service.is_some(),
     }))
 }
 

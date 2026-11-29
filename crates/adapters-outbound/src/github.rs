@@ -33,7 +33,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use base64::Engine as _;
-use catalog_application::components::{FileRead, Forge, ForgeFailure};
+use catalog_application::components::{BranchHead, FileRead, Forge, ForgeFailure};
 use catalog_domain::build::{self, StatusBody};
 use catalog_domain::component::RepoMeta;
 use catalog_domain::descriptor::MAX_BYTES;
@@ -113,6 +113,9 @@ struct TokenJson {
 #[derive(Deserialize)]
 struct BranchJson {
     commit: ShaJson,
+    /// RFC 0010 §4.2: whether the branch is protected.
+    #[serde(default)]
+    protected: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -377,7 +380,7 @@ impl Forge for GithubForge {
         Ok(out)
     }
 
-    async fn head(&self, slug: &Slug, branch: &str) -> Result<String, ForgeFailure> {
+    async fn head(&self, slug: &Slug, branch: &str) -> Result<BranchHead, ForgeFailure> {
         if !branch_ok(branch) {
             return Err(ForgeFailure::Unreachable("unusable branch".into()));
         }
@@ -389,7 +392,10 @@ impl Forge for GithubForge {
                 Self::headers(auth, "application/vnd.github+json"),
             )
             .await?;
-        Ok(b.commit.sha.chars().take(64).collect())
+        Ok(BranchHead {
+            commit: b.commit.sha.chars().take(64).collect(),
+            protected: b.protected,
+        })
     }
 }
 

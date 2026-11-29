@@ -8,6 +8,7 @@ use std::time::Duration;
 use catalog_application::components::{
     ComponentPass, ComponentStore, Forge, MirrorSource, ObjectSource, ObjectsRead, RouteSource,
 };
+use catalog_application::self_service::{OfferStore, OffersPass};
 use catalog_application::technologies::EolSource;
 use catalog_application::usage::{UsagePass, UsageStore};
 use catalog_application::{ApplicationSource, CatalogPass, CatalogStore};
@@ -25,18 +26,20 @@ pub const COMPONENT: &str = "catalog-pass";
 /// other bricks (`objects`, RFC 0007 phase 4) are listed once per pass for
 /// the projects, each source beating when its list succeeded; so are the
 /// `IngressRoute`s when `[features.interfaces]` is on (RFC 0008 phase 4).
+/// The offers pass (RFC 0010 §6.1) beats `self-service`; off, it sweeps.
 /// Ready after
 /// the first pass that wrote the index; live while passes keep succeeding.
 #[expect(
     clippy::too_many_arguments,
     reason = "one argument per source the loop drives; a struct would only rename them"
 )]
-pub async fn run<A, C, S, F, M, E, U, O, R>(
+pub async fn run<A, C, S, F, M, E, U, O, R, P, G>(
     mut pass: CatalogPass<A, C>,
     mut components: Option<ComponentPass<S, F, M, E>>,
     objects: Vec<O>,
     routes: Option<R>,
     usage: UsagePass<U>,
+    offers: OffersPass<P, G>,
     every: Duration,
     health: Arc<Health>,
     shutdown: Shutdown,
@@ -50,6 +53,8 @@ pub async fn run<A, C, S, F, M, E, U, O, R>(
     U: UsageStore,
     O: ObjectSource,
     R: RouteSource,
+    P: OfferStore,
+    G: Forge,
 {
     let mut ticker = tokio::time::interval(every);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -119,6 +124,21 @@ pub async fn run<A, C, S, F, M, E, U, O, R>(
         }
         if u.beat {
             beats.push(catalog_application::usage::BEAT.to_owned());
+        }
+        let s = offers.run(now).await;
+        for error in &s.errors {
+            tracing::warn!(%error, "offers pass");
+        }
+        if s.writes > 0 || s.deletes > 0 {
+            tracing::info!(writes = s.writes, deletes = s.deletes, "offers pass done");
+        }
+        if s.beat {
+            tracing::info!(
+                catalog_selfservice_offers_open = s.open,
+                catalog_selfservice_offers_closed = s.closed,
+                "self-service offers"
+            );
+            beats.push(catalog_application::self_service::BEAT.to_owned());
         }
         let report = pass.run_listed(now, &beats, apps).await;
         for error in &report.errors {

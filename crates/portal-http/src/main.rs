@@ -11,7 +11,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum_extra::extract::cookie::Key;
-use portal_auth::{Oidc, OidcConfig, Secret};
+use portal_auth::{ForgejoOAuth, ForgejoOAuthConfig, Oidc, OidcConfig, Secret};
 use portal_http::config::{self, Config};
 use portal_http::relay::TokenClients;
 use portal_http::{AppState, CLONE_CHECKS_PER_MINUTE, RateLimiter};
@@ -78,7 +78,7 @@ fn read(path: &std::path::Path) -> Result<Vec<u8>, String> {
 async fn run(config_path: &str) -> Result<(), String> {
     let text =
         std::fs::read_to_string(config_path).map_err(|e| format!("reading {config_path}: {e}"))?;
-    let config: Config = config::parse(&text).map_err(|e| e.to_string())?;
+    let mut config: Config = config::parse(&text).map_err(|e| e.to_string())?;
     // At least 64 bytes (RFC 0007 §4.3): no forgeable session.
     let key = Key::try_from(read(&config.auth.session_key_file)?.as_slice())
         .map_err(|_| "the session key must hold at least 64 bytes".to_owned())?;
@@ -89,10 +89,49 @@ async fn run(config_path: &str) -> Result<(), String> {
         return Err("the client secret is empty".into());
     }
     let ca_pem = config.auth.ca_file.as_deref().map(read).transpose()?;
+    if let Some(d) = &config.features.daily {
+        for file in portal_http::routes::daily::heavy_or_missing(d) {
+            tracing::warn!(file, "meme of the day missing or over 300 KiB");
+        }
+    }
     let dashboard =
         portal_http::dashboard::Dashboard::from_config(config.features.dashboard.as_ref())
             .map_err(|e| e.to_string())?
             .map(Arc::new);
+    let public_url = config.server.public_url.trim_end_matches('/').to_owned();
+    let self_service = match config.features.self_service.take().filter(|s| s.enabled) {
+        None => None,
+        Some(s) => {
+            // RFC 0010 §4.1: phase 2's client reads its files at each use;
+            // they may be missing (the button is then disabled).
+            let oauth = match (
+                s.open_pull_requests,
+                &s.oauth_client_id_file,
+                &s.oauth_client_secret_file,
+            ) {
+                (true, Some(id), Some(secret)) => Some(
+                    ForgejoOAuth::new(ForgejoOAuthConfig {
+                        forge_url: s.forge_url.clone(),
+                        redirect_uri: format!("{public_url}/auth/forgejo/callback"),
+                        client_id_file: id.clone(),
+                        client_secret_file: secret.clone(),
+                        ca_pem: ca_pem.clone(),
+                    })
+                    .map_err(|e| e.to_string())?,
+                ),
+                _ => None,
+            };
+            tracing::info!(
+                open_pull_requests = oauth.is_some(),
+                "self_service enabled, offers read from the SelfServiceOffers"
+            );
+            let ss = portal_http::routes::self_service::SelfService::new(s, &public_url);
+            Some(Arc::new(match oauth {
+                Some(o) => ss.with_forge(o),
+                None => ss,
+            }))
+        }
+    };
     let api_url = config
         .kube
         .api_url
@@ -169,6 +208,8 @@ async fn run(config_path: &str) -> Result<(), String> {
         dashboard,
         show_eol: config.catalog.show_eol,
         platform_namespace: config.catalog.platform_namespace.clone(),
+        daily: config.features.daily.map(Arc::new),
+        self_service,
     };
     let app = portal_http::app(state, config.server.static_dir.as_deref());
     let listener = tokio::net::TcpListener::bind(config.server.listen)

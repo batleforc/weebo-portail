@@ -102,7 +102,7 @@ function buildPhrase(check: ProjectCheck): { text: string; gesture?: string } | 
 }
 
 /** Checks of the Code tab (RFC 0008 §4.2); the others are Déploiement's. */
-export const CODE_CHECKS: readonly string[] = ["mirror", "runtime-eol", "runtime-pinned"];
+export const CODE_CHECKS: readonly string[] = ["mirror", "runtime-eol", "runtime-pinned", "branch-protection"];
 
 /** The technologies checks (RFC 0008 phase 2). */
 function codePhrase(check: ProjectCheck): { text: string; gesture?: string } | undefined {
@@ -123,6 +123,12 @@ function codePhrase(check: ProjectCheck): { text: string; gesture?: string } | u
       return p.unpinned;
     case "runtime-pinned/Pinned":
       return p.pinned;
+    case "branch-protection/Unprotected":
+      return messages.checks.branchProtection.unprotected;
+    case "branch-protection/Protected":
+      return messages.checks.branchProtection.protected;
+    case "branch-protection/NoAnswer":
+      return messages.checks.branchProtection.noAnswer;
   }
   return undefined;
 }

@@ -175,3 +175,33 @@ rules:
   - apiGroups: [catalog.weebo.io]
     resources: [workspaceusages]
     verbs: [get, list]
+---
+# RFC 0010 §7.2: the self-service offers, cluster-scoped, read by every
+# signed-in user (threat T8, accepted: the team names are already in the
+# index); written by the operator alone. Rendered even off: nothing to
+# read then.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: catalog-selfservice-reader
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [catalog.weebo.io]
+    resources: [selfserviceoffers]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: catalog-selfservice-reader
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: catalog-selfservice-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: {{ .Values.catalog.publicReadersGroup | quote }}

@@ -1,6 +1,7 @@
 //! The portal's TOML as the chart renders it parses (RFC 0009 §4.1, §4.3):
 //! the dashboard off by default, on with `portal.dashboard.enabled`, and a
-//! value §4.3 refuses is refused at start, not silently served.
+//! value §4.3 refuses is refused at start, not silently served. Same for
+//! `[features.daily]`: absent by default, its ConfigMap mounted when given.
 
 #![expect(
     clippy::unwrap_used,
@@ -13,6 +14,10 @@ use testkit::chart::render;
 
 fn portal_toml(sets: &[&str]) -> String {
     let objects = render(sets).unwrap();
+    portal_toml_of(&objects)
+}
+
+fn portal_toml_of(objects: &[kube::api::DynamicObject]) -> String {
     let cm = objects
         .iter()
         .find(|o| {
@@ -51,4 +56,111 @@ fn the_rendered_dashboard_is_off_by_default_and_parses_when_on() {
     ] {
         assert!(parse(&portal_toml(&[bad])).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn the_rendered_daily_is_absent_by_default_and_mounts_its_configmap() {
+    assert!(parse(&portal_toml(&[])).unwrap().features.daily.is_none());
+    let sets = [
+        "portal.daily.message=Bonjour \"tout le monde\"",
+        "portal.daily.messageBy=Max",
+        "portal.daily.memesConfigMap=daily-memes",
+        "portal.daily.memes[0].file=chat.png",
+        "portal.daily.memes[0].alt=Un chat",
+        "portal.daily.memes[0].by=team weebo",
+    ];
+    let objects = render(&sets).unwrap();
+    let daily = parse(&portal_toml_of(&objects))
+        .unwrap()
+        .features
+        .daily
+        .unwrap();
+    assert_eq!(daily.message.as_deref(), Some("Bonjour \"tout le monde\""));
+    assert_eq!(daily.message_by.as_deref(), Some("Max"));
+    let dir = daily.memes_dir.unwrap();
+    assert_eq!(daily.memes[0].by.as_deref(), Some("team weebo"));
+    let pod = &objects
+        .iter()
+        .find(|o| {
+            o.types.as_ref().is_some_and(|t| t.kind == "Deployment")
+                && o.metadata.name.as_deref() == Some("portal")
+        })
+        .unwrap()
+        .data["spec"]["template"]["spec"];
+    let mount = pod["containers"][0]["volumeMounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] == "daily-memes")
+        .unwrap();
+    assert_eq!(mount["mountPath"].as_str(), dir.to_str());
+    assert_eq!(mount["readOnly"], true);
+    assert!(
+        pod["volumes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["configMap"]["name"] == "daily-memes")
+    );
+    // A meme without its ConfigMap, or a bad name, is refused at start.
+    for bad in [
+        &[
+            "portal.daily.memes[0].file=chat.png",
+            "portal.daily.memes[0].alt=Un chat",
+        ][..],
+        &[
+            "portal.daily.memesConfigMap=daily-memes",
+            "portal.daily.memes[0].file=../etc.png",
+            "portal.daily.memes[0].alt=x",
+        ],
+    ] {
+        assert!(parse(&portal_toml(bad)).is_err(), "{bad:?}");
+    }
+}
+
+/// RFC 0010 §4.1, §13: phase 2 off by default (no OAuth2 key, no mount);
+/// on, the two file paths and the Secret mounted optionally, read-only,
+/// its two keys only (the portal reads no Secret through the API).
+#[test]
+fn phase_two_mounts_the_oauth2_secret_optionally_and_parses() {
+    let on = ["selfService.enabled=true"];
+    let off = parse(&portal_toml(&on))
+        .unwrap()
+        .features
+        .self_service
+        .unwrap();
+    assert!(!off.open_pull_requests && off.oauth_client_id_file.is_none());
+    let objects = render(&[on[0], "selfService.openPullRequests=true"]).unwrap();
+    let ss = parse(&portal_toml_of(&objects))
+        .unwrap()
+        .features
+        .self_service
+        .unwrap();
+    assert!(ss.open_pull_requests);
+    let id = ss.oauth_client_id_file.unwrap();
+    let pod = &objects
+        .iter()
+        .find(|o| {
+            o.types.as_ref().is_some_and(|t| t.kind == "Deployment")
+                && o.metadata.name.as_deref() == Some("portal")
+        })
+        .unwrap()
+        .data["spec"]["template"]["spec"];
+    let mount = pod["containers"][0]["volumeMounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] == "forgejo-oauth")
+        .unwrap();
+    assert_eq!(mount["readOnly"], true);
+    assert!(id.starts_with(mount["mountPath"].as_str().unwrap()));
+    let volume = pod["volumes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["name"] == "forgejo-oauth")
+        .unwrap();
+    assert_eq!(volume["secret"]["secretName"], "portal-forgejo-oauth");
+    assert_eq!(volume["secret"]["optional"], true);
+    assert_eq!(volume["secret"]["items"].as_array().unwrap().len(), 2);
 }

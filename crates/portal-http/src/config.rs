@@ -23,6 +23,164 @@ pub struct Config {
 #[serde(deny_unknown_fields)]
 pub struct Features {
     pub dashboard: Option<DashboardConfig>,
+    pub daily: Option<DailyConfig>,
+    pub self_service: Option<SelfServiceConfig>,
+}
+
+/// `[features.self_service]` (RFC 0010 §4.1): where the file is created
+/// and, phase 2, whether the portal opens the pull request under the
+/// person's Forgejo identity. The offers are the operator's
+/// `SelfServiceOffer`s, read with the viewer's token. The OAuth2 client's
+/// credentials are files, which may be missing (§4.1): only the button is
+/// then disabled.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SelfServiceConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// `https://<host>`, no path: the link leads there only.
+    pub forge_url: String,
+    /// `{team}/platform`, like `declarationRepo` of weebo-si's catalog-teams.
+    #[serde(default = "default_team_repo")]
+    pub team_repo: String,
+    #[serde(default = "default_branch")]
+    pub branch: String,
+    /// Phase 2; false: no Forgejo OAuth2 flow at all.
+    #[serde(default)]
+    pub open_pull_requests: bool,
+    /// Required with `open_pull_requests`; the file itself may be missing.
+    pub oauth_client_id_file: Option<PathBuf>,
+    pub oauth_client_secret_file: Option<PathBuf>,
+}
+
+fn default_team_repo() -> String {
+    "{team}/platform".into()
+}
+
+fn default_branch() -> String {
+    "main".into()
+}
+
+/// `[A-Za-z0-9][A-Za-z0-9_.-]*` up to 100, no `..`: an owner or a repository.
+fn repo_part(s: &str) -> bool {
+    (1..=100).contains(&s.len())
+        && s.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && !s.contains("..")
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+/// RFC 0010 §4.3, refused at start: a forge URL that is not
+/// `https://<host>` alone, a team repository that is not `<owner>/<repo>`
+/// with `{team}`, a branch with odd characters.
+fn check_self_service(s: &SelfServiceConfig) -> Result<(), ConfigError> {
+    let host = s.forge_url.strip_prefix("https://").unwrap_or_default();
+    if host.is_empty() || host.contains(['/', '?', '#', '@', '{', ' ']) {
+        return Err(ConfigError::Invalid(
+            "features.self_service.forge_url must be https://<host>, nothing after",
+        ));
+    }
+    let repo = s.team_repo.replace("{team}", "team");
+    let repo_ok = s.team_repo.contains("{team}")
+        && repo
+            .split_once('/')
+            .is_some_and(|(o, r)| repo_part(o) && repo_part(r));
+    if !repo_ok {
+        return Err(ConfigError::Invalid(
+            "features.self_service.team_repo must be <owner>/<repo> with {team}",
+        ));
+    }
+    let branch_ok = (1..=255).contains(&s.branch.len())
+        && !s.branch.contains("..")
+        && s.branch
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/'));
+    if !branch_ok {
+        return Err(ConfigError::Invalid(
+            "features.self_service.branch is not a branch name",
+        ));
+    }
+    // §4.3: the two paths configured (forge_url is https:// already).
+    if s.open_pull_requests
+        && (s.oauth_client_id_file.is_none() || s.oauth_client_secret_file.is_none())
+    {
+        return Err(ConfigError::Invalid(
+            "features.self_service.open_pull_requests needs oauth_client_id_file and oauth_client_secret_file",
+        ));
+    }
+    Ok(())
+}
+
+/// `[features.daily]`: the message and memes of the day, checked by [`parse`].
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DailyConfig {
+    /// 280 characters at most.
+    pub message: Option<String>,
+    /// Who wrote the message, 64 characters at most.
+    pub message_by: Option<String>,
+    /// Where the images are read; required once `memes` is not empty.
+    pub memes_dir: Option<PathBuf>,
+    #[serde(default)]
+    pub memes: Vec<MemeConfig>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemeConfig {
+    /// A bare file name in `memes_dir`, served at `/daily/memes/<file>`.
+    pub file: String,
+    /// The image's text alternative, required (200 characters at most).
+    pub alt: String,
+    /// Who posted it.
+    pub by: Option<String>,
+}
+
+/// `^[A-Za-z0-9._-]{1,64}\.(png|jpg|jpeg|webp)$`, not starting with `.`.
+fn meme_file_ok(file: &str) -> bool {
+    let Some((stem, ext)) = file.rsplit_once('.') else {
+        return false;
+    };
+    !file.starts_with('.')
+        && matches!(ext, "png" | "jpg" | "jpeg" | "webp")
+        && (1..=64).contains(&stem.len())
+        && stem
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+fn check_daily(d: &DailyConfig) -> Result<(), ConfigError> {
+    if d.message.as_ref().is_some_and(|m| m.chars().count() > 280) {
+        return Err(ConfigError::Invalid(
+            "features.daily.message is longer than 280 characters",
+        ));
+    }
+    if d.message_by
+        .as_ref()
+        .is_some_and(|m| m.chars().count() > 64)
+    {
+        return Err(ConfigError::Invalid(
+            "features.daily.message_by is longer than 64 characters",
+        ));
+    }
+    if !d.memes.is_empty() && d.memes_dir.is_none() {
+        return Err(ConfigError::Invalid(
+            "features.daily.memes needs features.daily.memes_dir",
+        ));
+    }
+    for m in &d.memes {
+        if !meme_file_ok(&m.file) {
+            return Err(ConfigError::Invalid(
+                "features.daily.memes.file must match ^[A-Za-z0-9._-]{1,64}\\.(png|jpg|jpeg|webp)$ and not start with a dot",
+            ));
+        }
+        if m.alt.trim().is_empty() || m.alt.chars().count() > 200 {
+            return Err(ConfigError::Invalid(
+                "features.daily.memes.alt must hold 1 to 200 characters",
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// `[features.dashboard]` (RFC 0009 §4.1), checked by [`parse`] (§4.3).
@@ -156,6 +314,12 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
         }
         d.dormant_after()?;
     }
+    if let Some(d) = &config.features.daily {
+        check_daily(d)?;
+    }
+    if let Some(s) = &config.features.self_service {
+        check_self_service(s)?;
+    }
     Ok(config)
 }
 
@@ -241,5 +405,121 @@ log_tail_lines = 200
         ] {
             assert!(parse(&OK.replace(from, to)).is_err(), "{to}");
         }
+    }
+
+    const DAILY: &str = r#"
+[features.daily]
+message = "Bonjour"
+message_by = "Max"
+memes_dir = "/run/daily-memes"
+
+[[features.daily.memes]]
+file = "chat-1.png"
+alt = "Un chat"
+by = "team weebo"
+"#;
+
+    #[test]
+    fn daily_is_off_without_its_section_and_parses_when_on() {
+        assert!(parse(OK).unwrap().features.daily.is_none());
+        let on = parse(&format!("{OK}{DAILY}"))
+            .unwrap()
+            .features
+            .daily
+            .unwrap();
+        assert_eq!(on.memes.len(), 1);
+        for ok in ["a.jpeg", "x.y_z-1.webp", &format!("{}.png", "a".repeat(64))] {
+            assert!(meme_file_ok(ok), "{ok}");
+        }
+    }
+
+    #[test]
+    fn daily_refuses_bad_files_alts_and_long_messages() {
+        let long = "é".repeat(281);
+        for (from, to) in [
+            ("chat-1.png", "../chat.png"),
+            ("chat-1.png", "a/b.png"),
+            ("chat-1.png", "..png"),
+            ("chat-1.png", ".chat.png"),
+            ("chat-1.png", "chat.svg"),
+            // No animation: no pause control (RGAA 13.8).
+            ("chat-1.png", "chat.gif"),
+            ("chat-1.png", "chat.PNG"),
+            ("chat-1.png", "chat"),
+            ("chat-1.png", ".png"),
+            ("chat-1.png", "a b.png"),
+            ("alt = \"Un chat\"", "alt = \" \""),
+            ("alt = \"Un chat\"", "alt = \"\""),
+            ("Bonjour", long.as_str()),
+            ("\"Max\"", &format!("\"{}\"", "m".repeat(65))),
+            ("memes_dir = \"/run/daily-memes\"", ""),
+        ] {
+            let text = format!("{OK}{}", DAILY.replace(from, to));
+            assert!(parse(&text).is_err(), "{to}");
+        }
+        let long_stem = format!("{}.png", "a".repeat(65));
+        assert!(!meme_file_ok(&long_stem));
+        let long_alt = DAILY.replace("Un chat", &"a".repeat(201));
+        assert!(parse(&format!("{OK}{long_alt}")).is_err());
+    }
+
+    const SELF_SERVICE: &str = r#"
+[features.self_service]
+enabled = true
+forge_url = "https://git.weebo.poc"
+team_repo = "{team}/platform"
+branch = "main"
+"#;
+
+    /// RFC 0010 §4.1, §4.3: off without its section; each refusal.
+    #[test]
+    fn self_service_parses_and_refuses_what_section_4_3_lists() {
+        assert!(parse(OK).unwrap().features.self_service.is_none());
+        let on = parse(&format!("{OK}{SELF_SERVICE}")).unwrap();
+        assert_eq!(
+            on.features.self_service.unwrap().team_repo,
+            "{team}/platform"
+        );
+        for (from, to) in [
+            ("https://git.weebo.poc", "http://git.weebo.poc"),
+            ("https://git.weebo.poc", "https://git.weebo.poc/x"),
+            ("https://git.weebo.poc", "https://u@git.weebo.poc"),
+            ("https://git.weebo.poc", "https://"),
+            ("{team}/platform", "weebo/platform"),
+            ("{team}/platform", "{team}/../x"),
+            ("{team}/platform", "{team}"),
+            ("branch = \"main\"", "branch = \"a b\""),
+            // Phase 2 without the two file paths.
+            ("branch = \"main\"", "open_pull_requests = true"),
+            (
+                "branch = \"main\"",
+                "open_pull_requests = true\noauth_client_id_file = \"/run/a\"",
+            ),
+            ("enabled = true", "enable = true"),
+        ] {
+            let text = format!("{OK}{}", SELF_SERVICE.replace(from, to));
+            assert!(parse(&text).is_err(), "{to}");
+        }
+        assert!(
+            !parse(&format!("{OK}{SELF_SERVICE}"))
+                .unwrap()
+                .features
+                .self_service
+                .unwrap()
+                .open_pull_requests
+        );
+        let phase2 = format!(
+            "{OK}{SELF_SERVICE}open_pull_requests = true\n\
+             oauth_client_id_file = \"/run/secrets/forgejo-oauth/FORGEJO_CLIENT_ID\"\n\
+             oauth_client_secret_file = \"/run/secrets/forgejo-oauth/FORGEJO_CLIENT_SECRET\"\n"
+        );
+        assert!(
+            parse(&phase2)
+                .unwrap()
+                .features
+                .self_service
+                .unwrap()
+                .open_pull_requests
+        );
     }
 }

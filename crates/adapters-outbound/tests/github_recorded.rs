@@ -12,7 +12,7 @@
 )]
 
 use catalog_adapters_outbound::github::{AppKey, GithubForge};
-use catalog_application::components::{FileRead, Forge, ForgeFailure};
+use catalog_application::components::{BranchHead, FileRead, Forge, ForgeFailure};
 use catalog_domain::slug::Slug;
 use catalog_domain::technologies::RootFile;
 use testkit::github::{APP_ID, INSTALLATION_TOKEN, RecordedGithub, app_key};
@@ -64,9 +64,13 @@ async fn every_answer_of_the_table_reads_as_the_rfc_says() {
         FileRead::Found(b) => assert_eq!(b, DESCRIPTOR.as_bytes()),
         other => panic!("{other:?}"),
     }
+    // RFC 0010 §4.2, §6.P.9: `protected` comes with the head, no other call.
     assert_eq!(
         forge.head(&image, "main").await.unwrap(),
-        "f0e1d2c3b4a5968778695a4b3c2d1e0f12345678"
+        BranchHead {
+            commit: "f0e1d2c3b4a5968778695a4b3c2d1e0f12345678".into(),
+            protected: Some(false),
+        }
     );
     // 304: the conditional request reuses the cached answer.
     assert_eq!(forge.repo(&image).await.unwrap(), meta);

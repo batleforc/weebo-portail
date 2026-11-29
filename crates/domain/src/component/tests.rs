@@ -56,6 +56,7 @@ fn confirmed(title: &str) -> LocationRead {
         },
         meta: meta(),
         head: Some("a1b2c3d".into()),
+        protected: Some(true),
         hints: Hints::default(),
     }
 }

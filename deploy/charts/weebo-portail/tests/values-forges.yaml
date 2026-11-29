@@ -44,7 +44,40 @@ operator:
     enabled: true
   operations:
     enabled: true
+  # RFC 0010 §4.2: the branch-protection check (Code tab, no call added).
+  checks:
+    branchProtection: true
 # RFC 0009: the dashboard on (no right added to the portal: same assertions).
 portal:
   dashboard:
     enabled: true
+  # The day's message and memes: a ConfigMap mounted read-only, no right.
+  daily:
+    message: "Bonne semaine"
+    messageBy: Max
+    memesConfigMap: daily-memes
+    memes:
+      - { file: chat.png, alt: "Un chat devant un terminal", by: team weebo }
+# RFC 0010 phase 1: self-service on, the documented `component` offer
+# (docs/self-service.md). Read rights only (catalog-selfservice-reader, the
+# operator's Role in argocd, get on the offer's CRD): same assertions.
+# crates/domain/tests/offers_match_crds.rs checks these offers against the
+# vendored CRDs.
+selfService:
+  enabled: true
+  forge: forgejo
+  forgeUrl: https://git.weebo.poc
+  teamRepo: "{team}/platform"
+  branch: main
+  # Phase 2: the OAuth2 client's Secret mounted optionally, no right added.
+  openPullRequests: true
+  offers:
+    - id: component
+      title: "Déclarer un projet"
+      kind: { group: catalog.weebo.io, version: v1alpha1, kind: Component }
+      file: "selfservice-component-{name}.yaml"
+      fields:
+        - { path: metadata.name, label: "Nom", type: dns-label, required: true }
+        - { path: "spec.locations[0].forge", label: "Forge", type: enum, values: [forgejo, github, gitlab], default: forgejo }
+        - { path: "spec.locations[0].slug", label: "Dépôt", type: slug, required: true }
+        - { path: spec.visibility, label: "Visibilité", type: enum, values: [Team, Public], default: Team }

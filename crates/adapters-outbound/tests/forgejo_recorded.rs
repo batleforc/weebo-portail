@@ -9,7 +9,7 @@
 )]
 
 use catalog_adapters_outbound::forgejo::{ForgeToken, ForgejoForge};
-use catalog_application::components::{FileRead, Forge, ForgeFailure};
+use catalog_application::components::{BranchHead, FileRead, Forge, ForgeFailure};
 use catalog_domain::slug::Slug;
 use catalog_domain::technologies::RootFile;
 use testkit::forgejo::RecordedForgejo;
@@ -70,9 +70,13 @@ async fn every_answer_of_the_table_reads_as_the_rfc_says() {
         FileRead::Found(b) => assert_eq!(b, DESCRIPTOR.as_bytes()),
         other => panic!("{other:?}"),
     }
+    // RFC 0010 §4.2, §6.P.9: `protected` comes with the head, no other call.
     assert_eq!(
         forge.head(&image, "main").await.unwrap(),
-        "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+        BranchHead {
+            commit: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678".into(),
+            protected: Some(false),
+        }
     );
     // 304: the conditional request reuses the cached answer.
     assert_eq!(forge.repo(&image).await.unwrap(), meta);

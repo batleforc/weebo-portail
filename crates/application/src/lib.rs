@@ -3,6 +3,7 @@
 //! the declared projects (`components`).
 
 pub mod components;
+pub mod self_service;
 pub mod technologies;
 pub mod usage;
 

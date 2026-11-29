@@ -19,7 +19,7 @@ vi.mock("./api", () => api);
 
 const { default: App } = await import("./App.vue");
 
-const me: Me = { email: "max@weebo.internal", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: true };
+const me: Me = { email: "max@weebo.internal", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: true, selfService: false };
 const RUN = "https://git.weebo.poc/batleforc-org/WeeboDevImage/actions/runs/42";
 
 const build: ProjectBuild = {
@@ -73,7 +73,7 @@ test("the Build tab lists the statuses, its link goes to the forge, and its chec
   api.fetchProject.mockResolvedValue({ ok: true, value: card });
   const wrapper = await at("#/projets/team-weebo/weebodevimage/build");
   const tabs = wrapper.findAll("nav.tabs a").map((a) => a.text());
-  expect(tabs).toEqual(["Code", "Build 🔒 (accès restreint)", "Interfaces", "Déploiement"]);
+  expect(tabs).toEqual(["Code", "Build (accès restreint)", "Interfaces", "Déploiement"]);
   expect(wrapper.get("nav.tabs [aria-current='page']").text()).toContain("Build");
   expect(wrapper.text()).toContain("1 à faire · 0 à surveiller · 1 bon");
   expect(wrapper.text()).toContain("main · a1b2c3d");
@@ -119,11 +119,11 @@ test("a brick's card: Déploiement, and Build for its owner only", async () => {
   expect(other.findAll("nav.tabs a").map((a) => a.text())).toEqual(["Déploiement"]);
   api.fetchBrick.mockResolvedValue({ ok: true, value: { ...brick, build } });
   const owner = await at("#/briques/catalog-public/angos/build");
-  expect(owner.findAll("nav.tabs a").map((a) => a.text())).toEqual(["Déploiement", "Build 🔒 (accès restreint)"]);
+  expect(owner.findAll("nav.tabs a").map((a) => a.text())).toEqual(["Déploiement", "Build (accès restreint)"]);
   expect(owner.find(`a[href="${RUN}"]`).exists()).toBe(true);
 });
 
-test("the home page: what to do on my projects, then the failing CI", async () => {
+test("the home page: the failing CI, then what to do on my projects, in the queue", async () => {
   api.fetchWorkspaces.mockResolvedValue({ ok: true, value: { namespace: "dev-ws-max", cheUrl: "https://cde.dev.weebo.poc", items: [], truncated: false } });
   api.fetchHome.mockResolvedValue({
     ok: true,
@@ -134,8 +134,10 @@ test("the home page: what to do on my projects, then the failing CI", async () =
     },
   });
   const wrapper = await at("");
-  const headings = wrapper.findAll("h2").map((h) => h.text());
-  expect(headings).toEqual(["Mes workspaces", "À faire sur mes projets", "CI en échec"]);
+  expect(wrapper.findAll("h2").map((h) => h.text())).toEqual(["Ce qui bloque", "Mes workspaces, 0"]);
+  expect(wrapper.findAll("h3").map((h) => h.get(".pixel").text())).toEqual(["Workspaces", "CI en échec", "Contrôles sur mes projets"]);
+  // The failing CI is listed once, in its group, not again as a `ci` check.
+  expect(wrapper.text()).toContain("1 à faire · 0 à surveiller");
   expect(wrapper.find("a[href='#/projets/team-weebo/weebodevimage/build']").exists()).toBe(true);
   expect(wrapper.text()).toContain("<b>build</b>");
   expect(wrapper.find("code b").exists()).toBe(false);

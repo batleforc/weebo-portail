@@ -3,11 +3,12 @@
 // « Mes workspaces » when the dashboard is on, else the bricks); the
 // Briques page, the Projets page and a project's card; a workspace's card; the "stale" banner from the index
 // heartbeat; every refusal as a panel.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "vue";
-import type { Brick, BrickDetail, Freshness, HomeBlocks as Blocks, Me, Project, ProjectSummary, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "vue";
+import type { Brick, BrickDetail, Daily, Freshness, HomeBlocks as Blocks, Me, Project, ProjectSummary, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
 import {
   fetchBrick,
   fetchBricks,
+  fetchDaily,
   fetchHome,
   fetchMe,
   fetchProject,
@@ -20,15 +21,21 @@ import {
 } from "./api";
 import BrickCard from "./components/BrickCard.vue";
 import BricksTable from "./components/BricksTable.vue";
-import HomeBlocks from "./components/HomeBlocks.vue";
+import CommandBar, { type Entry } from "./components/CommandBar.vue";
+import DailyBand from "./components/DailyBand.vue";
+import HomeQueue from "./components/HomeQueue.vue";
+import MemeWidget from "./components/MemeWidget.vue";
 import ProjectCard from "./components/ProjectCard.vue";
 import ProjectsTable from "./components/ProjectsTable.vue";
 import StateMatrix from "./components/StateMatrix.vue";
 import TodoPage from "./components/TodoPage.vue";
 import WorkspaceCard from "./components/WorkspaceCard.vue";
-import WorkspacesBlock from "./components/WorkspacesBlock.vue";
+import WorkspacesRail from "./components/WorkspacesRail.vue";
 import { formatDate, messages as m } from "./messages";
-import { parseRoute } from "./route";
+import { brickHref, parseRoute, projectHref, workspaceHref } from "./route";
+
+// Reached by self-service users only: kept out of the main bundle.
+const SelfServicePage = defineAsyncComponent(() => import("./components/SelfServicePage.vue"));
 
 type Phase = "loading" | "ready" | Failure;
 
@@ -48,6 +55,48 @@ const workspaces = ref<WorkspaceList>();
 const workspace = ref<WorkspaceDetail>();
 const brick = ref<BrickDetail>();
 const home = ref<Blocks>();
+const daily = ref<Daily>();
+
+/** The band and the meme never stop a page: unreadable, they are not shown. */
+async function loadDaily(): Promise<void> {
+  try {
+    const r = await fetchDaily();
+    daily.value = r.ok ? r.value : undefined;
+  } catch {
+    daily.value = undefined;
+  }
+}
+
+/** « Aller à… »: everything this viewer can read, read once on first focus. */
+async function commandEntries(): Promise<Entry[]> {
+  const [ps, bs, ws] = await Promise.all([
+    fetchProjects(),
+    fetchBricks(),
+    // Already read by the home page: not read again.
+    workspaces.value !== undefined
+      ? Promise.resolve({ ok: true as const, value: workspaces.value })
+      : me.value?.dashboard === true
+        ? fetchWorkspaces()
+        : Promise.resolve(undefined),
+  ]);
+  const entries: Entry[] = [];
+  if (ps.ok) {
+    for (const p of ps.value.items) {
+      entries.push({ kind: "project", label: p.title ?? p.name, detail: `${p.namespace}/${p.name}`, href: projectHref(p.namespace, p.name) });
+    }
+  }
+  if (ws?.ok) {
+    for (const w of ws.value.items) {
+      entries.push({ kind: "workspace", label: w.name, detail: m.dashboard.state[w.state], href: workspaceHref(w.name) });
+    }
+  }
+  if (bs.ok) {
+    for (const b of bs.value.items) {
+      entries.push({ kind: "brick", label: b.title, detail: b.owner, href: brickHref(b.namespace, b.name) });
+    }
+  }
+  return entries;
+}
 
 /** The dashboard's pages: the home page when it is on, a workspace's card. */
 const onDashboard = computed(
@@ -74,6 +123,8 @@ const pageTitle = computed(() => {
       return `${project.value?.title ?? route.value.name} — ${m.tabs[route.value.tab]}`;
     case "todo":
       return m.todo.title(route.value.team);
+    case "selfService":
+      return m.selfService.title;
   }
 });
 
@@ -152,6 +203,7 @@ async function fetchAll(): Promise<void> {
         return;
       }
       me.value = who.value;
+      void loadDaily();
     }
     const r = route.value;
     if (r.page === "projects") {
@@ -208,6 +260,8 @@ async function fetchAll(): Promise<void> {
       workspaces.value = list.value;
       // Blocks 2 and 3 never stop the page: unreadable, they are not shown.
       home.value = blocks.ok ? blocks.value : undefined;
+    } else if (r.page === "selfService") {
+      // The page reads its offers itself: nothing to read here.
     } else if (r.page === "todo") {
       const page = await fetchTeamTodo(r.team);
       if (!current()) {
@@ -247,6 +301,10 @@ function onHash(): void {
     return;
   }
   if (r.page === "brick" && was.page === "brick" && r.namespace === was.namespace && r.name === was.name && brick.value) {
+    return;
+  }
+  // Between the offers and an offer's form: the chosen team stays.
+  if (r.page === "selfService" && was.page === "selfService" && phase.value === "ready") {
     return;
   }
   brick.value = undefined;
@@ -327,7 +385,18 @@ onBeforeUnmount(() => {
         href="#/briques"
         :aria-current="route.page === 'brick' ? 'true' : onBricks ? 'page' : undefined"
       >{{ m.navBricks }}</a>
+      <a
+        v-if="me?.selfService"
+        class="nav-cell"
+        :class="{ current: route.page === 'selfService' }"
+        href="#/self-service"
+        :aria-current="route.page === 'selfService' ? (route.offer === undefined ? 'page' : 'true') : undefined"
+      >{{ m.navSelfService }}</a>
     </nav>
+    <CommandBar
+      v-if="me"
+      :load="commandEntries"
+    />
     <div
       v-if="me"
       class="who"
@@ -342,13 +411,21 @@ onBeforeUnmount(() => {
       </button>
     </div>
   </header>
+  <DailyBand
+    v-if="me && daily?.message"
+    :message="daily.message"
+    :by="daily.messageBy"
+  />
 
   <main
     id="main"
     tabindex="-1"
   >
-    <h1 class="pixel title">
-      {{ route.page === 'project' ? m.projects.title : route.page === 'todo' ? m.todo.heading : route.page === 'workspace' ? m.dashboard.workspaces : route.page === 'brick' ? m.bricks.title : pageTitle }}
+    <h1
+      class="pixel title"
+      :class="{ 'visually-hidden': phase === 'ready' && ((onDashboard && route.page === 'home') || route.page === 'project' || route.page === 'brick' || route.page === 'workspace') }"
+    >
+      {{ route.page === 'todo' ? m.todo.heading : pageTitle }}
     </h1>
 
     <p
@@ -396,7 +473,7 @@ onBeforeUnmount(() => {
 
     <template v-else>
       <section
-        v-if="freshness?.stale && route.page !== 'project' && route.page !== 'brick' && !onDashboard"
+        v-if="freshness?.stale && route.page !== 'project' && route.page !== 'brick' && route.page !== 'selfService' && !onDashboard"
         class="stale"
         role="status"
         aria-labelledby="stale-title"
@@ -419,13 +496,22 @@ onBeforeUnmount(() => {
         v-if="route.page === 'workspace' && workspace"
         :detail="workspace"
       />
-      <template v-else-if="onDashboard && workspaces">
-        <WorkspacesBlock :list="workspaces" />
-        <HomeBlocks
-          v-if="home"
+      <div
+        v-else-if="onDashboard && workspaces"
+        class="home"
+      >
+        <HomeQueue
+          :workspaces="workspaces.items"
           :blocks="home"
         />
-      </template>
+        <div class="rail">
+          <WorkspacesRail :list="workspaces" />
+          <MemeWidget
+            v-if="daily && daily.memes.length > 0"
+            :memes="daily.memes"
+          />
+        </div>
+      </div>
       <BrickCard
         v-else-if="route.page === 'brick' && brick"
         :detail="brick"
@@ -439,6 +525,10 @@ onBeforeUnmount(() => {
       <TodoPage
         v-else-if="route.page === 'todo' && todo"
         :todo="todo"
+      />
+      <SelfServicePage
+        v-else-if="route.page === 'selfService'"
+        :offer-id="route.offer"
       />
       <template v-else-if="route.page === 'projects'">
         <div
@@ -494,7 +584,7 @@ onBeforeUnmount(() => {
       </p>
 
       <footer
-        v-if="route.page !== 'project' && route.page !== 'brick' && !onDashboard"
+        v-if="route.page !== 'project' && route.page !== 'brick' && route.page !== 'selfService' && !onDashboard"
         class="meta foot"
       >
         {{ updatedAt ? m.updatedAt(formatDate(updatedAt)) : m.neverUpdated }}
@@ -523,11 +613,14 @@ nav { display: flex; border: 1px solid var(--rule-strong); }
   text-decoration: none;
 }
 .nav-cell.current { background: var(--ink); color: var(--ground); font-weight: 700; }
-.who { margin-left: auto; display: flex; align-items: center; gap: var(--s3); min-width: 0; }
+.who { margin-left: auto; flex: none; display: flex; align-items: center; gap: var(--s3); min-width: 0; }
 .who .meta { overflow-wrap: anywhere; }
-main { padding: var(--s6) var(--s5); }
+main { padding: var(--s5) var(--s5) var(--s6); }
 main:focus { outline: none; }
-.title { font-size: var(--t-display); font-weight: 700; line-height: 0.92; margin: 0 0 var(--s5); }
+.title { font-size: var(--t-px-md); font-weight: 700; line-height: 1; margin: 0 0 var(--s5); }
+.home { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 400px); margin-top: calc(-1 * var(--s5)); }
+.home > :first-child { padding-right: var(--s6); border-right: 1px dashed var(--rule-soft); }
+.rail { padding-left: var(--s5); }
 .stale {
   display: flex;
   flex-wrap: wrap;
@@ -541,6 +634,11 @@ main:focus { outline: none; }
 .stale p { margin: 0; max-width: 72ch; }
 .more { margin: var(--s4) 0 0; }
 .foot { margin-top: var(--s5); padding-top: var(--s3); border-top: 1px dashed var(--rule-soft); }
+@media (max-width: 1024px) {
+  .home { grid-template-columns: minmax(0, 1fr); }
+  .home > :first-child { padding-right: 0; border-right: 0; }
+  .rail { padding-left: 0; margin-top: var(--s5); }
+}
 @media (max-width: 900px) {
   .masthead { padding: var(--s3) var(--s4); }
   main { padding: var(--s5) var(--s4); }

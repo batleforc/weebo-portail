@@ -85,6 +85,12 @@ spec:
             {{- if .Values.portal.auth.caConfigMap }}
             - { name: oidc-ca, mountPath: /run/oidc-ca, readOnly: true }
             {{- end }}
+            {{- if .Values.portal.daily.memesConfigMap }}
+            - { name: daily-memes, mountPath: /run/daily-memes, readOnly: true }
+            {{- end }}
+            {{- if and .Values.selfService.enabled .Values.selfService.openPullRequests }}
+            - { name: forgejo-oauth, mountPath: /run/secrets/forgejo-oauth, readOnly: true }
+            {{- end }}
           securityContext:
             {{- include "weebo-portail.containerSecurityContext" . | nindent 12 }}
           resources:
@@ -111,4 +117,22 @@ spec:
           configMap:
             name: {{ .Values.portal.auth.caConfigMap }}
             items: [{ key: {{ .Values.portal.auth.caKey }}, path: ca.crt }]
+        {{- end }}
+        {{- if .Values.portal.daily.memesConfigMap }}
+        # The images of the day, as binaryData: one key per file name.
+        - name: daily-memes
+          configMap:
+            name: {{ .Values.portal.daily.memesConfigMap }}
+        {{- end }}
+        {{- if and .Values.selfService.enabled .Values.selfService.openPullRequests }}
+        # RFC 0010 §4.1: the OAuth2 client of the portal, written by the
+        # Forgejo operator; optional (missing: only phase 2 is disabled),
+        # re-read by the portal at each exchange (rotation, no restart).
+        - name: forgejo-oauth
+          secret:
+            secretName: {{ .Values.selfService.oauthSecret }}
+            optional: true
+            items:
+              - { key: FORGEJO_CLIENT_ID, path: FORGEJO_CLIENT_ID }
+              - { key: FORGEJO_CLIENT_SECRET, path: FORGEJO_CLIENT_SECRET }
         {{- end }}

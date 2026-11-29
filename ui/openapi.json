@@ -232,6 +232,42 @@
         ]
       }
     },
+    "/api/v1/daily": {
+      "get": {
+        "tags": [
+          "daily"
+        ],
+        "summary": "The message and memes of the day",
+        "operationId": "get_daily",
+        "responses": {
+          "200": {
+            "description": "The message and memes of the day, empty when off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Daily"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -707,6 +743,280 @@
         ]
       }
     },
+    "/api/v1/self-service/offers": {
+      "get": {
+        "tags": [
+          "self-service"
+        ],
+        "summary": "The offers of the viewer's teams, open or closed with their reason",
+        "operationId": "list_offers",
+        "responses": {
+          "200": {
+            "description": "The offers, per team of the viewer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelfServicePage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Self-service is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The apiserver does not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/self-service/pull-requests": {
+      "post": {
+        "tags": [
+          "self-service"
+        ],
+        "summary": "Validate, then hand the browser Forgejo's authorization URL (phase 2)",
+        "operationId": "open_pull_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The authorization URL to follow, with the flow cookie",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PullRequestStart"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`team_required`, `invalid_field`, `schema`, `bad_request`, or `too_large` (the flow cookie would pass 4000 bytes)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_member`, or `origin` (T7)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Phase 2 off, or no such offer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`offer_closed`, or `unprotected` (the team repository's branch is not protected)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 64 KiB"
+          },
+          "429": {
+            "description": "Over 6 a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`no_client` (the OAuth2 client's files are missing), or the apiserver does not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/self-service/render": {
+      "post": {
+        "tags": [
+          "self-service"
+        ],
+        "summary": "The object of one offer for the chosen team, validated against its CRD; nothing is written",
+        "operationId": "render_offer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The object, its file and, once the branch is protected, the Forgejo link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rendered"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`team_required`, `invalid_field`, `schema` or `bad_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_member` (the team's namespace is not readable), or `origin` (T7)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Self-service off, or no such offer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`offer_closed`, with the offer's reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 64 KiB"
+          },
+          "429": {
+            "description": "Over 30 renders a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The apiserver does not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/teams/{team}/todo": {
       "get": {
         "tags": [
@@ -821,6 +1131,47 @@
         "responses": {
           "303": {
             "description": "To the portal, with the session cookie or an error code"
+          }
+        }
+      }
+    },
+    "/auth/forgejo/callback": {
+      "get": {
+        "tags": [
+          "self-service"
+        ],
+        "summary": "Come back from Forgejo: open the pull request under the person's identity",
+        "operationId": "forgejo_callback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "description": "`access_denied`: the person cancelled in Forgejo.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Always: to `/?selfservice=<outcome>[&pr=<n>]#/self-service/<offer>`; outcomes `ok`, `already`, `admin`, `login_mismatch`, `denied`, `expired`, `session`, `state_mismatch`, `not_member`, `offer_closed`, `unprotected`, `invalid`, `forbidden`, `conflict`, `forge_down`, `invalid_client`, `error`"
           }
         }
       }
@@ -1083,6 +1434,35 @@
           "noClone"
         ]
       },
+      "Daily": {
+        "type": "object",
+        "required": [
+          "memes"
+        ],
+        "properties": {
+          "memes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Meme"
+            },
+            "description": "Empty when the feature is off: the UI hides the band."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The message of the day; `null`: none."
+          },
+          "messageBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who wrote the message; `null`: unsigned."
+          }
+        }
+      },
       "Diagnostic": {
         "type": "object",
         "description": "A named failure: the page says its sentence **above** `raw`, never in\nits place (§4.2). It triggers nothing (threat T6).",
@@ -1165,6 +1545,105 @@
           }
         }
       },
+      "FieldProblem": {
+        "type": "object",
+        "description": "A refused value: under its field, or at the bottom with its pointer.",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "field": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "In French."
+          },
+          "raw": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The validator's words, in English."
+          }
+        }
+      },
+      "FieldView": {
+        "type": "object",
+        "description": "One field of an offer's form.",
+        "required": [
+          "path",
+          "label",
+          "type",
+          "required",
+          "values",
+          "names"
+        ],
+        "properties": {
+          "default": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "min": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`{team}` or `{team}-*`: the name must be the team's or start with it."
+          },
+          "path": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "sameAs": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Filled from that other field by the server: not shown."
+          },
+          "type": {
+            "type": "string",
+            "description": "`dns-label`, `slug`, `enum`, `int`, `text`."
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "Freshness": {
         "type": "object",
         "description": "How fresh the catalog is: the index heartbeat (RFC 0007 §5.4).",
@@ -1232,7 +1711,8 @@
           "email",
           "groups",
           "expiresAt",
-          "dashboard"
+          "dashboard",
+          "selfService"
         ],
         "properties": {
           "dashboard": {
@@ -1251,6 +1731,93 @@
             "items": {
               "type": "string"
             }
+          },
+          "selfService": {
+            "type": "boolean",
+            "description": "`[features.self_service]` is on: the Self-service tab, once an offer\nis published (RFC 0010 §4.2)."
+          }
+        }
+      },
+      "Meme": {
+        "type": "object",
+        "required": [
+          "src",
+          "alt"
+        ],
+        "properties": {
+          "alt": {
+            "type": "string",
+            "description": "The image's text alternative."
+          },
+          "by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who posted it."
+          },
+          "src": {
+            "type": "string",
+            "description": "Same-origin path of the image, `/daily/memes/<file>`."
+          }
+        }
+      },
+      "OfferTeamState": {
+        "type": "object",
+        "description": "An offer for one of the viewer's teams.",
+        "required": [
+          "team",
+          "open",
+          "reason"
+        ],
+        "properties": {
+          "open": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "description": "`Open`, `NotInAppProject`, `CrdMissing`, `DeniedByPolicy`,\n`Unknown`, `InvalidOffer`."
+          },
+          "team": {
+            "type": "string"
+          }
+        }
+      },
+      "OfferView": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "group",
+          "kind",
+          "fields",
+          "teams"
+        ],
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldView"
+            }
+          },
+          "group": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "teams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferTeamState"
+            },
+            "description": "One row per team of the viewer, in their order."
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -1822,6 +2389,45 @@
           }
         }
       },
+      "PullRequestStart": {
+        "type": "object",
+        "description": "The start of a phase 2 flow.",
+        "required": [
+          "authorizeUrl",
+          "file",
+          "teamRepo",
+          "title"
+        ],
+        "properties": {
+          "authorizeUrl": {
+            "type": "string",
+            "description": "Forgejo's authorization page; the browser follows it."
+          },
+          "file": {
+            "type": "string"
+          },
+          "teamRepo": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "description": "The pull request's title."
+          }
+        }
+      },
+      "PullRequestsState": {
+        "type": "object",
+        "description": "Whether « Ouvrir la pull request » can be used (RFC 0010 §4.1).",
+        "required": [
+          "ready"
+        ],
+        "properties": {
+          "ready": {
+            "type": "boolean",
+            "description": "False: the OAuth2 client's files are missing, the button is\ndisabled with its reason."
+          }
+        }
+      },
       "QuotaLine": {
         "type": "object",
         "description": "One resource of the namespace's quotas, as the apiserver writes it.",
@@ -1842,6 +2448,109 @@
           "used": {
             "type": "string",
             "description": "`20Gi`."
+          }
+        }
+      },
+      "RenderError": {
+        "type": "object",
+        "description": "The body of a refused `render`.",
+        "required": [
+          "error",
+          "fields"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "`team_required`, `not_member`, `invalid_field`, `schema`,\n`offer_closed`, `origin`, `not_found`, `bad_request`,\n`too_many_requests`, `unavailable`, `unauthenticated`, `internal`."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldProblem"
+            }
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`offer_closed`: the offer's reason."
+          }
+        }
+      },
+      "RenderRequest": {
+        "type": "object",
+        "description": "What the form sends to `render`.",
+        "required": [
+          "offer"
+        ],
+        "properties": {
+          "offer": {
+            "type": "string",
+            "description": "The offer's id."
+          },
+          "team": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The team chosen by the viewer; required, never guessed."
+          },
+          "values": {
+            "type": "object",
+            "description": "Field path → value, as typed.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "Rendered": {
+        "type": "object",
+        "description": "The object of an offer, valid against its CRD's schema.",
+        "required": [
+          "offer",
+          "team",
+          "yaml",
+          "file",
+          "teamRepo",
+          "notChecked"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "At the root of the team repository."
+          },
+          "newFileUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`{forge_url}/{team_repo}/_new/{branch}/?filename={file}`, only once\nthe team repository's branch is protected."
+          },
+          "notChecked": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the cluster checks at apply time and the portal did not: `cel`,\n`format`."
+          },
+          "offer": {
+            "type": "string"
+          },
+          "team": {
+            "type": "string"
+          },
+          "teamRepo": {
+            "type": "string"
+          },
+          "yaml": {
+            "type": "string",
+            "description": "Written by serde from the typed object."
           }
         }
       },
@@ -1872,6 +2581,92 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "SelfServicePage": {
+        "type": "object",
+        "required": [
+          "teams",
+          "truncated",
+          "stale",
+          "teamRepos",
+          "offers",
+          "forgeUrl"
+        ],
+        "properties": {
+          "forgeUrl": {
+            "type": "string",
+            "description": "`forge_url`: the pull request's link is built on it only (T15)."
+          },
+          "login": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The session's `preferred_username`: the only Forgejo account phase\n2 accepts (decision 16)."
+          },
+          "offers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferView"
+            }
+          },
+          "pullRequests": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PullRequestsState",
+                "description": "Phase 2; `null`: off, no button."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "The offers pass has not run for three resyncs: every offer is\n`Unknown`, closed (RFC 0010 §4.3)."
+          },
+          "teamRepos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeamRepoState"
+            }
+          },
+          "teams": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The teams whose namespace the viewer reads, sorted. Empty: none."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More teams than one page probes (64)."
+          }
+        }
+      },
+      "TeamRepoState": {
+        "type": "object",
+        "description": "The team repository of one of the viewer's teams.",
+        "required": [
+          "team",
+          "repo"
+        ],
+        "properties": {
+          "protected": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether its branch is protected; `null`: no answer. Until it is\n`true`, no link to Forgejo is given (RFC 0010 §4.2, decision 14)."
+          },
+          "repo": {
+            "type": "string",
+            "description": "`owner/repo` on the forge."
+          },
+          "team": {
+            "type": "string"
           }
         }
       },
@@ -2188,6 +2983,14 @@
     {
       "name": "dashboard",
       "description": "Mes workspaces, lus dans mon namespace avec mon jeton"
+    },
+    {
+      "name": "daily",
+      "description": "Le message et les mèmes du jour, lus dans la configuration"
+    },
+    {
+      "name": "self-service",
+      "description": "Les offres de la plateforme, l'objet d'une offre et, en phase 2, la pull request ouverte sous l'identité du développeur"
     }
   ]
 }

@@ -38,12 +38,14 @@ fn crds() -> anyhow::Result<Vec<(&'static str, String)>> {
     let build = render(serde_json::to_value(catalog_api::CatalogBuild::crd())?)?;
     let usage = render(serde_json::to_value(catalog_api::WorkspaceUsage::crd())?)?;
     let operations = render(serde_json::to_value(catalog_api::CatalogOperations::crd())?)?;
+    let offer = render(serde_json::to_value(catalog_api::SelfServiceOffer::crd())?)?;
     Ok(vec![
         ("resource.yaml", format!("{resource}\n")),
         ("component.yaml", format!("{component}\n")),
         ("catalogbuild.yaml", format!("{build}\n")),
         ("workspaceusage.yaml", format!("{usage}\n")),
         ("catalogoperations.yaml", format!("{operations}\n")),
+        ("selfserviceoffer.yaml", format!("{offer}\n")),
     ])
 }
 

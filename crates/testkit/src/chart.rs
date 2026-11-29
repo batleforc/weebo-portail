@@ -43,11 +43,20 @@ pub enum ChartError {
 /// Every document of `helm template weebo-portail <chart> -n portal`, with
 /// `--set` overrides (`key=value`).
 pub fn render(sets: &[&str]) -> Result<Vec<DynamicObject>, ChartError> {
+    render_with(&[], sets)
+}
+
+/// [`render`] with values files of the chart (`-f`), relative to its
+/// directory (`tests/values-forges.yaml`).
+pub fn render_with(files: &[&str], sets: &[&str]) -> Result<Vec<DynamicObject>, ChartError> {
     let chart = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/charts/weebo-portail");
     let mut cmd = Command::new("helm");
     cmd.args(["template", "weebo-portail"])
         .arg(&chart)
         .args(["--namespace", RELEASE_NAMESPACE]);
+    for file in files {
+        cmd.arg("-f").arg(chart.join(file));
+    }
     for set in sets {
         cmd.args(["--set", set]);
     }

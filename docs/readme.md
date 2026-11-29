@@ -15,4 +15,6 @@ Every project keeps its documentation here, either as plain markdown or as a
 - [Vérifier le clone (lot 9)](verifier-le-clone.md)
 - [Les autres briques (lot 10)](autres-briques.md)
 - [Interfaces et Exploitation (lot 11)](interfaces-et-exploitation.md)
+- [Le message et les mèmes du jour](du-jour.md)
+- [Le self-service, phase 1 (RFC 0010)](self-service.md)
 - [Plan d'implémentation](plan-implementation.md), [rapport de nuit](rapport-nuit.md)

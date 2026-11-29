@@ -13,7 +13,7 @@ use crate::AppState;
 use crate::error::ApiError;
 use crate::session::{
     LOGIN_COOKIE, MAX_COOKIE_BYTES, SESSION_COOKIE, login_cookie, read_login, removal,
-    session_cookie,
+    session_cookie, set_cookie_len,
 };
 
 /// Start signing in: redirects to Dex
@@ -46,7 +46,7 @@ pub struct CallbackQuery {
 }
 
 /// Longest `code`/`state` accepted from the query.
-const MAX_PARAM: usize = 512;
+pub const MAX_PARAM: usize = 512;
 
 /// Come back from Dex: opens the session
 #[utoipa::path(
@@ -80,7 +80,7 @@ pub async fn callback(
             // Encrypted, base64: check what the browser would really store.
             let too_big = jar
                 .get(SESSION_COOKIE)
-                .is_some_and(|_| encrypted_len(&jar) > MAX_COOKIE_BYTES);
+                .is_some_and(|_| set_cookie_len(&jar, SESSION_COOKIE) > MAX_COOKIE_BYTES);
             if too_big {
                 tracing::warn!("session token too large for a cookie");
                 return (
@@ -97,23 +97,6 @@ pub async fn callback(
             (jar, Redirect::to("/?login=error")).into_response()
         }
     }
-}
-
-/// Length of the encrypted session cookie as it will be sent.
-fn encrypted_len(jar: &PrivateCookieJar) -> usize {
-    let response = jar.clone().into_response();
-    response
-        .headers()
-        .get_all(axum::http::header::SET_COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .filter(|v| {
-            v.strip_prefix(SESSION_COOKIE)
-                .is_some_and(|rest| rest.starts_with('='))
-        })
-        .map(str::len)
-        .max()
-        .unwrap_or(0)
 }
 
 /// Sign out: drops the session cookie

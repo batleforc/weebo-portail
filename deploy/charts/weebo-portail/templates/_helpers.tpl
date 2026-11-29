@@ -100,6 +100,27 @@ dashboard_url = {{ .Values.operator.operations.dashboardUrl | quote }}
 enabled = true
 {{- end }}
 {{- end }}
+{{- if .Values.operator.checks.branchProtection }}
+
+[features.checks]
+branch_protection = true
+{{- end }}
+{{- with .Values.selfService }}
+{{- if .enabled }}
+
+{{ dict "features" (dict "self_service" (dict "enabled" true "forge" .forge "team_repo" .teamRepo "branch" .branch "offers" (.offers | default list))) | toToml }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/* The resource name of an offer's kind (RFC 0010 §6.1): `plural`, else the
+lower-case kind plus `s`, `ies` after a consonant `y` (OfferKind::plural). */}}
+{{- define "weebo-portail.plural" -}}
+{{- if .plural }}{{ .plural }}
+{{- else }}
+{{- $k := lower .kind }}
+{{- if regexMatch "[^aeiou]y$" $k }}{{ trimSuffix "y" $k }}ies{{ else }}{{ $k }}s{{ end }}
+{{- end }}
 {{- end }}
 
 {{/* The portal's TOML (RFC 0007 §4.1); secrets are files, never values. */}}
@@ -137,5 +158,44 @@ che_url = {{ .cheUrl | quote }}
 dormant_after = {{ .dormantAfter | quote }}
 volume_watch = {{ .volumeWatch }}
 log_tail_lines = {{ .logTailLines | int }}
+{{- end }}
+{{- with .Values.portal.daily }}
+{{- if or .message .memes }}
+
+[features.daily]
+{{- with .message }}
+message = {{ . | quote }}
+{{- end }}
+{{- with .messageBy }}
+message_by = {{ . | quote }}
+{{- end }}
+{{- if .memesConfigMap }}
+memes_dir = "/run/daily-memes"
+{{- end }}
+{{- range .memes }}
+
+[[features.daily.memes]]
+file = {{ .file | quote }}
+alt = {{ .alt | quote }}
+{{- with .by }}
+by = {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- with .Values.selfService }}
+{{- if .enabled }}
+
+[features.self_service]
+enabled = true
+forge_url = {{ .forgeUrl | quote }}
+team_repo = {{ .teamRepo | quote }}
+branch = {{ .branch | quote }}
+{{- if .openPullRequests }}
+open_pull_requests = true
+oauth_client_id_file = "/run/secrets/forgejo-oauth/FORGEJO_CLIENT_ID"
+oauth_client_secret_file = "/run/secrets/forgejo-oauth/FORGEJO_CLIENT_SECRET"
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end }}

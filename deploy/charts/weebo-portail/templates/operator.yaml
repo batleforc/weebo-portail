@@ -115,6 +115,35 @@ rules:
     resources: [authentikapplications]
     verbs: [get, list, watch]
   {{- end }}
+  # RFC 0010 §6.1: its own cluster-scoped kind, written by it alone
+  # (catalog-selfservice-reader only reads it). Granted even off: the sweep
+  # deletes them.
+  - apiGroups: [catalog.weebo.io]
+    resources: [selfserviceoffers]
+    verbs: [get, list, watch, create, patch, update, delete]
+  - apiGroups: [catalog.weebo.io]
+    resources: [selfserviceoffers/status]
+    verbs: [get, patch, update]
+  {{- with .Values.selfService }}
+  {{- if and .enabled .offers }}
+  # RFC 0010 §7.2: the offers' CRDs by name (their schema is copied into
+  # each offer's status), and the named *NamespacePolicy kinds, read only.
+  - apiGroups: [apiextensions.k8s.io]
+    resources: [customresourcedefinitions]
+    resourceNames:
+      {{- range .offers }}
+      - {{ printf "%s.%s" (include "weebo-portail.plural" .kind) .kind.group | quote }}
+      {{- end }}
+    verbs: [get]
+  {{- range .offers }}
+  {{- with .policy }}
+  - apiGroups: [{{ .group | quote }}]
+    resources: [{{ include "weebo-portail.plural" . | quote }}]
+    verbs: [list]
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
   # RFC 0008 §6.5: the IngressRoutes, read only, when interfaces is on.
   {{- if .Values.operator.interfaces.enabled }}
   - apiGroups: [traefik.io]
@@ -194,6 +223,38 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: catalog-operator-writer
+subjects:
+  - kind: ServiceAccount
+    name: catalog-operator
+    namespace: {{ $ns }}
+{{- end }}
+{{- if .Values.selfService.enabled }}
+---
+# RFC 0010 §7.2: one list of the AppProjects per pass, in the Argo CD
+# namespace only, nothing else there.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: catalog-operator-appprojects
+  namespace: {{ .Values.operator.argocd.namespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [appprojects]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: catalog-operator-appprojects
+  namespace: {{ .Values.operator.argocd.namespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: catalog-operator-appprojects
 subjects:
   - kind: ServiceAccount
     name: catalog-operator

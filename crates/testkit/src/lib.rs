@@ -8,6 +8,7 @@ pub mod crds;
 pub mod envtest;
 pub mod eol;
 pub mod forgejo;
+pub mod forgejo_oauth;
 pub mod github;
 pub mod gitlab;
 pub mod oidc;

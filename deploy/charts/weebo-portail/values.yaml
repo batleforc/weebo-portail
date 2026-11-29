@@ -116,6 +116,11 @@ operator:
   operations:
     enabled: false
     dashboardUrl: "https://clickstack.weebo.poc/search?service={component}"
+  # RFC 0010 §4.2 (decision 19): checks that would turn existing projects
+  # « à faire », off by default. branchProtection: the `protected` of the
+  # default branch, read with the head commit (no call added).
+  checks:
+    branchProtection: false
   logLevel: info
   resources:
     requests: { cpu: 10m, memory: 64Mi }
@@ -156,10 +161,53 @@ portal:
     dormantAfter: 30d
     volumeWatch: 0.85
     logTailLines: 200
+  # The message and memes of the day (docs/du-jour.md), shown to every
+  # signed-in user. Off while message and memes are empty. Each meme is
+  # { file, alt, by }: file is a key of memesConfigMap (binaryData, an
+  # existing ConfigMap of the release namespace, mounted read-only), alt
+  # its required text alternative, by who posted it (optional).
+  daily:
+    message: ""
+    # Who wrote the message (64 characters at most), shown beside it.
+    messageBy: ""
+    memes: []
+    memesConfigMap: ""
   logLevel: info
   resources:
     requests: { cpu: 10m, memory: 32Mi }
     limits: { memory: 128Mi }
+
+# RFC 0010 phase 1 (docs/self-service.md): the Self-service tab. Off, and
+# with no offer, there is no tab and every SelfServiceOffer is swept. On:
+# the operator publishes each offer as a SelfServiceOffer (read by
+# publicReadersGroup through catalog-selfservice-reader), with, per team,
+# whether it is open (the AppProject team-<team> in operator.argocd.namespace,
+# the CRD, the *NamespacePolicy of `policy`) and whether teamRepo's branch is
+# protected on forge `forge` (an id of operator.forges, read with its read
+# token). The portal builds the object and the link to create the file in
+# forgeUrl; nothing is written by either. Rights added: list AppProjects in
+# the Argo CD namespace, get the offers' CRDs by name, list the named policy
+# kinds; the portal still has none. Each offer (RFC 0010 §4.1):
+# { id, title, kind: { group, version, kind, plural? }, file, policy?,
+#   fields: [{ path, label, type: dns-label|slug|enum|int|text, required,
+#              values, default, min, max, names, same_as }] }.
+# Example (the `component` offer): tests/values-forges.yaml.
+selfService:
+  enabled: false
+  forge: forgejo
+  forgeUrl: https://git.weebo.poc
+  teamRepo: "{team}/platform"
+  branch: main
+  # RFC 0010 phase 2: the portal opens the pull request under the person's
+  # Forgejo identity (OAuth2). The client's credentials are the Secret the
+  # Forgejo operator writes for the portal's ForgejoOAuth2Application,
+  # mounted OPTIONALLY: missing, only the button is disabled. The portal
+  # never reads a Secret through the API. Rollback: delete the
+  # ForgejoOAuth2Application first (revokes grants and tokens), then turn
+  # this off; turning it off alone leaves T6 open.
+  openPullRequests: false
+  oauthSecret: portal-forgejo-oauth
+  offers: []
 
 # CiliumNetworkPolicy for both pods (RFC 0007 §6.4): the portal reaches the
 # apiserver and Dex, nothing on the Internet; the operator the apiserver,

@@ -1,0 +1,178 @@
+//! RFC 0010 §4.3, « Refusé en CI »: every offer we ship (the chart's test
+//! values, the example of docs/self-service.md) writes only paths of its
+//! CRD's schema, with a compatible type, and covers the CRD's required
+//! fields on the way. The CRDs are vendored copies under
+//! `tests/fixtures/crds/`, each checked against its source (drift).
+
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "test: a panic is a failed test, with its message"
+)]
+
+use catalog_api::self_service::{FieldType, SelfServiceOfferSpec};
+use catalog_domain::self_service::check_offer;
+use serde_json::Value;
+
+const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+
+/// `(vendored copy, its source)`. Phase 3 adds `ForgejoOrganization`
+/// (weebo-forgejo `deploy/crd/`).
+const VENDORED: &[(&str, &str)] = &[(
+    "crates/domain/tests/fixtures/crds/components.catalog.weebo.io.yaml",
+    "deploy/crd/component.yaml",
+)];
+
+fn read(path: &str) -> String {
+    std::fs::read_to_string(format!("{ROOT}/{path}")).unwrap()
+}
+
+fn offers() -> Vec<SelfServiceOfferSpec> {
+    let values: Value = serde_saphyr::from_str(&read(
+        "deploy/charts/weebo-portail/tests/values-forges.yaml",
+    ))
+    .unwrap();
+    serde_json::from_value(values["selfService"]["offers"].clone()).unwrap()
+}
+
+fn schema_of(o: &SelfServiceOfferSpec) -> Value {
+    let name = o.kind.crd_name();
+    let (path, _) = VENDORED
+        .iter()
+        .find(|(p, _)| p.ends_with(&format!("/{name}.yaml")))
+        .unwrap_or_else(|| panic!("no vendored CRD {name} for offer {}", o.id));
+    let crd: Value = serde_saphyr::from_str(&read(path)).unwrap();
+    crd["spec"]["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["name"] == o.kind.version.as_str())
+        .unwrap_or_else(|| panic!("{name} has no version {}", o.kind.version))["schema"]
+        ["openAPIV3Schema"]
+        .clone()
+}
+
+/// The schema of a field path, and the object schemas walked on the way
+/// (with the key taken in each).
+fn walk<'a>(root: &'a Value, path: &str) -> Option<(&'a Value, Vec<(&'a Value, String)>)> {
+    let mut node = root;
+    let mut seen = Vec::new();
+    for part in path.split('.') {
+        let (key, indexed) = match part.split_once('[') {
+            Some((k, _)) => (k, true),
+            None => (part, false),
+        };
+        seen.push((node, key.to_owned()));
+        node = node.get("properties")?.get(key)?;
+        if indexed {
+            if node["type"] != "array" {
+                return None;
+            }
+            seen.push((node, String::new()));
+            node = node.get("items")?;
+        }
+    }
+    Some((node, seen))
+}
+
+#[test]
+fn vendored_crds_have_not_drifted() {
+    for (copy, source) in VENDORED {
+        assert_eq!(
+            read(copy),
+            read(source),
+            "{copy} is stale: copy {source} again"
+        );
+    }
+}
+
+#[test]
+fn every_shipped_offer_matches_its_crd() {
+    let offers = offers();
+    assert!(
+        !offers.is_empty(),
+        "the test values ship the component offer"
+    );
+    for o in &offers {
+        check_offer(o).unwrap();
+        let schema = schema_of(o);
+        for f in &o.fields {
+            if f.path == "metadata.name" {
+                continue;
+            }
+            let (node, _) = walk(&schema, &f.path)
+                .unwrap_or_else(|| panic!("{}: {} is not in the CRD's schema", o.id, f.path));
+            let ty = node["type"].as_str().unwrap_or_default();
+            let int_or_string = node["x-kubernetes-int-or-string"] == true;
+            let ok = match f.type_ {
+                FieldType::Int => ty == "integer" || int_or_string,
+                _ => ty == "string" || int_or_string,
+            };
+            assert!(
+                ok,
+                "{}: {} is a {:?}, the CRD says {ty:?}",
+                o.id, f.path, f.type_
+            );
+            if let (FieldType::Enum, Some(allowed)) = (f.type_, node["enum"].as_array()) {
+                for v in &f.values {
+                    assert!(
+                        allowed.contains(&Value::from(v.as_str())),
+                        "{}: {v} not in the CRD's enum",
+                        o.id
+                    );
+                }
+            }
+        }
+        // Required properties of every object the offer writes into.
+        for f in o.fields.iter().filter(|f| f.path.starts_with("spec.")) {
+            let (_, seen) = walk(&schema, &f.path).unwrap();
+            let mut prefix = String::new();
+            for (obj, key) in seen {
+                for r in obj["required"].as_array().into_iter().flatten() {
+                    let r = r.as_str().unwrap();
+                    let want = if prefix.is_empty() {
+                        r.to_owned()
+                    } else {
+                        format!("{prefix}.{r}")
+                    };
+                    let hit = want == "spec"
+                        || o.fields.iter().any(|g| {
+                            let p = g.path.replace("[0]", "");
+                            p == want || p.starts_with(&format!("{want}."))
+                        });
+                    assert!(hit, "{}: the CRD requires {want}, no field gives it", o.id);
+                }
+                if !key.is_empty() {
+                    prefix = if prefix.is_empty() {
+                        key
+                    } else {
+                        format!("{prefix}.{key}")
+                    };
+                }
+            }
+        }
+    }
+}
+
+/// The gate can fail: a path out of the schema, a wrong type, a required
+/// field left out.
+#[test]
+fn the_gate_refuses_a_broken_offer() {
+    let o = &offers()[0];
+    let schema = schema_of(o);
+    assert!(walk(&schema, "spec.nope").is_none());
+    assert!(walk(&schema, "spec.visibility[0]").is_none(), "not a list");
+    let (node, _) = walk(&schema, "spec.locations[0].slug").unwrap();
+    assert_eq!(node["type"], "string");
+    let (_, seen) = walk(&schema, "spec.locations[0].slug").unwrap();
+    let required: Vec<&str> = seen
+        .iter()
+        .flat_map(|(n, _)| n["required"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        required.contains(&"locations") && required.contains(&"slug"),
+        "{required:?}"
+    );
+}

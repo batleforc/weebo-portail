@@ -47,6 +47,8 @@ pub struct VerifierConfig {
 
 #[derive(Deserialize)]
 struct Claims {
+    /// Dex's subject: binds a Forgejo flow to the session that began it.
+    sub: Option<String>,
     email: String,
     preferred_username: Option<String>,
     #[serde(default)]
@@ -115,6 +117,7 @@ impl Verifier {
             return Err(AuthError::Nonce);
         }
         Ok(Viewer::new(
+            claims.sub,
             claims.email,
             claims.preferred_username,
             claims.groups,

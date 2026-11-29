@@ -1,0 +1,22 @@
+{
+  "name": "@PATH@",
+  "path": "@PATH@",
+  "sha": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+  "last_commit_sha": "@COMMIT@",
+  "last_commit_when": "2026-11-29T18:00:00Z",
+  "type": "file",
+  "size": 180,
+  "encoding": "base64",
+  "content": "@CONTENT@",
+  "target": null,
+  "url": "https://git.weebo.poc/api/v1/repos/@REPO@/contents/@PATH@?ref=@BRANCH@",
+  "html_url": "https://git.weebo.poc/@REPO@/src/branch/@BRANCH@/@PATH@",
+  "git_url": "https://git.weebo.poc/api/v1/repos/@REPO@/git/blobs/4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+  "download_url": "https://git.weebo.poc/@REPO@/raw/branch/@BRANCH@/@PATH@",
+  "submodule_git_url": null,
+  "_links": {
+    "self": "https://git.weebo.poc/api/v1/repos/@REPO@/contents/@PATH@?ref=@BRANCH@",
+    "git": "https://git.weebo.poc/api/v1/repos/@REPO@/git/blobs/4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+    "html": "https://git.weebo.poc/@REPO@/src/branch/@BRANCH@/@PATH@"
+  }
+}

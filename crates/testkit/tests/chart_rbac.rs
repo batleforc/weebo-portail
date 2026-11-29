@@ -9,6 +9,9 @@
 //!   get pods nor secrets, nor create or delete a RoleBinding; it writes its
 //!   own kind only, and `catalog-operator-workspace-usage` bounds that to
 //!   the object `usage` of a labelled workspace namespace.
+//! - RFC 0010 §7.2 / T8, T13: the readers group reads `SelfServiceOffer`s
+//!   and never writes them nor their status; the operator writes them, lists
+//!   the AppProjects of `argocd` only and gets the offers' CRDs by name.
 
 #![expect(
     clippy::unwrap_used,
@@ -25,7 +28,7 @@ use k8s_openapi::api::core::v1::Namespace;
 use k8s_openapi::api::rbac::v1::{PolicyRule, Role, RoleBinding, RoleRef, Subject};
 use kube::api::{ObjectMeta, PostParams};
 use kube::{Api, Client};
-use testkit::chart::{apply_rbac, render};
+use testkit::chart::{apply_rbac, render, render_with};
 use testkit::envtest::EnvTestCluster;
 
 const PORTAL: &str = "system:serviceaccount:portal:portal";
@@ -61,7 +64,8 @@ async fn allowed(admin: &Client, user: &str, groups: &[&str], a: &Ask<'_>) -> bo
             resource_attributes: Some(ResourceAttributes {
                 verb: Some(a.verb.into()),
                 group: Some(a.group.into()),
-                resource: Some(a.resource.into()),
+                resource: Some(a.resource.split('/').next().unwrap_or_default().into()),
+                subresource: a.resource.split_once('/').map(|(_, s)| s.into()),
                 namespace: Some(a.namespace.into()),
                 name: a.name.map(Into::into),
                 ..ResourceAttributes::default()
@@ -735,4 +739,142 @@ async fn the_chart_rbac_holds_on_a_real_apiserver() {
     catalog_operator_grants_refuses_anything_but_catalog_reads(&cluster).await;
     the_operator_writes_only_its_kind_in_workspace_namespaces(&cluster).await;
     catalog_operator_workspace_usage_refuses_other_names_and_namespaces(&cluster).await;
+}
+
+/// RFC 0010 §7.2 with self-service on (the chart's test values): reading an
+/// offer is every signed-in user's, writing it or its status the
+/// operator's alone (T13); the operator lists AppProjects in `argocd` only
+/// and gets the offers' CRDs by name only; the portal still has nothing.
+#[tokio::test]
+async fn the_self_service_rights_hold_on_a_real_apiserver() {
+    let cluster = EnvTestCluster::start().await;
+    let ns: Api<Namespace> = Api::all(cluster.client());
+    for name in [
+        "portal",
+        "catalog-public",
+        "catalog-unclaimed",
+        "catalog-platform",
+        "argocd",
+        "team-weebo",
+    ] {
+        let n = Namespace {
+            metadata: ObjectMeta {
+                name: Some(name.into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        ns.create(&PostParams::default(), &n).await.unwrap();
+    }
+    let admin = cluster.client();
+    apply_rbac(
+        &admin,
+        &render_with(&["tests/values-forges.yaml"], &[]).unwrap(),
+    )
+    .await
+    .unwrap();
+    let g = "catalog.weebo.io";
+    let reader = &[READERS][..];
+    for verb in ["get", "list"] {
+        assert!(
+            allowed(
+                &admin,
+                READER,
+                reader,
+                &ask(verb, g, "selfserviceoffers", "")
+            )
+            .await,
+            "{verb}"
+        );
+    }
+    for (verb, resource) in [
+        ("create", "selfserviceoffers"),
+        ("update", "selfserviceoffers"),
+        ("patch", "selfserviceoffers"),
+        ("delete", "selfserviceoffers"),
+        ("patch", "selfserviceoffers/status"),
+        ("update", "selfserviceoffers/status"),
+    ] {
+        assert!(
+            !allowed(&admin, READER, reader, &ask(verb, g, resource, "")).await,
+            "reader {verb} {resource}"
+        );
+    }
+    assert!(
+        !allowed(&admin, READER, &[], &ask("get", g, "selfserviceoffers", "")).await,
+        "outside the group"
+    );
+    assert!(
+        !allowed(
+            &admin,
+            PORTAL,
+            SA_GROUPS,
+            &ask("get", g, "selfserviceoffers", "")
+        )
+        .await
+    );
+    for (verb, resource) in [
+        ("create", "selfserviceoffers"),
+        ("patch", "selfserviceoffers/status"),
+        ("delete", "selfserviceoffers"),
+    ] {
+        assert!(
+            allowed(&admin, OPERATOR, SA_GROUPS, &ask(verb, g, resource, "")).await,
+            "operator {verb} {resource}"
+        );
+    }
+    let projects = |ns| ask("list", "argoproj.io", "appprojects", ns);
+    assert!(allowed(&admin, OPERATOR, SA_GROUPS, &projects("argocd")).await);
+    assert!(!allowed(&admin, OPERATOR, SA_GROUPS, &projects("team-weebo")).await);
+    assert!(
+        !allowed(
+            &admin,
+            OPERATOR,
+            SA_GROUPS,
+            &ask("delete", "argoproj.io", "appprojects", "argocd")
+        )
+        .await
+    );
+    let crd = |name| Ask {
+        name: Some(name),
+        ..ask(
+            "get",
+            "apiextensions.k8s.io",
+            "customresourcedefinitions",
+            "",
+        )
+    };
+    assert!(
+        allowed(
+            &admin,
+            OPERATOR,
+            SA_GROUPS,
+            &crd("components.catalog.weebo.io")
+        )
+        .await
+    );
+    assert!(!allowed(&admin, OPERATOR, SA_GROUPS, &crd("secrets.example.io")).await);
+    assert!(
+        !allowed(
+            &admin,
+            OPERATOR,
+            SA_GROUPS,
+            &ask(
+                "list",
+                "apiextensions.k8s.io",
+                "customresourcedefinitions",
+                ""
+            )
+        )
+        .await
+    );
+    assert!(
+        !allowed(
+            &admin,
+            OPERATOR,
+            SA_GROUPS,
+            &ask("get", "", "secrets", "argocd")
+        )
+        .await
+    );
 }

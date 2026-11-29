@@ -70,6 +70,83 @@ pub async fn portal_with(
     clients: TestClients,
     dashboard: Option<portal_http::dashboard::Dashboard>,
 ) -> Portal {
+    portal_full(issuer, clients, dashboard, None).await
+}
+
+/// With `[features.daily]` too.
+pub async fn portal_full(
+    issuer: FakeIssuer,
+    clients: TestClients,
+    dashboard: Option<portal_http::dashboard::Dashboard>,
+    daily: Option<portal_http::config::DailyConfig>,
+) -> Portal {
+    portal_edit(issuer, clients, |s| {
+        s.dashboard = dashboard.map(Arc::new);
+        s.daily = daily.map(Arc::new);
+    })
+    .await
+}
+
+/// `[features.self_service]` as the chart renders it (`git.weebo.poc`).
+pub fn self_service() -> portal_http::routes::self_service::SelfService {
+    portal_http::routes::self_service::SelfService::new(
+        portal_http::config::SelfServiceConfig {
+            enabled: true,
+            forge_url: "https://git.weebo.poc".into(),
+            team_repo: "{team}/platform".into(),
+            branch: "main".into(),
+            open_pull_requests: false,
+            oauth_client_id_file: None,
+            oauth_client_secret_file: None,
+        },
+        "https://portal.weebo.poc",
+    )
+}
+
+/// Phase 2 on, against `forge_url` (the fake Forgejo), the OAuth2 client's
+/// files in `dir` (written when `credentials`, else absent).
+pub fn self_service_phase2(
+    forge_url: &str,
+    dir: &std::path::Path,
+    credentials: bool,
+) -> portal_http::routes::self_service::SelfService {
+    use testkit::forgejo_oauth::{CLIENT_ID, client_secret};
+    std::fs::create_dir_all(dir).unwrap();
+    let id = dir.join("FORGEJO_CLIENT_ID");
+    let sec = dir.join("FORGEJO_CLIENT_SECRET");
+    if credentials {
+        std::fs::write(&id, format!("{CLIENT_ID}\n")).unwrap();
+        std::fs::write(&sec, client_secret()).unwrap();
+    }
+    let oauth = portal_auth::ForgejoOAuth::new(portal_auth::ForgejoOAuthConfig {
+        forge_url: forge_url.into(),
+        redirect_uri: "https://portal.weebo.poc/auth/forgejo/callback".into(),
+        client_id_file: id.clone(),
+        client_secret_file: sec.clone(),
+        ca_pem: None,
+    })
+    .unwrap();
+    portal_http::routes::self_service::SelfService::new(
+        portal_http::config::SelfServiceConfig {
+            enabled: true,
+            forge_url: forge_url.into(),
+            team_repo: "{team}/platform".into(),
+            branch: "main".into(),
+            open_pull_requests: true,
+            oauth_client_id_file: Some(id),
+            oauth_client_secret_file: Some(sec),
+        },
+        "https://portal.weebo.poc",
+    )
+    .with_forge(oauth)
+}
+
+/// The portal with every feature off, then `edit` applied to its state.
+pub async fn portal_edit(
+    issuer: FakeIssuer,
+    clients: TestClients,
+    edit: impl FnOnce(&mut AppState),
+) -> Portal {
     let oidc = Oidc::discover(OidcConfig {
         issuer: issuer.url().to_owned(),
         client_id: CLIENT_ID.into(),
@@ -81,17 +158,20 @@ pub async fn portal_with(
     .await
     .unwrap();
     let key = Key::generate();
-    let state = AppState {
+    let mut state = AppState {
         oidc: Arc::new(oidc),
         clients: Arc::new(clients),
         key: key.clone(),
         public_namespace: "catalog-public".into(),
         limiter: Arc::new(RateLimiter::default()),
         clone_limiter: Arc::new(RateLimiter::per_minute(CLONE_CHECKS_PER_MINUTE)),
-        dashboard: dashboard.map(Arc::new),
+        dashboard: None,
         show_eol: false,
         platform_namespace: "catalog-platform".into(),
+        daily: None,
+        self_service: None,
     };
+    edit(&mut state);
     Portal {
         app: portal_http::app(state, None),
         key,
@@ -206,6 +286,19 @@ impl Logs {
             .with_writer(move || sink.clone())
             .finish();
         tracing::subscriber::set_default(subscriber)
+    }
+
+    /// Everything the whole test binary logs from now on: a thread-local
+    /// capture misses callsites a parallel test cached as silent. Once per
+    /// binary; the other tests' lines land here too.
+    pub fn capture_global(&self) {
+        let sink = self.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_ansi(false)
+            .with_writer(move || sink.clone())
+            .finish();
+        tracing::subscriber::set_global_default(subscriber).unwrap();
     }
 
     pub fn text(&self) -> String {

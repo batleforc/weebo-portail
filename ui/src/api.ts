@@ -1,9 +1,9 @@
 // The portal's API through the generated HeyApi client (weebo-api-contract).
 // Every failure becomes one of a few states the page knows how to show.
 
-import { cloneCheck, getComponent, getDashboard, getMe, getResource, getWorkspace, listComponents, listResources, listWorkspaces, logout, teamTodo } from "./client";
+import { cloneCheck, getComponent, getDaily, getDashboard, getMe, getResource, getWorkspace, listComponents, listOffers, listResources, listWorkspaces, logout, openPullRequest, renderOffer, teamTodo } from "./client";
 import { client } from "./client/client.gen";
-import type { BrickDetail, CloneCheck, BrickPage, HomeBlocks, Me, Project, ProjectPage, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
+import type { BrickDetail, CloneCheck, BrickPage, Daily, FieldProblem, HomeBlocks, Me, Project, ProjectPage, PullRequestStart, RenderError, RenderRequest, Rendered, SelfServicePage, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
 
 // Same origin: the session cookie travels by itself (HttpOnly, never read here).
 client.setConfig({ baseURL: window.location.origin });
@@ -81,6 +81,15 @@ export async function fetchHome(): Promise<Result<HomeBlocks>> {
   return { ok: false, failure: failureOf(res.response?.status) };
 }
 
+/** The message and the memes of the day (empty when the admin set none). */
+export async function fetchDaily(): Promise<Result<Daily>> {
+  const res = await getDaily();
+  if (res.data !== undefined) {
+    return { ok: true, value: res.data };
+  }
+  return { ok: false, failure: failureOf(res.response?.status) };
+}
+
 /** A team's « à faire » page; `notFound` for anyone not in the team. */
 export async function fetchTeamTodo(team: string): Promise<Result<TeamTodo>> {
   const res = await teamTodo({ path: { team } });
@@ -120,6 +129,50 @@ export async function fetchCloneCheck(name: string): Promise<CloneResult> {
   }
   const status = res.response?.status;
   return { ok: false, failure: status === 429 ? "tooMany" : failureOf(status === 400 ? 404 : status) };
+}
+
+/** The offers of the viewer's teams (RFC 0010 §4.4). */
+export async function fetchOffers(): Promise<Result<SelfServicePage>> {
+  const res = await listOffers();
+  if (res.data !== undefined) {
+    return { ok: true, value: res.data };
+  }
+  return { ok: false, failure: failureOf(res.response?.status) };
+}
+
+function isRenderError(e: unknown): e is RenderError {
+  return typeof e === "object" && e !== null && "error" in e && typeof e.error === "string" && "fields" in e && Array.isArray(e.fields);
+}
+
+/** A refused render: field errors, or a code (and an offer's reason). */
+export type RenderRefusal = { kind: "fields"; fields: FieldProblem[] } | { kind: "code"; code: string; reason?: string | undefined };
+
+/**
+ * The object of an offer, built and checked by the server; nothing is
+ * written. The browser sends the `Origin` the server's guard wants (T7).
+ */
+export async function renderSelfService(body: RenderRequest): Promise<{ ok: true; value: Rendered } | { ok: false; error: RenderRefusal }> {
+  const res = await renderOffer({ body });
+  return res.data !== undefined ? { ok: true, value: res.data } : { ok: false, error: refusalOf(res.error, res.response?.status) };
+}
+
+function refusalOf(err: unknown, status: number | undefined): RenderRefusal {
+  if (isRenderError(err)) {
+    if ((err.error === "invalid_field" || err.error === "schema") && err.fields.length > 0) {
+      return { kind: "fields", fields: err.fields };
+    }
+    return { kind: "code", code: err.error, reason: err.reason ?? undefined };
+  }
+  return { kind: "code", code: status === 429 ? "too_many_requests" : failureOf(status) };
+}
+
+/**
+ * Phase 2 (RFC 0010 §4.2): the server validates, sets the flow cookie and
+ * answers Forgejo's authorization URL, which the page then follows.
+ */
+export async function startPullRequest(body: RenderRequest): Promise<{ ok: true; value: PullRequestStart } | { ok: false; error: RenderRefusal }> {
+  const res = await openPullRequest({ body });
+  return res.data !== undefined ? { ok: true, value: res.data } : { ok: false, error: refusalOf(res.error, res.response?.status) };
 }
 
 export async function signOut(): Promise<void> {

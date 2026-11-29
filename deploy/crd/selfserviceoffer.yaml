@@ -1,0 +1,333 @@
+{
+  "apiVersion": "apiextensions.k8s.io/v1",
+  "kind": "CustomResourceDefinition",
+  "metadata": {
+    "name": "selfserviceoffers.catalog.weebo.io"
+  },
+  "spec": {
+    "group": "catalog.weebo.io",
+    "names": {
+      "kind": "SelfServiceOffer",
+      "plural": "selfserviceoffers",
+      "singular": "selfserviceoffer"
+    },
+    "scope": "Cluster",
+    "versions": [
+      {
+        "additionalPrinterColumns": [
+          {
+            "jsonPath": ".status.open",
+            "name": "Open",
+            "type": "integer"
+          },
+          {
+            "jsonPath": ".status.closed",
+            "name": "Closed",
+            "type": "integer"
+          },
+          {
+            "jsonPath": ".status.conditions[?(@.type==\"Ready\")].reason",
+            "name": "Reason",
+            "type": "string"
+          }
+        ],
+        "name": "v1alpha1",
+        "schema": {
+          "openAPIV3Schema": {
+            "description": "Auto-generated derived type for SelfServiceOfferSpec via `CustomResource`",
+            "properties": {
+              "spec": {
+                "description": "One offer (RFC 0010 §4.1). Field names follow the chart's\n`selfService.offers` as the RFC writes them (`server_set`, `same_as`):\none shape from the values to this object, no conversion.",
+                "properties": {
+                  "fields": {
+                    "items": {
+                      "description": "One field of the form (RFC 0010 §4.1, §7.3).",
+                      "properties": {
+                        "default": {
+                          "maxLength": 256,
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "label": {
+                          "maxLength": 64,
+                          "type": "string"
+                        },
+                        "max": {
+                          "format": "int64",
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "min": {
+                          "description": "`int` only.",
+                          "format": "int64",
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "names": {
+                          "description": "Exactly `{team}` or `{team}-*`: bounds the value by the chosen team.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 4,
+                          "type": "array"
+                        },
+                        "path": {
+                          "description": "`metadata.name` or under `spec.`; `[n]` indexes a list\n(`spec.locations[0].slug`).",
+                          "maxLength": 128,
+                          "type": "string"
+                        },
+                        "required": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "same_as": {
+                          "description": "Takes the value of that other field (lower-cased).",
+                          "maxLength": 128,
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "type": {
+                          "enum": [
+                            "dns-label",
+                            "slug",
+                            "enum",
+                            "int",
+                            "text"
+                          ],
+                          "type": "string"
+                        },
+                        "values": {
+                          "description": "`enum` only.",
+                          "items": {
+                            "maxLength": 63,
+                            "type": "string"
+                          },
+                          "maxItems": 32,
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "path",
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 32,
+                    "type": "array"
+                  },
+                  "file": {
+                    "description": "The file at the root of the team repository, `{name}` in it.",
+                    "maxLength": 128,
+                    "type": "string"
+                  },
+                  "id": {
+                    "description": "`[a-z0-9-]{1,40}`; the object's name.",
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "description": "The kind of the object the offer produces.",
+                    "properties": {
+                      "group": {
+                        "maxLength": 253,
+                        "type": "string"
+                      },
+                      "kind": {
+                        "maxLength": 63,
+                        "type": "string"
+                      },
+                      "plural": {
+                        "maxLength": 63,
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "version": {
+                        "maxLength": 63,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "group",
+                      "kind",
+                      "version"
+                    ],
+                    "type": "object"
+                  },
+                  "policy": {
+                    "description": "The `*NamespacePolicy` kind of the target operator, evaluated with\nempty references (RFC 0010 §6.1); absent: none.",
+                    "nullable": true,
+                    "properties": {
+                      "group": {
+                        "maxLength": 253,
+                        "type": "string"
+                      },
+                      "kind": {
+                        "maxLength": 63,
+                        "type": "string"
+                      },
+                      "plural": {
+                        "maxLength": 63,
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "version": {
+                        "maxLength": 63,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "group",
+                      "kind",
+                      "version"
+                    ],
+                    "type": "object"
+                  },
+                  "server_set": {
+                    "description": "Paths the server sets, never a field (phase 3: `spec.ownerRef`).",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 8,
+                    "type": "array"
+                  },
+                  "title": {
+                    "maxLength": 128,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "fields",
+                  "file",
+                  "id",
+                  "kind",
+                  "title"
+                ],
+                "type": "object"
+              },
+              "status": {
+                "description": "What the operator says of an offer. Written only when it changes:\n`observedAt` is the time of that change; the pass's freshness is its\n`self-service` beat in the index (RFC 0009 V4).",
+                "nullable": true,
+                "properties": {
+                  "closed": {
+                    "default": 0,
+                    "format": "uint32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "conditions": {
+                    "description": "`Ready`: `False` with `InvalidOffer` for an offer that breaks §4.3.",
+                    "items": {
+                      "description": "The kit's condition shape (weebo-kit-api `Condition`).",
+                      "properties": {
+                        "lastTransitionTime": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "description": "`True`, `False` or `Unknown`.",
+                          "type": "string"
+                        },
+                        "type": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "message",
+                        "reason",
+                        "status",
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 4,
+                    "type": "array"
+                  },
+                  "crdVersion": {
+                    "description": "The target CRD's version and generation (`v1alpha1/3`): the key of\nthe portal's compiled validator.",
+                    "maxLength": 128,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "observedAt": {
+                    "maxLength": 64,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "open": {
+                    "default": 0,
+                    "description": "Counts of `teams`, for `kubectl get`.",
+                    "format": "uint32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "schema": {
+                    "description": "The target CRD's `openAPIV3Schema`, as the apiserver serves it.",
+                    "type": "object",
+                    "x-kubernetes-preserve-unknown-fields": true
+                  },
+                  "teams": {
+                    "items": {
+                      "description": "The state of an offer for one team.",
+                      "properties": {
+                        "open": {
+                          "type": "boolean"
+                        },
+                        "reason": {
+                          "description": "`Open`, `NotInAppProject`, `CrdMissing`, `DeniedByPolicy`, `Unknown`.",
+                          "maxLength": 64,
+                          "type": "string"
+                        },
+                        "team": {
+                          "maxLength": 63,
+                          "type": "string"
+                        },
+                        "teamRepo": {
+                          "default": {},
+                          "description": "The team repository (`{team}/platform`): one per team, so here\nrather than once per offer.",
+                          "properties": {
+                            "protected": {
+                              "description": "The forge's `protected` of its branch; absent: no answer.",
+                              "nullable": true,
+                              "type": "boolean"
+                            }
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "open",
+                        "reason",
+                        "team"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 256,
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "spec"
+            ],
+            "title": "SelfServiceOffer",
+            "type": "object"
+          }
+        },
+        "served": true,
+        "storage": true,
+        "subresources": {
+          "status": {}
+        }
+      }
+    ]
+  }
+}

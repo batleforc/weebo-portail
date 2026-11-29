@@ -66,13 +66,13 @@ fn issuer_error(e: impl std::fmt::Display) -> AuthError {
 }
 
 /// 32 random bytes, base64url: `state`, `nonce` and the PKCE verifier.
-fn random_token() -> Result<String, AuthError> {
+pub(crate) fn random_token() -> Result<String, AuthError> {
     let mut bytes = [0_u8; 32];
     aws_lc_rs::rand::fill(&mut bytes).map_err(|_| issuer_error("no randomness"))?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
-fn pkce_challenge(verifier: &str) -> String {
+pub(crate) fn pkce_challenge(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(aws_lc_rs::digest::digest(
         &aws_lc_rs::digest::SHA256,
         verifier.as_bytes(),
@@ -80,7 +80,7 @@ fn pkce_challenge(verifier: &str) -> String {
 }
 
 /// `https://`, or `http://` to a loopback host.
-fn allowed_url(url: &Url) -> bool {
+pub(crate) fn allowed_url(url: &Url) -> bool {
     match url.scheme() {
         "https" => true,
         "http" => matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")),

@@ -2,6 +2,9 @@
 //! (RFC 0007 §6.1): the `Resource` CRD and the `catalog-index` ConfigMap.
 
 pub mod clone_log;
+pub mod self_service;
+
+pub use self_service::{SelfServiceOffer, SelfServiceOfferSpec, SelfServiceOfferStatus};
 
 use std::collections::BTreeMap;
 

@@ -13,6 +13,9 @@
 //! RFC 0008 phase 4: with `[features.interfaces]`, the `kind: API` of the
 //! descriptors and the hosts of the `IngressRoute`s; phase 5: with
 //! `[features.operations]`, one `CatalogOperations` per project (a link).
+//! RFC 0010 phase 1: with `[features.self_service]`, one `SelfServiceOffer`
+//! per configured offer (open or closed per team, the CRD's schema); with
+//! `[features.checks] branch_protection`, the `branch-protection` check.
 //! Usage: `catalog-operator [--config <file.toml>]` (default
 //! `/etc/catalog-operator/config.toml`), `catalog-operator --version`.
 
@@ -28,13 +31,15 @@ use catalog_adapters_outbound::github::{AppKey, GithubForge, api_url};
 use catalog_adapters_outbound::gitlab::GitlabForge;
 use catalog_adapters_outbound::objects::KubeObjects;
 use catalog_adapters_outbound::routes::KubeRoutes;
+use catalog_adapters_outbound::self_service::KubeOffers;
 use catalog_adapters_outbound::usage::KubeUsage;
 use catalog_adapters_outbound::{AnyForge, ArgoApplications, FIELD_MANAGER, KubeCatalog};
-use catalog_api::Source;
+use catalog_api::{SelfServiceOfferSpec, Source};
 use catalog_application::CatalogPass;
 use catalog_application::components::{
     BuildSettings, ComponentPass, ForgeEntry, Mirrors, OperationsSettings,
 };
+use catalog_application::self_service::{OffersPass, TeamRepos};
 use catalog_application::technologies::{EolSettings, Technologies};
 use catalog_application::usage::UsagePass;
 use catalog_domain::ArgocdSettings;
@@ -131,6 +136,72 @@ struct Features {
     authentik: Option<SourceFeature>,
     interfaces: Option<SourceFeature>,
     operations: Option<OperationsFeature>,
+    checks: Option<ChecksFeature>,
+    self_service: Option<SelfServiceFeature>,
+}
+
+/// `[features.checks]` (RFC 0010 §4.2, decision 19): checks that would turn
+/// existing projects « à faire », off by default.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChecksFeature {
+    #[serde(default)]
+    branch_protection: bool,
+}
+
+/// `[features.self_service]` (RFC 0010 §4.1): the offers, their only source,
+/// and where the team repositories are, read with the read client of forge
+/// `forge` (one of `[[forges]]`).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SelfServiceFeature {
+    #[serde(default)]
+    enabled: bool,
+    forge: String,
+    #[serde(default = "default_team_repo")]
+    team_repo: String,
+    #[serde(default = "default_branch")]
+    branch: String,
+    #[serde(default)]
+    offers: Vec<SelfServiceOfferSpec>,
+}
+
+fn default_team_repo() -> String {
+    "{team}/platform".into()
+}
+
+fn default_branch() -> String {
+    "main".into()
+}
+
+/// Closed at start: a forge that is not configured, a `team_repo` without
+/// `{team}` or that is no `owner/repo`, a branch name with odd characters.
+/// An offer that breaks RFC 0010 §4.3 is not fatal: it is published
+/// `Ready=False` (`InvalidOffer`) and logged by the pass.
+fn self_service(config: &Config) -> anyhow::Result<Option<&SelfServiceFeature>> {
+    let Some(s) = config.features.self_service.as_ref().filter(|s| s.enabled) else {
+        return Ok(None);
+    };
+    if !config.forges.iter().any(|f| f.id == s.forge) {
+        bail!(
+            "features.self_service.forge {:?} is not a configured forge",
+            s.forge
+        );
+    }
+    let repo_ok = s.team_repo.contains("{team}")
+        && catalog_domain::slug::Slug::parse(&s.team_repo.replace("{team}", "team")).is_ok();
+    if !repo_ok {
+        bail!("features.self_service.team_repo must be <owner>/<repo> with {{team}}");
+    }
+    let branch_ok = (1..=255).contains(&s.branch.len())
+        && !s.branch.contains("..")
+        && s.branch
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/'));
+    if !branch_ok {
+        bail!("features.self_service.branch is not a branch name");
+    }
+    Ok(Some(s))
 }
 
 /// `[features.operations]` (RFC 0008 §4.1): the link of the Exploitation
@@ -439,6 +510,7 @@ fn parse(text: &str) -> anyhow::Result<(Config, ArgocdSettings)> {
     usage_settings(&config)?;
     interfaces_on(&config)?;
     operations_settings(&config)?;
+    self_service(&config)?;
     Ok((config, settings))
 }
 
@@ -505,10 +577,12 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
         KubeUsage::new(client.clone(), longhorn.clone().unwrap_or_default()),
         longhorn.is_some(),
     );
+    let offers = offers_pass(&config, &client, &settings.namespace)?;
+    let self_on = self_service(&config)?.is_some();
     let pass = CatalogPass::new(
         ArgoApplications::new(client.clone(), &settings.namespace),
         KubeCatalog::new(
-            client,
+            client.clone(),
             config.catalog.public_namespace,
             config.catalog.unclaimed_namespace,
         ),
@@ -522,6 +596,11 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
     } else {
         pass.without_beat(catalog_application::usage::BEAT)
     };
+    let pass = if self_on {
+        pass
+    } else {
+        pass.without_beat(catalog_application::self_service::BEAT)
+    };
     tracing::info!(
         resync = config.catalog.resync_seconds,
         "catalog operator started"
@@ -532,6 +611,7 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
         objects,
         routes,
         usage,
+        offers,
         Duration::from_secs(config.catalog.resync_seconds),
         health,
         shutdown,
@@ -541,6 +621,39 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
 }
 
 type Components = ComponentPass<KubeComponents, AnyForge, ForgejoMirrors, EndOfLife>;
+
+/// The offers pass: on, the offers and the team repositories' forge; off,
+/// it sweeps every `SelfServiceOffer` (RFC 0010 §13, rollback).
+fn offers_pass(
+    config: &Config,
+    client: &Client,
+    argocd_namespace: &str,
+) -> anyhow::Result<OffersPass<KubeOffers, AnyForge>> {
+    let store = KubeOffers::new(client.clone(), argocd_namespace.to_owned());
+    let Some(s) = self_service(config)? else {
+        return Ok(OffersPass::new(store, Vec::new(), false, None));
+    };
+    let forge = config
+        .forges
+        .iter()
+        .find(|f| f.id == s.forge)
+        .context("features.self_service.forge")?;
+    tracing::info!(
+        offers = s.offers.len(),
+        "self_service enabled, {} offres",
+        s.offers.len()
+    );
+    Ok(OffersPass::new(
+        store,
+        s.offers.clone(),
+        true,
+        Some(TeamRepos {
+            client: forge_client(forge)?,
+            template: s.team_repo.clone(),
+            branch: s.branch.clone(),
+        }),
+    ))
+}
 
 /// The lower-case host of an `https://` base URL (checked by `check_forges`).
 fn host_of(base_url: &str) -> String {
@@ -628,7 +741,14 @@ fn components(config: &Config, client: &Client) -> anyhow::Result<Option<Compone
         .with_technologies(technologies)
         .with_build(build_settings(config)?)
         .with_interfaces(interfaces_on(config)?)
-        .with_operations(operations_settings(config)?),
+        .with_operations(operations_settings(config)?)
+        .with_branch_protection(
+            config
+                .features
+                .checks
+                .as_ref()
+                .is_some_and(|c| c.branch_protection),
+        ),
     ))
 }
 
@@ -956,5 +1076,88 @@ allowed_owners = ["batleforc"]
         );
         assert!(interfaces_on(&config).unwrap());
         assert!(operations_settings(&config).unwrap().is_some());
+    }
+
+    const SELF_SERVICE: &str = r#"
+[features.checks]
+branch_protection = true
+
+[features.self_service]
+enabled = true
+forge = "forgejo"
+team_repo = "{team}/platform"
+branch = "main"
+
+[[features.self_service.offers]]
+id = "component"
+title = "Déclarer un projet"
+file = "selfservice-component-{name}.yaml"
+kind = { group = "catalog.weebo.io", version = "v1alpha1", kind = "Component" }
+fields = [
+  { path = "metadata.name", label = "Nom", type = "dns-label", required = true },
+  { path = "spec.locations[0].slug", label = "Dépôt", type = "slug", required = true },
+]
+"#;
+
+    /// RFC 0010 §4.1, §4.3: the documented section parses; an unknown
+    /// forge, a team repository without `{team}` or that is no slug, a
+    /// branch with odd characters, a typo, are refused at start. Off:
+    /// nothing checked.
+    #[test]
+    fn self_service_is_closed_at_start() {
+        let ok = format!("{OK}{FORGE}{SELF_SERVICE}");
+        let (config, _) = parse(&ok).unwrap();
+        let s = self_service(&config).unwrap().unwrap();
+        assert_eq!(s.offers.len(), 1);
+        assert!(config.features.checks.as_ref().unwrap().branch_protection);
+        for (from, to) in [
+            (
+                r#"forge = "forgejo"
+team_repo"#,
+                r#"forge = "ghost"
+team_repo"#,
+            ),
+            (
+                r#"team_repo = "{team}/platform""#,
+                r#"team_repo = "weebo/platform""#,
+            ),
+            (
+                r#"team_repo = "{team}/platform""#,
+                r#"team_repo = "{team}/../x""#,
+            ),
+            (r#"branch = "main""#, r#"branch = "ma in""#),
+            (r#"branch = "main""#, r#"branch = "../x""#),
+            ("branch_protection", "branch_protect"),
+            ("team_repo", "team_rep"),
+        ] {
+            assert!(parse(&ok.replace(from, to)).is_err(), "{to}");
+        }
+        assert!(parse(&format!("{OK}{SELF_SERVICE}")).is_err(), "no forge");
+        let off = ok.replace("enabled = true\nforge", "enabled = false\nforge");
+        assert!(self_service(&parse(&off).unwrap().0).unwrap().is_none());
+        // An offer that breaks §4.3 does not stop the start: the pass
+        // publishes it `InvalidOffer`.
+        let bad = ok.replace("spec.locations[0].slug", "spec.ownerRef.name");
+        assert!(parse(&bad).is_ok());
+    }
+
+    /// The TOML the chart renders with self-service on (its test values)
+    /// parses, and its offers pass RFC 0010 §4.3.
+    #[test]
+    fn the_chart_renders_a_self_service_config_that_parses() {
+        let objects = testkit::chart::render_with(&["tests/values-forges.yaml"], &[]).unwrap();
+        let toml = objects
+            .iter()
+            .find(|o| o.metadata.name.as_deref() == Some("catalog-operator-config"))
+            .and_then(|o| o.data.pointer("/data/config.toml"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap()
+            .to_owned();
+        let (config, _) = parse(&toml).unwrap();
+        let s = self_service(&config).unwrap().unwrap();
+        assert_eq!((s.forge.as_str(), s.branch.as_str()), ("forgejo", "main"));
+        assert!(catalog_domain::self_service::check_offers(&s.offers).is_empty());
+        assert_eq!(s.offers[0].fields.len(), 4);
+        assert!(config.features.checks.unwrap().branch_protection);
     }
 }

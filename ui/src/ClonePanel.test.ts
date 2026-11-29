@@ -1,5 +1,6 @@
-// RFC 0009 phase 4 in the page: « Vérifier le clone » is offered on every
-// workspace that has a pod, put forward when the volume is almost full,
+// RFC 0009 phase 4 in the page: « Vérifier le clone » is offered in the home
+// queue on every workspace there that has a pod (and on every workspace's
+// card), put forward when the volume is almost full,
 // reads only on a click, and shows the sentence above the log. T6: the log
 // is text. §4.3: refusals and the 429 say what to do.
 import { flushPromises, mount } from "@vue/test-utils";
@@ -12,7 +13,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("./api", () => api);
 
-const { default: WorkspacesBlock } = await import("./components/WorkspacesBlock.vue");
+const { default: HomeQueue } = await import("./components/HomeQueue.vue");
 const { default: ClonePanel } = await import("./components/ClonePanel.vue");
 
 const CHE = "https://cde.dev.weebo.poc";
@@ -38,14 +39,22 @@ beforeEach(() => {
 
 test("offered where there is a pod, put forward on a full volume; nothing read on display", async () => {
   const full = ws("full", { checks: [{ name: "workspace-volume", value: "watch", reason: "AlmostFull", message: "" }] });
-  const stopped = ws("stopped", { phase: "Stopped", state: "stopped", open: { kind: "start", url: `${CHE}/dashboard/#/ide/dev-ws-max/stopped` } });
-  const list: WorkspaceList = { namespace: "dev-ws-max", cheUrl: CHE, items: [full, ws("plain"), stopped], truncated: false };
-  const wrapper = mount(WorkspacesBlock, { props: { list } });
+  const failed = ws("failed", { phase: "Failed", state: "failed", checks: [{ name: "workspace-failed", value: "todo", reason: "Failed", message: "" }] });
+  const stopped = ws("stopped", {
+    phase: "Stopped",
+    state: "stopped",
+    checks: [{ name: "workspace-dormant", value: "watch", reason: "Dormant", message: "" }],
+    open: { kind: "start", url: `${CHE}/dashboard/#/ide/dev-ws-max/stopped` },
+  });
+  const list: WorkspaceList = { namespace: "dev-ws-max", cheUrl: CHE, items: [full, failed, ws("plain"), stopped], truncated: false };
+  const wrapper = mount(HomeQueue, { props: { workspaces: list.items } });
   await flushPromises();
+  // À faire first; a healthy workspace is not in the queue.
   const rows = wrapper.findAll("li");
-  expect(rows[0]?.get("button").attributes("aria-label")).toBe("Vérifier le clone de full");
-  expect(rows[0]?.get("button").classes()).toContain("emphasised");
-  expect(rows[1]?.get("button").classes()).not.toContain("emphasised");
+  expect(rows.map((r) => r.get(".name").text())).toEqual(["failed", "full", "stopped"]);
+  expect(rows[0]?.get("button").classes()).not.toContain("emphasised");
+  expect(rows[1]?.get("button").attributes("aria-label")).toBe("Vérifier le clone de full");
+  expect(rows[1]?.get("button").classes()).toContain("emphasised");
   expect(rows[2]?.find("button").exists()).toBe(false);
   expect(api.fetchCloneCheck).not.toHaveBeenCalled();
 });

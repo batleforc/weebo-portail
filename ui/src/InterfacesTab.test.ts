@@ -17,7 +17,7 @@ vi.mock("./api", () => api);
 
 const { default: App } = await import("./App.vue");
 
-const me: Me = { email: "max@weebo.internal", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: false };
+const me: Me = { email: "max@weebo.internal", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: false, selfService: false };
 const CLICKSTACK = "https://clickstack.weebo.poc/search?service=weebodevimage";
 
 const card: Project = {
@@ -69,7 +69,7 @@ test("the Interfaces tab: each interface, its definition's state in words, the e
     "Code",
     "Interfaces",
     "Déploiement",
-    "Exploitation 🔒 (accès restreint)",
+    "Exploitation (accès restreint)",
   ]);
   expect(wrapper.get("nav.tabs [aria-current='page']").text()).toBe("Interfaces");
   expect(wrapper.text()).toContain("lue dans docs/openapi.yaml");
@@ -122,7 +122,7 @@ test("a brick's Exploitation, for its owner only", async () => {
   };
   api.fetchBrick.mockResolvedValue({ ok: true, value: brick });
   const owner = await at("#/briques/catalog-public/angos/exploitation");
-  expect(owner.findAll("nav.tabs a").map((a) => a.text())).toEqual(["Déploiement", "Exploitation 🔒 (accès restreint)"]);
+  expect(owner.findAll("nav.tabs a").map((a) => a.text())).toEqual(["Déploiement", "Exploitation (accès restreint)"]);
   expect(owner.find("a[href='https://clickstack.weebo.poc/search?service=angos']").exists()).toBe(true);
   api.fetchBrick.mockResolvedValue({ ok: true, value: { ...brick, operations: null } });
   const other = await at("#/briques/catalog-public/angos/exploitation");

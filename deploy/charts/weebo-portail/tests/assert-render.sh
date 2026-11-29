@@ -26,12 +26,17 @@
 #   - the operator's cluster-wide ClusterRole only reads what it observes:
 #     every rule outside catalog.weebo.io is get/list/watch (RFC 0007 phase
 #     4: the angos, BatleHub and Authentik CRs are read, never written);
+#   - RFC 0010 §7.2: catalog-selfservice-reader reads selfserviceoffers
+#     only (get, list) and is bound to Groups only; no role but the
+#     operator's writes selfserviceoffers or their status (threat T13);
+#     catalog-operator-appprojects only lists appprojects; the operator gets
+#     CRDs by name only, never all of them;
 #   - the portal's CiliumNetworkPolicy lets nothing out to the Internet
 #     (no FQDN, CIDR or world entity, §6.P.11); the operator has one too.
 # Prints one line per violation and exits with their count (0: clean).
 # Usage: assert-render.sh <rendered.yaml>
 #        assert-render.sh --self-test   (the checks can fail: a fixture that
-#        breaks each rule once must give exactly 28 violations)
+#        breaks each rule once must give exactly 34 violations)
 set -euo pipefail
 
 if [ "${1:-}" = --self-test ]; then
@@ -155,6 +160,45 @@ rules:
   - apiGroups: [catalog.weebo.io]
     resources: [catalogoperations, catalogbuilds]
     verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: catalog-selfservice-reader }
+rules:
+  - apiGroups: [catalog.weebo.io]
+    resources: [selfserviceoffers]
+    verbs: [get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: catalog-selfservice-reader }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: catalog-selfservice-reader }
+subjects:
+  - { apiGroup: rbac.authorization.k8s.io, kind: User, name: someone }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: offer-forger }
+rules:
+  - apiGroups: [catalog.weebo.io]
+    resources: [selfserviceoffers/status]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: catalog-operator-appprojects, namespace: argocd }
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [appprojects]
+    verbs: [list, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: catalog-operator }
+rules:
+  - apiGroups: [apiextensions.k8s.io]
+    resources: [customresourcedefinitions]
+    verbs: [get]
 FIXTURE
   set +e
   "$0" "$fixture" 2>/dev/null
@@ -170,9 +214,12 @@ FIXTURE
   # workspace-usage-reader missing, workspace-usage-reader bound by the
   # chart, catalog-operator-workspace-usage missing and unbound, the
   # operator writing a brick it observes, catalog-operations-reader reading
-  # more than catalogoperations.
-  [ "$n" = 28 ] || { echo "self-test: $n violations in the fixture, expected 28" >&2; exit 1; }
-  echo "self-test: the 28 violations of the fixture are found"
+  # more than catalogoperations; catalog-selfservice-reader writing (twice:
+  # its own rule and the one on every role but the operator's), bound
+  # to a User, another role writing an offer's status, the AppProjects
+  # Role deleting, every CRD readable by the operator.
+  [ "$n" = 34 ] || { echo "self-test: $n violations in the fixture, expected 34" >&2; exit 1; }
+  echo "self-test: the 34 violations of the fixture are found"
   exit 0
 fi
 
@@ -254,6 +301,24 @@ violations=$(yq -o=json -I=0 '.' "$1" | jq -rs '
   (named("ValidatingAdmissionPolicy"; "catalog-operator-workspace-usage") | select(.spec.failurePolicy != "Fail") | "catalog-operator-workspace-usage does not fail closed"),
   (if any($docs[]; .kind == "ValidatingAdmissionPolicyBinding" and .spec.policyName == "catalog-operator-workspace-usage" and (.spec.validationActions | index("Deny")))
    then empty else "catalog-operator-workspace-usage has no Deny binding" end),
+  require("ClusterRole"; "catalog-selfservice-reader"),
+  (named("ClusterRole"; "catalog-selfservice-reader") | .rules[]
+      | select(.apiGroups != ["catalog.weebo.io"] or .resources != ["selfserviceoffers"]
+               or any(.verbs[]; . != "get" and . != "list"))
+      | "catalog-selfservice-reader grants more than reading selfserviceoffers"),
+  require("ClusterRoleBinding"; "catalog-selfservice-reader"),
+  (named("ClusterRoleBinding"; "catalog-selfservice-reader") | .subjects[] | select(.kind != "Group") | "catalog-selfservice-reader bound to a \(.kind), not the readers group"),
+  ((kind("Role"), kind("ClusterRole")) | select(.metadata.name != "catalog-operator") | .rules[]?
+      | select(any((.resources // [])[]; startswith("selfserviceoffers"))
+               and any((.verbs // [])[]; . != "get" and . != "list" and . != "watch"))
+      | "a role other than catalog-operator writes selfserviceoffers"),
+  (named("Role"; "catalog-operator-appprojects") | .rules[]
+      | select(.apiGroups != ["argoproj.io"] or .resources != ["appprojects"] or .verbs != ["list"])
+      | "catalog-operator-appprojects grants more than listing appprojects"),
+  (named("ClusterRole"; "catalog-operator") | .rules[]
+      | select(any((.resources // [])[]; . == "customresourcedefinitions")
+               and (((.resourceNames // []) | length) == 0 or .verbs != ["get"]))
+      | "catalog-operator reads CRDs beyond those of the offers, by name"),
   require("CiliumNetworkPolicy"; "portal"),
   (named("CiliumNetworkPolicy"; "portal") | .spec.egress[]?
       | (select(has("toFQDNs") or has("toCIDR") or has("toCIDRSet")) | "portal egress to an address outside the cluster"),

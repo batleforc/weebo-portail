@@ -14,7 +14,7 @@
 //! fn escape(f: catalog_adapters_outbound::gitlab::GitlabForge) -> reqwest::Client { f.client.http }
 //! ```
 
-use catalog_application::components::{FileRead, Forge, ForgeFailure};
+use catalog_application::components::{BranchHead, FileRead, Forge, ForgeFailure};
 use catalog_domain::build::{self, StatusBody};
 use catalog_domain::component::RepoMeta;
 use catalog_domain::descriptor::MAX_BYTES;
@@ -44,6 +44,9 @@ struct ProjectJson {
 #[derive(Deserialize)]
 struct BranchJson {
     commit: CommitJson,
+    /// RFC 0010 §4.2: whether the branch is protected.
+    #[serde(default)]
+    protected: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -169,7 +172,7 @@ impl Forge for GitlabForge {
         .await
     }
 
-    async fn head(&self, slug: &Slug, branch: &str) -> Result<String, ForgeFailure> {
+    async fn head(&self, slug: &Slug, branch: &str) -> Result<BranchHead, ForgeFailure> {
         if !branch_ok(branch) {
             return Err(ForgeFailure::Unreachable("unusable branch".into()));
         }
@@ -184,7 +187,10 @@ impl Forge for GitlabForge {
                 self.headers(),
             )
             .await?;
-        Ok(b.commit.id.chars().take(64).collect())
+        Ok(BranchHead {
+            commit: b.commit.id.chars().take(64).collect(),
+            protected: b.protected,
+        })
     }
 }
 

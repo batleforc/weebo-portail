@@ -80,10 +80,13 @@ fn client_of(req: &Request) -> String {
     }
 }
 
-/// Applied to the whole app, acts on `/auth/login` and `/auth/callback`.
+/// Applied to the whole app, acts on `/auth/login`, `/auth/callback` and
+/// the Forgejo callback (RFC 0010 §4.4).
 pub async fn limit_auth(State(state): State<AppState>, req: Request, next: Next) -> Response {
     let path = req.uri().path();
-    let limited = path == "/auth/login" || path == "/auth/callback";
+    let limited = path == "/auth/login"
+        || path == "/auth/callback"
+        || path == crate::routes::self_service::CALLBACK_PATH;
     if !limited || state.limiter.allow(&client_of(&req), Instant::now()) {
         next.run(req).await
     } else {
