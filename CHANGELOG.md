@@ -2,6 +2,16 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.2.0](https://github.com/batleforc/weebo-portail/compare/8b7392c627a3b00fddc336b98ee32fce7ae130d7..v0.2.0) - 2026-11-29
+#### Features
+- « Mon compte », the token's claims next to the apiserver's view of them - ([0dc0fb9](https://github.com/batleforc/weebo-portail/commit/0dc0fb9f74b1b80cb0b93874e8c554ca2daf609f)) - Max Batleforc, Claude Fable 5.2
+#### Documentation
+- record the private declaration repositories and what was observed [skip ci] - ([30419cf](https://github.com/batleforc/weebo-portail/commit/30419cf9b27c0e74cf93df35d1fcba746eb22a52)) - Max Batleforc, Claude Fable 5.2
+- record the self-service offer observed open on the cluster [skip ci] - ([4ce1853](https://github.com/batleforc/weebo-portail/commit/4ce1853005a853b1ebb7e4d9c2fca594c730d1f5)) - Max Batleforc, Claude Fable 5.2
+- record the first deployment and the four defects it found [skip ci] - ([8b7392c](https://github.com/batleforc/weebo-portail/commit/8b7392c627a3b00fddc336b98ee32fce7ae130d7)) - Max Batleforc, Claude Fable 5.2
+
+- - -
+
 ## [v0.1.1](https://github.com/batleforc/weebo-portail/compare/26a56f04da88a64beb22433c8bfc18de80e1c0fc..v0.1.1) - 2026-11-29
 #### Bug Fixes
 - (**ci**) generate the API client before the UI lint and tests - ([26a56f0](https://github.com/batleforc/weebo-portail/commit/26a56f04da88a64beb22433c8bfc18de80e1c0fc)) - Max Batleforc, Claude Fable 5.2
