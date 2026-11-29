@@ -5,31 +5,19 @@ fichier en entier, puis `docs/rfc/0010-self-service.md` (Accepted).
 
 ## État en une phrase
 
-Tout est commité, signé et poussé le 2026-11-29, **sur des branches, rien
-n'est fusionné ni déployé** :
+Le 2026-11-29 : weebo-portail est **public**, tout est dans `main`, et la
+**v0.1.0** est construite (release en brouillon, à publier). Rien n'est
+déployé sur le SI.
 
-| Dépôt | Branche | Commit |
-| --- | --- | --- |
-| weebo-portail | `feat/rfc-0007-0009` | phases 1-2 : `056650e`, `7b8d8a6`, `a3ae416`, `c457f99` ; phase 3 : le commit qui porte ce fichier |
-| weebo-operator-kit | `main`, **tag `v0.34.0`** (release CI verte) | `ac8f4bc` (`Rule::patterned`, `pattern_matches`), `26862c4` (bump) |
-| weebo-forgejo | `feat/organization-patterns` | `8a52ae2` (motifs `organizations`, noms sans casse, `ownerRef` exigé), `1f984cd` (kit `v0.34.0` par tag) |
-| weebo-authentik, weebo-batlehub, weebo-angos, weebo-openbao, weebo-stalwart, weebo-si-hardening | `chore/kit-v0.34.0` | montée du kit, aucune décision changée |
-| weebo-si | `feat/portal-catalog` | `e61cbc50` (tous les lots de la nuit, phases 1 à 3) |
+| Dépôt | État |
+| --- | --- |
+| weebo-portail | `main`, tag `v0.1.0` : images `ghcr.io/batleforc/weebo-portail` et `-operator`, chart `oci://ghcr.io/batleforc/charts/weebo-portail`, tous lisibles sans authentification |
+| weebo-operator-kit | `main`, tag `v0.34.0` (`Rule::patterned`, `pattern_matches`) |
+| weebo-forgejo | branche `feat/organization-patterns` (`8a52ae2`, `1f984cd`), kit `v0.34.0` par tag ; à fusionner et publier |
+| weebo-authentik, weebo-batlehub, weebo-angos, weebo-openbao, weebo-stalwart, weebo-si-hardening | branche `chore/kit-v0.34.0` ; à fusionner |
+| weebo-si | branche `feat/portal-catalog` (`e61cbc50`) ; **fusionner dans `develop` déploie** |
 
-## Ordre de livraison
-
-1. weebo-operator-kit : **fait** (`v0.34.0`).
-2. Opérateurs : fusionner les branches `chore/kit-v0.34.0` ; weebo-forgejo :
-   fusionner `feat/organization-patterns`, `task test:all`, release, image
-   déployée.
-3. weebo-si : fusionner `feat/portal-catalog` dans `develop` **déploie**
-   (Argo CD suit la branche) : faire d'abord les gestes de
-   `docs/rapport-nuit.md`, et vérifier le `[oauth2]` de Forgejo contre Che
-   (voir plus bas). Puis `forgejoOrganizations.enabled: true`,
-   `teams.<team>.members`, et l'offre dans `2.argo/helm/portal/values.yaml`.
-4. weebo-portail : l'offre reste fermée `NotInAppProject` tant que 3 n'est
-   pas posé. Le portail reste sur le kit `v0.33.0` : il évalue sans
-   référence de nom, les motifs ne le concernent pas.
+Publier une version : `docs/release.md`.
 
 ### Écarts avec la RFC 0010, à reporter au §18 quand elle sera « landed »
 
@@ -108,7 +96,18 @@ Phase 3 : voir le tableau plus haut.
 
 ## Ce qui reste
 
-1. Fusionner et livrer dans l'ordre ci-dessus.
-2. Amender la RFC 0010 (décision 20, §6.3, §6.P.11) puis la passer
+1. Publier le brouillon de la release `v0.1.0` après l'avoir vérifié.
+2. Fusionner les branches `chore/kit-v0.34.0` des opérateurs ; fusionner et
+   publier weebo-forgejo (`task test:all` avant).
+3. weebo-si, avant de fusionner `feat/portal-catalog` : `terraform apply`
+   sur `2.terra/vault`, vérifier `[oauth2]` de Forgejo contre Che (ou le
+   retirer de la branche), créer et protéger les dépôts « team », pointer
+   `chart.version` sur `0.1.0`. Puis les gestes par lot de
+   `docs/rapport-nuit.md`.
+4. Phase 3 sur le cluster : image weebo-forgejo publiée,
+   `forgejoOrganizations.enabled`, `teams.<team>.members`, l'offre dans les
+   valeurs du portail.
+5. Amender la RFC 0010 (décision 20, §6.3, §6.P.11) puis la passer
    « Implemented » avec son §18.
-3. Au réveil des RFC 0007-0009 : gestes listés dans `docs/rapport-nuit.md`.
+6. Dette : hooks git du portail à réinstaller (`cog install-hook -a -o`),
+   images `linux/amd64` seulement, PR Dependabot `mise-action` en échec.
