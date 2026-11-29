@@ -26,7 +26,7 @@ use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-pub use limit::AuthLimiter;
+pub use limit::{CLONE_CHECKS_PER_MINUTE, RateLimiter};
 pub use scalar::API_DOCS_CSP;
 
 use crate::relay::ClientSource;
@@ -68,7 +68,9 @@ pub struct AppState {
     pub clients: Arc<dyn ClientSource>,
     pub key: Key,
     pub public_namespace: String,
-    pub limiter: Arc<AuthLimiter>,
+    pub limiter: Arc<RateLimiter>,
+    /// « Vérifier le clone »: 6 per minute and per user (RFC 0009 §4.4).
+    pub clone_limiter: Arc<RateLimiter>,
     /// `[features.dashboard]`; `None`: off, the home page stays the catalog.
     pub dashboard: Option<Arc<dashboard::Dashboard>>,
     /// `[catalog] show_eol`: endoflife.date's data leaves the API (RFC
@@ -93,7 +95,8 @@ pub fn app_router() -> (axum::Router<AppState>, utoipa::openapi::OpenApi) {
         .routes(routes!(routes::workspaces::get_dashboard))
         .routes(routes!(routes::teams::team_todo))
         .routes(routes!(routes::workspaces::list_workspaces))
-        .routes(routes!(routes::workspaces::get_workspace));
+        .routes(routes!(routes::workspaces::get_workspace))
+        .routes(routes!(routes::workspaces::clone_check));
     let auth = OpenApiRouter::new()
         .routes(routes!(routes::auth::login))
         .routes(routes!(routes::auth::callback))

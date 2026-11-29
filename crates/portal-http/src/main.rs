@@ -14,7 +14,7 @@ use axum_extra::extract::cookie::Key;
 use portal_auth::{Oidc, OidcConfig, Secret};
 use portal_http::config::{self, Config};
 use portal_http::relay::TokenClients;
-use portal_http::{AppState, AuthLimiter};
+use portal_http::{AppState, CLONE_CHECKS_PER_MINUTE, RateLimiter};
 
 const DEFAULT_CONFIG: &str = "/etc/portal/config.toml";
 const KEYS_REFRESH: Duration = Duration::from_secs(600);
@@ -164,7 +164,8 @@ async fn run(config_path: &str) -> Result<(), String> {
         }),
         key,
         public_namespace: config.catalog.public_namespace.clone(),
-        limiter: Arc::new(AuthLimiter::default()),
+        limiter: Arc::new(RateLimiter::default()),
+        clone_limiter: Arc::new(RateLimiter::per_minute(CLONE_CHECKS_PER_MINUTE)),
         dashboard,
         show_eol: config.catalog.show_eol,
         platform_namespace: config.catalog.platform_namespace.clone(),

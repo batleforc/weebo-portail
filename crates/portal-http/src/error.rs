@@ -12,7 +12,7 @@ use utoipa::ToSchema;
 #[derive(Serialize, ToSchema)]
 pub struct ErrorBody {
     /// A stable code: `unauthenticated`, `not_found`, `unavailable`,
-    /// `bad_request`, `internal`.
+    /// `bad_request`, `too_many_requests`, `internal`.
     pub error: &'static str,
 }
 
@@ -25,6 +25,8 @@ pub enum ApiError {
     /// The apiserver does not answer.
     Unavailable,
     BadRequest,
+    /// Past a rate limit (« Vérifier le clone », RFC 0009 §4.3).
+    TooManyRequests,
     Internal,
 }
 
@@ -57,6 +59,7 @@ impl IntoResponse for ApiError {
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             Self::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
             Self::BadRequest => (StatusCode::BAD_REQUEST, "bad_request"),
+            Self::TooManyRequests => (StatusCode::TOO_MANY_REQUESTS, "too_many_requests"),
             Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         };
         (status, Json(ErrorBody { error })).into_response()

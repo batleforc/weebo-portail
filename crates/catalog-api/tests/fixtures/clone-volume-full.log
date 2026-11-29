@@ -1,0 +1,8 @@
+2026/11/29 09:12:03 Using temporary directory /projects/project-clone-2213940861
+2026/11/29 09:12:03 Processing project weebodevimage
+2026/11/29 09:12:03 Cloning project weebodevimage to /projects/project-clone-2213940861/weebodevimage
+Cloning into '/projects/project-clone-2213940861/weebodevimage'...
+https://github.com/batleforc/weebodevimage
+fatal: write error: No space left on device
+fatal: fetch-pack: invalid index-pack output
+2026/11/29 09:12:41 Encountered error while setting up project weebodevimage: failed to clone project: exit status 128

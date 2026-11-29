@@ -18,3 +18,5 @@ corpus/*/*
 !corpus/commit_statuses/*-statuses.json
 # RFC 0009 phase 3 seed: a Longhorn Volume as [R4] shows it.
 !corpus/longhorn_volume/*-volume.json
+# RFC 0009 phase 4: the reconstructed full-volume clone log.
+!corpus/clone_log/clone-volume-full.log

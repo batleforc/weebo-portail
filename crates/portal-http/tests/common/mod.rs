@@ -21,7 +21,7 @@ use http_body_util::BodyExt;
 use portal_auth::{Oidc, OidcConfig, Secret, Viewer};
 use portal_http::relay::{ClientError, ClientSource};
 use portal_http::session::SESSION_COOKIE;
-use portal_http::{AppState, AuthLimiter};
+use portal_http::{AppState, CLONE_CHECKS_PER_MINUTE, RateLimiter};
 use testkit::oidc::{AUDIENCE, CLIENT_ID, CLIENT_SECRET, FakeIssuer};
 use tower::ServiceExt;
 
@@ -86,7 +86,8 @@ pub async fn portal_with(
         clients: Arc::new(clients),
         key: key.clone(),
         public_namespace: "catalog-public".into(),
-        limiter: Arc::new(AuthLimiter::default()),
+        limiter: Arc::new(RateLimiter::default()),
+        clone_limiter: Arc::new(RateLimiter::per_minute(CLONE_CHECKS_PER_MINUTE)),
         dashboard: dashboard.map(Arc::new),
         show_eol: false,
         platform_namespace: "catalog-platform".into(),
@@ -221,4 +222,126 @@ impl Write for Logs {
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }
+}
+
+/// The clone log reconstructed from RFC 0009 §4.5 and [R7] (§15.2: never
+/// observed on the cluster).
+pub const CLONE_LOG: &str =
+    include_str!("../../../catalog-api/tests/fixtures/clone-volume-full.log");
+
+/// A credential built at run time: no secret-looking literal in the tree.
+pub fn secret() -> String {
+    ["s3", "cr", "et"].concat()
+}
+
+pub type Seen = Arc<Mutex<Vec<(String, String)>>>;
+
+fn reply(status: u16, body: impl Into<axum::body::Bytes>) -> Response<Body> {
+    let mut res = Response::new(Body::from(body.into()));
+    *res.status_mut() = axum::http::StatusCode::from_u16(status).unwrap();
+    res
+}
+
+fn pod(name: &str, id: &str, init: &[&str]) -> serde_json::Value {
+    let init: Vec<_> = init
+        .iter()
+        .map(|c| serde_json::json!({ "name": c, "image": "x" }))
+        .collect();
+    serde_json::json!({
+        "metadata": { "name": name, "namespace": "dev-ws-max",
+                      "labels": { "controller.devfile.io/devworkspace_id": id } },
+        "spec": { "initContainers": init, "containers": [{ "name": "tools", "image": "x" }] }
+    })
+}
+
+/// An apiserver for `dev-ws-max` that records `(method, path?query)` and
+/// answers the clone check, one workspace per case:
+/// `cloned` (id `w1`: the full-volume log, an address with a credential and
+/// markup; the listing also returns a pod of another workspace), `noclone`
+/// (`w2`: no clone container), `gone` (`w3`: no pod), `huge` (`w4`: 10 MiB),
+/// `refused` (`w5`: the log is forbidden), `stopped` (no id).
+pub fn log_apiserver(seen: Seen) -> kube::Client {
+    let service = tower::service_fn(move |req: Request<kube::client::Body>| {
+        let seen = seen.clone();
+        async move {
+            let path = req.uri().path().to_owned();
+            let query = req.uri().query().unwrap_or_default().to_owned();
+            seen.lock()
+                .unwrap()
+                .push((req.method().to_string(), req.uri().to_string()));
+            let dw = |name: &str, id: Option<&str>| {
+                serde_json::json!({ "apiVersion": "workspace.devfile.io/v1alpha2", "kind": "DevWorkspace",
+                    "metadata": { "name": name, "namespace": "dev-ws-max" }, "spec": {},
+                    "status": { "phase": if id.is_some() { "Running" } else { "Stopped" },
+                                "devworkspaceId": id } })
+            };
+            let res = if path.ends_with("/devworkspaces") {
+                let items = [
+                    dw("cloned", Some("w1")),
+                    dw("noclone", Some("w2")),
+                    dw("gone", Some("w3")),
+                    dw("huge", Some("w4")),
+                    dw("refused", Some("w5")),
+                    dw("stopped", None),
+                ];
+                reply(
+                    200,
+                    serde_json::json!({ "apiVersion": "workspace.devfile.io/v1alpha2",
+                    "kind": "DevWorkspaceList", "metadata": {}, "items": items })
+                    .to_string(),
+                )
+            } else if path == "/api/v1/namespaces/dev-ws-max/pods" {
+                let id = query
+                    .split('&')
+                    .find_map(|p| p.strip_prefix("labelSelector="))
+                    .and_then(|s| s.rsplit("%3D").next())
+                    .unwrap_or_default()
+                    .to_owned();
+                let items = match id.as_str() {
+                    "w1" => vec![
+                        pod("w1-a", "w1", &["project-clone"]),
+                        pod("intruder", "w9", &["project-clone"]),
+                    ],
+                    "w2" => vec![pod("w2-a", "w2", &["other-init"])],
+                    "w4" => vec![pod("w4-a", "w4", &["project-clone"])],
+                    "w5" => vec![pod("w5-a", "w5", &["project-clone"])],
+                    _ => Vec::new(),
+                };
+                reply(
+                    200,
+                    serde_json::json!({ "apiVersion": "v1", "kind": "PodList",
+                    "metadata": {}, "items": items })
+                    .to_string(),
+                )
+            } else if path.ends_with("/pods/w1-a/log") {
+                let s = secret();
+                reply(
+                    200,
+                    format!(
+                        "{CLONE_LOG}remote: https://user:{s}@host/repo\n<script>alert(1)</script>\n"
+                    ),
+                )
+            } else if path.ends_with("/pods/w4-a/log") {
+                reply(200, "y".repeat(10 * 1024 * 1024))
+            } else if path.ends_with("/pods/w5-a/log") {
+                reply(
+                    403,
+                    serde_json::json!({ "kind": "Status", "apiVersion": "v1", "metadata": {},
+                    "status": "Failure", "message": "forbidden", "reason": "Forbidden",
+                    "code": 403 })
+                    .to_string(),
+                )
+            } else {
+                reply(
+                    404,
+                    serde_json::json!({ "kind": "Status", "apiVersion": "v1", "metadata": {},
+                    "status": "Failure", "message": "not found", "reason": "NotFound",
+                    "code": 404 })
+                    .to_string(),
+                )
+            };
+            Ok::<_, std::convert::Infallible>(res)
+        }
+    });
+    kube::Client::new(service, "default")
 }

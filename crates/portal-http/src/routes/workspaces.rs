@@ -6,10 +6,12 @@
 //! `[features.dashboard]` is on.
 
 use std::collections::BTreeSet;
+use std::time::Instant;
 
 use axum::Json;
 use axum::extract::{Path, State};
 use catalog_api::SOURCE_LONGHORN;
+use catalog_api::clone_log::{CLONE_CONTAINER, WORKSPACE_ID_LABEL};
 use jiff::{SignedDuration, Timestamp};
 use k8s_openapi::api::core::v1::Event;
 use kube::ResourceExt;
@@ -20,7 +22,7 @@ use utoipa::ToSchema;
 use crate::AppState;
 use crate::dashboard::{Dashboard, DevWorkspace, Usage, Workspace, WorkspaceDetail, recent_events};
 use crate::error::{ApiError, ErrorBody};
-use crate::relay::WorkspaceClient;
+use crate::relay::{LogError, WorkspaceClient};
 use crate::routes::api::read_index;
 use crate::routes::projects::{BuildState, ProjectBuild, dns, refused_or};
 use crate::routes::teams::{TodoProject, build_of, todo_project};
@@ -197,6 +199,146 @@ pub async fn get_workspace(
         &read.usage,
         Timestamp::now(),
     )))
+}
+
+/// What « Vérifier le clone » found (RFC 0009 §4.3, §4.5).
+#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum CloneOutcome {
+    /// The end of the log was read: `log`, and `diagnostic` when known.
+    Read,
+    /// The apiserver refused the viewer the pods or the log.
+    Refused,
+    /// No pod any more (or not scheduled): no log to read.
+    Gone,
+    /// Its pod has no clone container: no project to clone.
+    NoClone,
+}
+
+/// The end of the clone container's log, read with the viewer's token on
+/// their click, masked, and forgotten (threats T2, T3). No `Debug`: the
+/// log is only ever serialised into this response.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CloneCheck {
+    pub outcome: CloneOutcome,
+    /// The container read: `project-clone`.
+    pub container: &'static str,
+    /// `clone-volume-full`; absent when nothing known is recognised.
+    pub diagnostic: Option<&'static str>,
+    /// The last lines (at most 64 KiB), every address's credentials
+    /// replaced by `***`. Text, never markup (T6).
+    pub log: Option<String>,
+}
+
+fn outcome(outcome: CloneOutcome) -> Json<CloneCheck> {
+    Json(CloneCheck {
+        outcome,
+        container: CLONE_CONTAINER,
+        diagnostic: None,
+        log: None,
+    })
+}
+
+/// The apiserver's answer to a pods or log read: a refusal and an absent
+/// pod are outcomes the page explains (§4.3); the rest is an error.
+fn read_failed(e: &kube::Error) -> Result<Json<CloneCheck>, ApiError> {
+    match e {
+        kube::Error::Api(s) if s.code == 403 => Ok(outcome(CloneOutcome::Refused)),
+        // 400: the pod has no node yet, or its container has not started.
+        kube::Error::Api(s) if s.code == 404 || s.code == 400 => Ok(outcome(CloneOutcome::Gone)),
+        _ => Err(ApiError::from_kube(e)),
+    }
+}
+
+/// « Vérifier le clone »: the end of the clone container's log, read with the viewer's token, credentials masked, never kept
+#[utoipa::path(
+    get,
+    path = "/me/workspaces/{name}/clone-check",
+    tag = "dashboard",
+    params(("name" = String, Path, description = "The workspace's name, in the viewer's own namespace")),
+    responses(
+        (status = 200, description = "What was found; the log is masked and not kept", body = CloneCheck),
+        (status = 400, description = "Not an object name", body = ErrorBody),
+        (status = 401, description = "No valid session", body = ErrorBody),
+        (status = 404, description = "Not one of the viewer's workspaces, or the dashboard is off", body = ErrorBody),
+        (status = 429, description = "More than 6 checks in a minute", body = ErrorBody),
+        (status = 503, description = "The apiserver does not answer", body = ErrorBody),
+    ),
+    security(("session" = []))
+)]
+pub async fn clone_check(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path(name): Path<String>,
+) -> Result<Json<CloneCheck>, ApiError> {
+    let dash = dashboard(&state)?;
+    if !dns(&name, 253, true) {
+        return Err(ApiError::BadRequest);
+    }
+    let namespace = dash
+        .namespace_for(viewer.username.as_deref())
+        .ok_or(ApiError::NotFound)?;
+    // Counted before any read: the 7th call reads nothing (T7).
+    if !state.clone_limiter.allow(&viewer.email, Instant::now()) {
+        return Err(ApiError::TooManyRequests);
+    }
+    // That a check was asked, never what it read (§10.1, T3).
+    tracing::info!("clone check requested");
+    let client = client(&state, &viewer)?;
+    let workspaces = match client.list_devworkspaces(&namespace).await {
+        Ok(l) => l.items,
+        Err(e) => {
+            refused_or(&e)?;
+            Vec::new()
+        }
+    };
+    let dw = workspaces
+        .iter()
+        .find(|dw| dw.name_any() == name)
+        .ok_or(ApiError::NotFound)?;
+    // The id goes into a label selector: a DNS label, or nothing is read.
+    let Some(id) = dw
+        .status
+        .as_ref()
+        .and_then(|s| s.devworkspace_id.as_deref())
+        .filter(|id| dns(id, 63, false))
+    else {
+        return Ok(outcome(CloneOutcome::Gone));
+    };
+    let pods = match client.list_workspace_pods(&namespace, id).await {
+        Ok(l) => l.items,
+        Err(e) => return read_failed(&e),
+    };
+    // The selector is the apiserver's; the label is checked again here.
+    let Some(pod) = pods
+        .iter()
+        .filter(|p| p.labels().get(WORKSPACE_ID_LABEL).map(String::as_str) == Some(id))
+        .max_by_key(|p| p.creation_timestamp())
+    else {
+        return Ok(outcome(CloneOutcome::Gone));
+    };
+    match client
+        .tail_init_log(&namespace, pod, id, dash.log_tail_lines())
+        .await
+    {
+        Ok(None) => Ok(outcome(CloneOutcome::NoClone)),
+        Ok(Some(raw)) => {
+            let lines = usize::try_from(dash.log_tail_lines()).unwrap_or(usize::MAX);
+            let masked = raw.mask(lines);
+            Ok(Json(CloneCheck {
+                outcome: CloneOutcome::Read,
+                container: CLONE_CONTAINER,
+                diagnostic: masked.diagnostic(),
+                log: Some(masked.into_text()),
+            }))
+        }
+        Err(LogError::Kube(e)) => read_failed(&e),
+        Err(LogError::Read(_)) => {
+            tracing::info!("clone log cut short");
+            Err(ApiError::Unavailable)
+        }
+    }
 }
 
 /// One failing status on the default branch of a project of the viewer's

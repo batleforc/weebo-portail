@@ -457,6 +457,93 @@
         ]
       }
     },
+    "/api/v1/me/workspaces/{name}/clone-check": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "« Vérifier le clone »: the end of the clone container's log, read with the viewer's token, credentials masked, never kept",
+        "operationId": "clone_check",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The workspace's name, in the viewer's own namespace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What was found; the log is masked and not kept",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloneCheck"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not an object name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not one of the viewer's workspaces, or the dashboard is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 6 checks in a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The apiserver does not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/resources": {
       "get": {
         "tags": [
@@ -944,6 +1031,47 @@
           "ok"
         ]
       },
+      "CloneCheck": {
+        "type": "object",
+        "description": "The end of the clone container's log, read with the viewer's token on\ntheir click, masked, and forgotten (threats T2, T3). No `Debug`: the\nlog is only ever serialised into this response.",
+        "required": [
+          "outcome",
+          "container"
+        ],
+        "properties": {
+          "container": {
+            "type": "string",
+            "description": "The container read: `project-clone`."
+          },
+          "diagnostic": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`clone-volume-full`; absent when nothing known is recognised."
+          },
+          "log": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last lines (at most 64 KiB), every address's credentials\nreplaced by `***`. Text, never markup (T6)."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/CloneOutcome"
+          }
+        }
+      },
+      "CloneOutcome": {
+        "type": "string",
+        "description": "What « Vérifier le clone » found (RFC 0009 §4.3, §4.5).",
+        "enum": [
+          "read",
+          "refused",
+          "gone",
+          "noClone"
+        ]
+      },
       "Diagnostic": {
         "type": "object",
         "description": "A named failure: the page says its sentence **above** `raw`, never in\nits place (§4.2). It triggers nothing (threat T6).",
@@ -982,7 +1110,7 @@
         "properties": {
           "error": {
             "type": "string",
-            "description": "A stable code: `unauthenticated`, `not_found`, `unavailable`,\n`bad_request`, `internal`."
+            "description": "A stable code: `unauthenticated`, `not_found`, `unavailable`,\n`bad_request`, `too_many_requests`, `internal`."
           }
         }
       },

@@ -16,6 +16,8 @@ axum-extra = { workspace = true }
 catalog-api = { workspace = true }
 # The jar is axum-extra's; this names its `time` for Max-Age.
 cookie = "0.18"
+# Already in the graph (kube): reads a log stream up to its bound (RFC 0009 T7).
+futures = { version = "0.3", default-features = false, features = ["std"] }
 jiff = { workspace = true }
 k8s-openapi = { workspace = true }
 kube = { workspace = true }

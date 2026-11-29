@@ -2612,6 +2612,7 @@ dependencies = [
  "catalog-application",
  "catalog-domain",
  "cookie",
+ "futures",
  "http-body-util",
  "jiff",
  "k8s-openapi",

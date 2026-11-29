@@ -1,6 +1,8 @@
-//! `/auth/*`: 10 requests per minute and per client (RFC 0007 §7.5).
-//! The client is the last `X-Forwarded-For` hop (the one Traefik appends),
-//! else the peer address. Bounded: at most `MAX_CLIENTS` windows in memory.
+//! Calls per minute and per key, in memory, per replica. `/auth/*`: 10 per
+//! client (RFC 0007 §7.5); the client is the last `X-Forwarded-For` hop
+//! (the one Traefik appends), else the peer address. « Vérifier le clone »:
+//! 6 per user (RFC 0009 §4.4, threat T7). Bounded: at most `MAX_CLIENTS`
+//! windows in memory.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -15,16 +17,34 @@ use axum::response::{IntoResponse, Response};
 use crate::AppState;
 
 pub const PER_MINUTE: u32 = 10;
+/// « Vérifier le clone », per user.
+pub const CLONE_CHECKS_PER_MINUTE: u32 = 6;
 const WINDOW: Duration = Duration::from_secs(60);
 const MAX_CLIENTS: usize = 10_000;
 
-#[derive(Default)]
-pub struct AuthLimiter(Mutex<HashMap<String, (Instant, u32)>>);
+pub struct RateLimiter {
+    windows: Mutex<HashMap<String, (Instant, u32)>>,
+    per_minute: u32,
+}
 
-impl AuthLimiter {
+impl Default for RateLimiter {
+    /// The `/auth/*` limiter.
+    fn default() -> Self {
+        Self::per_minute(PER_MINUTE)
+    }
+}
+
+impl RateLimiter {
+    pub fn per_minute(per_minute: u32) -> Self {
+        Self {
+            windows: Mutex::default(),
+            per_minute,
+        }
+    }
+
     /// True when `client` may go on.
     pub fn allow(&self, client: &str, now: Instant) -> bool {
-        let mut map = match self.0.lock() {
+        let mut map = match self.windows.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
@@ -39,7 +59,7 @@ impl AuthLimiter {
             *entry = (now, 0);
         }
         entry.1 = entry.1.saturating_add(1);
-        entry.1 <= PER_MINUTE
+        entry.1 <= self.per_minute
     }
 }
 
@@ -77,7 +97,7 @@ mod tests {
 
     #[test]
     fn ten_per_minute_per_client_then_a_new_window() {
-        let limiter = AuthLimiter::default();
+        let limiter = RateLimiter::default();
         let t0 = Instant::now();
         for _ in 0..PER_MINUTE {
             assert!(limiter.allow("a", t0));
@@ -85,5 +105,10 @@ mod tests {
         assert!(!limiter.allow("a", t0));
         assert!(limiter.allow("b", t0));
         assert!(limiter.allow("a", t0 + WINDOW));
+        let clone = RateLimiter::per_minute(CLONE_CHECKS_PER_MINUTE);
+        for _ in 0..CLONE_CHECKS_PER_MINUTE {
+            assert!(clone.allow("max", t0));
+        }
+        assert!(!clone.allow("max", t0));
     }
 }

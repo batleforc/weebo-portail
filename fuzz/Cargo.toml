@@ -67,3 +67,10 @@ name = "longhorn_volume"
 path = "fuzz_targets/longhorn_volume.rs"
 test = false
 doc = false
+
+# RFC 0009 phase 4: the clone log, its masking and its diagnostic (T2, T7).
+[[bin]]
+name = "clone_log"
+path = "fuzz_targets/clone_log.rs"
+test = false
+doc = false

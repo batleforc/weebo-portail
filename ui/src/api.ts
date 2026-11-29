@@ -1,9 +1,9 @@
 // The portal's API through the generated HeyApi client (weebo-api-contract).
 // Every failure becomes one of a few states the page knows how to show.
 
-import { getComponent, getDashboard, getMe, getResource, getWorkspace, listComponents, listResources, listWorkspaces, logout, teamTodo } from "./client";
+import { cloneCheck, getComponent, getDashboard, getMe, getResource, getWorkspace, listComponents, listResources, listWorkspaces, logout, teamTodo } from "./client";
 import { client } from "./client/client.gen";
-import type { BrickDetail, BrickPage, HomeBlocks, Me, Project, ProjectPage, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
+import type { BrickDetail, CloneCheck, BrickPage, HomeBlocks, Me, Project, ProjectPage, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
 
 // Same origin: the session cookie travels by itself (HttpOnly, never read here).
 client.setConfig({ baseURL: window.location.origin });
@@ -108,6 +108,18 @@ export async function fetchWorkspace(name: string): Promise<Result<WorkspaceDeta
   }
   const status = res.response?.status;
   return { ok: false, failure: failureOf(status === 400 ? 404 : status) };
+}
+
+export type CloneResult = { ok: true; value: CloneCheck } | { ok: false; failure: Failure | "tooMany" };
+
+/** « Vérifier le clone »: read on this click only, never on display (RFC 0009 §4.2). */
+export async function fetchCloneCheck(name: string): Promise<CloneResult> {
+  const res = await cloneCheck({ path: { name } });
+  if (res.data !== undefined) {
+    return { ok: true, value: res.data };
+  }
+  const status = res.response?.status;
+  return { ok: false, failure: status === 429 ? "tooMany" : failureOf(status === 400 ? 404 : status) };
 }
 
 export async function signOut(): Promise<void> {

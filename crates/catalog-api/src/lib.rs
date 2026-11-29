@@ -1,6 +1,8 @@
 //! Types of `catalog.weebo.io`, shared by the operator and the portal
 //! (RFC 0007 §6.1): the `Resource` CRD and the `catalog-index` ConfigMap.
 
+pub mod clone_log;
+
 use std::collections::BTreeMap;
 
 use jiff::{SignedDuration, Timestamp};

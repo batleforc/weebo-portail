@@ -21,12 +21,15 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::http::Uri;
+use catalog_api::clone_log::{CLONE_CONTAINER, MAX_BYTES, RawLog, WORKSPACE_ID_LABEL};
 use catalog_api::{CatalogBuild, Component, Resource, USAGE_NAME, WorkspaceUsage};
+use futures::AsyncReadExt;
 use k8s_openapi::api::authorization::v1::{
     SelfSubjectRulesReview, SelfSubjectRulesReviewSpec, SubjectRulesReviewStatus,
 };
-use k8s_openapi::api::core::v1::{ConfigMap, Event};
-use kube::api::{Api, ListParams, ObjectList, PostParams};
+use k8s_openapi::api::core::v1::{ConfigMap, Event, Pod};
+use kube::ResourceExt;
+use kube::api::{Api, ListParams, LogParams, ObjectList, PostParams};
 use portal_auth::Viewer;
 use secrecy::SecretString;
 
@@ -174,9 +177,8 @@ const EVENT_PAGE: u32 = 250;
 
 /// The workspace reads (RFC 0009 §5.1, threat T4), as the viewer, in the
 /// namespace computed from their token. The token would allow much more in
-/// their namespace (patch, delete, secrets): the limit is here. Three of
-/// the RFC's five reads; `list_workspace_pods` and `tail_init_log` (lot 9)
-/// join with the checks that guard them.
+/// their namespace (patch, delete, secrets, any log): the limit is here,
+/// the RFC's five reads and nothing else.
 ///
 /// ```compile_fail
 /// fn escape(c: portal_http::relay::WorkspaceClient) -> kube::Client { c.0 }
@@ -212,4 +214,74 @@ impl WorkspaceClient {
             .get(USAGE_NAME)
             .await
     }
+
+    /// One page (100) of the pods of one workspace: those labelled with its
+    /// `devworkspace_id` (`id`, a DNS label checked by the caller).
+    pub async fn list_workspace_pods(
+        &self,
+        namespace: &str,
+        id: &str,
+    ) -> Result<ObjectList<Pod>, kube::Error> {
+        Api::<Pod>::namespaced(self.0.clone(), namespace)
+            .list(
+                &ListParams::default()
+                    .labels(&format!("{WORKSPACE_ID_LABEL}={id}"))
+                    .limit(PAGE),
+            )
+            .await
+    }
+
+    /// The last `lines` lines of the clone init container of `pod`, at most
+    /// [`MAX_BYTES`] (threats T5, T7). No container name is taken: `None`
+    /// unless `pod` carries the workspace's label `id` **and** has
+    /// [`CLONE_CONTAINER`] among its init containers; a main container is
+    /// never read.
+    pub async fn tail_init_log(
+        &self,
+        namespace: &str,
+        pod: &Pod,
+        id: &str,
+        lines: u32,
+    ) -> Result<Option<RawLog>, LogError> {
+        let ours = pod.labels().get(WORKSPACE_ID_LABEL).map(String::as_str) == Some(id);
+        let clones = pod
+            .spec
+            .iter()
+            .flat_map(|s| s.init_containers.iter().flatten())
+            .any(|c| c.name == CLONE_CONTAINER);
+        if !ours || !clones {
+            return Ok(None);
+        }
+        let params = LogParams {
+            container: Some(CLONE_CONTAINER.to_owned()),
+            tail_lines: Some(i64::from(lines)),
+            limit_bytes: Some(i64::try_from(MAX_BYTES).unwrap_or(i64::MAX)),
+            ..LogParams::default()
+        };
+        let stream = Api::<Pod>::namespaced(self.0.clone(), namespace)
+            .log_stream(&pod.name_any(), &params)
+            .await
+            .map_err(LogError::Kube)?;
+        // One byte past the bound tells `RawLog` the end was cut.
+        let mut bytes = Vec::new();
+        stream
+            .take(
+                u64::try_from(MAX_BYTES)
+                    .unwrap_or(u64::MAX)
+                    .saturating_add(1),
+            )
+            .read_to_end(&mut bytes)
+            .await
+            .map_err(LogError::Read)?;
+        Ok(Some(RawLog::new(bytes)))
+    }
+}
+
+/// Reading a log failed: refused or absent (the apiserver), or cut short.
+#[derive(Debug, thiserror::Error)]
+pub enum LogError {
+    #[error("apiserver: {0}")]
+    Kube(kube::Error),
+    #[error("reading the log: {0}")]
+    Read(std::io::Error),
 }

@@ -12,4 +12,5 @@ Every project keeps its documentation here, either as plain markdown or as a
 - [Les technologies (lot 6)](technologies.md)
 - [Build et accès par onglet (lot 7)](build-et-onglets.md)
 - [Volumes et quotas (lot 8)](volumes-et-quotas.md)
+- [Vérifier le clone (lot 9)](verifier-le-clone.md)
 - [Plan d'implémentation](plan-implementation.md), [rapport de nuit](rapport-nuit.md)

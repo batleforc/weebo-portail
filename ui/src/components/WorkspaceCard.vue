@@ -6,9 +6,10 @@
 // is text: Vue escapes it (threat T6), no v-html.
 import { computed } from "vue";
 import type { WorkspaceDetail } from "../client";
-import { diagnosticOf, phraseOf } from "../health";
+import { diagnosticOf, hasPod, phraseOf, volumeWatched } from "../health";
 import { formatDate, formatGio, formatQuantity, messages, resourceName } from "../messages";
 import CheckList from "./CheckList.vue";
+import ClonePanel from "./ClonePanel.vue";
 import WorkspaceState from "./WorkspaceState.vue";
 
 const props = defineProps<{ detail: WorkspaceDetail }>();
@@ -113,6 +114,12 @@ const quotaText = computed(() => {
       >{{ detail.workspace.message }}</pre>
     </template>
   </section>
+
+  <ClonePanel
+    v-if="hasPod(detail.workspace)"
+    :name="detail.workspace.name"
+    :emphasised="volumeWatched(detail.workspace)"
+  />
 
   <section aria-labelledby="facts-title">
     <h3 id="facts-title">

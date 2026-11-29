@@ -29,6 +29,7 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
 | 5 — GitHub, GitLab, public | vert, **non signé** | `f3d27b8` | 8 Gio après `cargo clean` (+1,8 Gio `fuzz/target`) |
 | 6 — Technologies | vert, **non signé** | `4984951` | 11 Gio (+2,2 Gio `fuzz/target`) |
 | 7 — Build et onglets | vert, **non signé** | `3da46ff` | 12 Gio (+2,3 Gio `fuzz/target`) |
+| 8 — Volumes et quotas | vert, **non signé** | `3829c34` | 13 Gio (+2,4 Gio `fuzz/target`) |
 
 ### Lot 0 — Socle
 
@@ -190,6 +191,27 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
   `catalog-platform` dans l'`AppProject` `portal`.
 - Détail : `docs/build-et-onglets.md`.
 
+### Lot 8 — Volumes et quotas
+
+- Barrière rejouée : verte du premier coup ; fuzz `longhorn_volume` 60 s :
+  4 532 563 exécutions, aucun plantage.
+- L'opérateur écrit un `WorkspaceUsage` par namespace de workspace ; son
+  RBAC est large (il ne sait pas nommer ces namespaces) mais une nouvelle
+  politique d'admission `catalog-operator-workspace-usage` (non nommée par
+  la RFC) le borne à l'objet `usage` des namespaces labellisés
+  `hardening.weebo.io/workspace-namespace: "true"`. Le portail lit avec le
+  jeton de l'utilisateur ; `mobile-test` reçoit 403 sur l'objet de `max`.
+- Écarts : battement `longhorn` hors de la date du catalogue ; balayage à
+  chaque passe ; deux appels par écriture ; pas de métrique
+  `catalog_workspace_usage_last_sync_seconds`. Hypothèses : Longhorn en
+  `v1beta2` (sinon « inconnu »), PVC `storage-<id>` ou `claim-devworkspace`,
+  volume sans `actualSize` ignoré ; CRD Longhorn réduite pour envtest.
+- weebo-si (non commité) : `RoleBinding`
+  `dev-ws-<username>-workspace-usage-reader` dans
+  `2.helm/user-app/templates/dev-ns.yaml` ; `operator.workspaceUsage` éteint
+  dans `2.argo/helm/portal/values.yaml`.
+- Détail : `docs/volumes-et-quotas.md`.
+
 ## Gestes du réveil
 
 1. `task image:build TARGET=portal` et `TARGET=operator`, puis
@@ -235,4 +257,7 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
    `AppProject` réservés aux admins (`infra`, `monitoring`, `database`,
    `security`) puis `operator.build.enabled: true` ; observations 3, 5-8,
    11, 13-15 de la RFC 0008 §6.P (il faut une troisième team).
-10. Si un commit est noté non signé : `git rebase --signoff -S main`.
+10. Lot 8 : appliquer le `RoleBinding` de `user-app`, puis
+    `operator.workspaceUsage.enabled: true` ; vérifier Longhorn en
+    `v1beta2` ; observations 4 et 10 de la RFC 0009 §6.P.
+11. Si un commit est noté non signé : `git rebase --signoff -S main`.

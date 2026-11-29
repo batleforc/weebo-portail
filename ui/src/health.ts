@@ -1,7 +1,7 @@
 // The health of a project (RFC 0008 §4.2): the count of the checks the
 // viewer could read. « Inconnu » is no health value: counted apart, never
 // as good.
-import type { CheckState, ProjectCheck } from "./client";
+import type { CheckState, ProjectCheck, Workspace } from "./client";
 import { messages } from "./messages";
 
 export type Counts = Record<CheckState, number>;
@@ -129,5 +129,20 @@ function workspacePhrase(check: ProjectCheck): { text: string; gesture?: string 
 
 /** A diagnostic's sentence and gesture; an unknown one says its (English) name. */
 export function diagnosticOf(name: string): { text: string; gesture?: string; known: boolean } {
-  return name === "volume-mount-failed" ? { ...messages.diagnostics[name], known: true } : { text: name, known: false };
+  return name === "volume-mount-failed" || name === "clone-volume-full"
+    ? { ...messages.diagnostics[name], known: true }
+    : { text: name, known: false };
+}
+
+/**
+ * A stopped workspace has no pod, so no log: no « Vérifier le clone »
+ * (RFC 0009 §4.2, V2). Read from its state: no pod is listed on display.
+ */
+export function hasPod(w: Workspace): boolean {
+  return w.state !== "stopped";
+}
+
+/** The volume is past `volume_watch`: « Vérifier le clone » is put forward. */
+export function volumeWatched(w: Workspace): boolean {
+  return w.checks.some((c) => c.name === "workspace-volume" && c.value === "watch");
 }

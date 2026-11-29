@@ -1,0 +1,91 @@
+// RFC 0009 phase 4 in the page: « Vérifier le clone » is offered on every
+// workspace that has a pod, put forward when the volume is almost full,
+// reads only on a click, and shows the sentence above the log. T6: the log
+// is text. §4.3: refusals and the 429 say what to do.
+import { flushPromises, mount } from "@vue/test-utils";
+import { beforeEach, expect, test, vi } from "vitest";
+import type { Workspace, WorkspaceList } from "./client";
+import type { CloneResult } from "./api";
+
+const api = vi.hoisted(() => ({
+  fetchCloneCheck: vi.fn<(name: string) => Promise<CloneResult>>(),
+}));
+vi.mock("./api", () => api);
+
+const { default: WorkspacesBlock } = await import("./components/WorkspacesBlock.vue");
+const { default: ClonePanel } = await import("./components/ClonePanel.vue");
+
+const CHE = "https://cde.dev.weebo.poc";
+const HOSTILE = "<script>alert(1)</script><img src=x onerror=alert(2)>";
+
+function ws(name: string, over: Partial<Workspace> = {}): Workspace {
+  return {
+    name,
+    phase: "Running",
+    state: "running",
+    since: null,
+    message: null,
+    checks: [],
+    diagnostics: [],
+    open: { kind: "ide", url: `${CHE}/max/${name}/3100/` },
+    ...over,
+  };
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+});
+
+test("offered where there is a pod, put forward on a full volume; nothing read on display", async () => {
+  const full = ws("full", { checks: [{ name: "workspace-volume", value: "watch", reason: "AlmostFull", message: "" }] });
+  const stopped = ws("stopped", { phase: "Stopped", state: "stopped", open: { kind: "start", url: `${CHE}/dashboard/#/ide/dev-ws-max/stopped` } });
+  const list: WorkspaceList = { namespace: "dev-ws-max", cheUrl: CHE, items: [full, ws("plain"), stopped], truncated: false };
+  const wrapper = mount(WorkspacesBlock, { props: { list } });
+  await flushPromises();
+  const rows = wrapper.findAll("li");
+  expect(rows[0]?.get("button").attributes("aria-label")).toBe("Vérifier le clone de full");
+  expect(rows[0]?.get("button").classes()).toContain("emphasised");
+  expect(rows[1]?.get("button").classes()).not.toContain("emphasised");
+  expect(rows[2]?.find("button").exists()).toBe(false);
+  expect(api.fetchCloneCheck).not.toHaveBeenCalled();
+});
+
+test("§6.P.3, T6: the sentence, then the masked log as text, in a live region", async () => {
+  const log = `fatal: write error: No space left on device\nhttps://***@host/repo\n${HOSTILE}`;
+  api.fetchCloneCheck.mockResolvedValue({ ok: true, value: { outcome: "read", container: "project-clone", diagnostic: "clone-volume-full", log } });
+  const wrapper = mount(ClonePanel, { props: { name: "full", emphasised: true } });
+  await wrapper.get("button").trigger("click");
+  await flushPromises();
+  expect(api.fetchCloneCheck).toHaveBeenCalledWith("full");
+  // Only the sentence is announced; the log follows, outside the live region.
+  const live = wrapper.get("[aria-live='polite']");
+  expect(live.text()).toContain("Le clone du projet a échoué : le volume est plein.");
+  expect(live.text()).toContain("Libérez de l'espace ou demandez un volume plus grand.");
+  expect(live.find("pre").exists()).toBe(false);
+  const text = wrapper.text();
+  expect(text.indexOf("Le clone du projet a échoué")).toBeLessThan(text.indexOf("Fin du log de « project-clone » pour full"));
+  expect(text).toContain("lu avec votre compte, non conservé");
+  expect(wrapper.get("pre").text()).toBe(log);
+  expect(wrapper.get("pre").attributes("tabindex")).toBe("0");
+  expect(wrapper.find("script").exists()).toBe(false);
+  expect(wrapper.find("img").exists()).toBe(false);
+});
+
+test("nothing known: the log under one line; refusals and the 429 in words", async () => {
+  const cases: [CloneResult, string][] = [
+    [{ ok: true, value: { outcome: "read", container: "project-clone", diagnostic: null, log: "Cloning…\ndone" } }, "Aucune erreur connue dans le log du clone."],
+    [{ ok: true, value: { outcome: "read", container: "project-clone", diagnostic: null, log: "" } }, "Le log du clone est vide."],
+    [{ ok: true, value: { outcome: "refused", container: "project-clone", diagnostic: null, log: null } }, "Vos droits ne permettent pas de lire ce log."],
+    [{ ok: true, value: { outcome: "gone", container: "project-clone", diagnostic: null, log: null } }, "Le log n'est plus disponible : relancez le workspace, puis cherchez la cause."],
+    [{ ok: true, value: { outcome: "noClone", container: "project-clone", diagnostic: null, log: null } }, "ne clone aucun projet"],
+    [{ ok: false, failure: "tooMany" }, "Trop de vérifications : réessayez dans une minute."],
+    [{ ok: false, failure: "unavailable" }, "Le cluster ne répond pas"],
+  ];
+  for (const [result, want] of cases) {
+    api.fetchCloneCheck.mockResolvedValue(result);
+    const wrapper = mount(ClonePanel, { props: { name: "w", emphasised: false } });
+    await wrapper.get("button").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("[aria-live='polite']").text()).toContain(want);
+  }
+});

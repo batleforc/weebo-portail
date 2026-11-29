@@ -88,6 +88,8 @@ pub struct Dashboard {
     dormant_after: SignedDuration,
     /// `workspace-volume` watches past this filling, in `(0, 1]`.
     volume_watch: f64,
+    /// The lines of a clone log read (§4.3: 1 to 1 000).
+    log_tail_lines: u32,
 }
 
 /// What the portal knows of a namespace's volumes and quotas (RFC 0009
@@ -135,7 +137,12 @@ impl Dashboard {
             che_host,
             dormant_after: c.dormant_after()?,
             volume_watch: c.volume_watch,
+            log_tail_lines: c.log_tail_lines,
         }))
+    }
+
+    pub fn log_tail_lines(&self) -> u32 {
+        self.log_tail_lines
     }
 
     pub fn che_url(&self) -> &str {

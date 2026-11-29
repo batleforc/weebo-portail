@@ -3,11 +3,13 @@
 // line per workspace, its state in words, since when, its button to Che;
 // under it, the diagnostic's sentence and what is to do or to watch, and
 // its volume's filling (« environ », RFC 0009 §4.2), or « inconnu »;
-// nothing when the volumes source is off (no `workspace-volume` check).
+// nothing when the volumes source is off (no `workspace-volume` check);
+// « Vérifier le clone » on every workspace that has a pod.
 import type { WorkspaceList } from "../client";
-import { diagnosticOf, phraseOf, sortChecks } from "../health";
+import { diagnosticOf, hasPod, phraseOf, sortChecks, volumeWatched } from "../health";
 import { formatDate, messages } from "../messages";
 import { workspaceHref } from "../route";
+import ClonePanel from "./ClonePanel.vue";
 import WorkspaceState from "./WorkspaceState.vue";
 
 defineProps<{ list: WorkspaceList }>();
@@ -84,6 +86,11 @@ const v = messages.checks.value;
           >
             {{ v[c.value] }} : {{ phraseOf(c).text }}
           </p>
+          <ClonePanel
+            v-if="hasPod(w)"
+            :name="w.name"
+            :emphasised="volumeWatched(w)"
+          />
         </li>
       </ul>
       <p
