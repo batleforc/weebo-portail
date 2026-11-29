@@ -82,4 +82,5 @@ dernière, épingle 4.2.0, touché par trois avis *high*.
 - ~~Pas encore de route~~ : Scalar et le test de contrat arrivent au lot 1 ;
   Spectral (`openapi:lint`) reste à brancher.
 - Le chart n'utilise pas `weebo-operator-lib` (voir `docs/briques.md`).
-- Pas de cible de fuzz : aucun analyseur avant le lot 2 (descripteur).
+- ~~Pas de cible de fuzz~~ : `fuzz/` (cible `descriptor`) arrive au lot 2,
+  `task fuzz` et `task fuzz:check` (`docs/projets.md`).

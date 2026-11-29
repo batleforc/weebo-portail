@@ -196,11 +196,13 @@ async fn the_public_readers_group_reads_catalog_public_only(cluster: &EnvTestClu
         )
         .await
     );
-    // A ServiceAccount is not in the group (decision V1).
+    // A ServiceAccount is not in the group (decision V1). (The operator's
+    // own account reads the catalog everywhere since phase 2: a
+    // ServiceAccount without a right of its own is asked here.)
     assert!(
         !allowed(
             &admin,
-            OPERATOR,
+            "system:serviceaccount:portal:default",
             SA_GROUPS,
             &ask("list", "catalog.weebo.io", "components", "catalog-public")
         )
@@ -262,6 +264,16 @@ async fn the_operator_account_is_bounded(cluster: &EnvTestCluster) {
             "catalog-public",
         ),
         ("create", "catalog.weebo.io", "resources", "team-weebo"),
+        // Phase 2: the status of a team's Component, never its spec, and no
+        // RBAC in a team namespace until weebo-si binds catalog-operator-rbac.
+        ("update", "catalog.weebo.io", "components", "team-weebo"),
+        ("delete", "catalog.weebo.io", "components", "team-weebo"),
+        (
+            "create",
+            "rbac.authorization.k8s.io",
+            "rolebindings",
+            "team-weebo",
+        ),
     ] {
         assert!(
             !allowed(&admin, OPERATOR, SA_GROUPS, &ask(verb, group, resource, ns)).await,

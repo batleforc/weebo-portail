@@ -33,6 +33,25 @@ unclaimed_namespace = {{ .Values.catalog.unclaimedNamespace | quote }}
 enabled = {{ .Values.operator.argocd.enabled }}
 namespace = {{ .Values.operator.argocd.namespace | quote }}
 url = {{ .Values.operator.argocd.url | quote }}
+{{- range .Values.operator.forges }}
+
+[[forges]]
+id = {{ required "operator.forges[].id is required" .id | quote }}
+kind = {{ .kind | default "forgejo" | quote }}
+base_url = {{ required "operator.forges[].baseUrl is required" .baseUrl | quote }}
+token_file = {{ printf "/run/secrets/forges/%s" .id | quote }}
+{{- if $.Values.operator.forgeCaConfigMap }}
+ca_file = "/run/forge-ca/ca.crt"
+{{- end }}
+allowed_owners = {{ required "operator.forges[].allowedOwners is required" .allowedOwners | toJson }}
+poll_seconds = {{ int (.pollSeconds | default 900) }}
+{{- end }}
+{{- if .Values.operator.forgejoCr.enabled }}
+
+[features.forgejo-cr]
+enabled = true
+forge = {{ .Values.operator.forgejoCr.forge | quote }}
+{{- end }}
 {{- end }}
 
 {{/* The portal's TOML (RFC 0007 §4.1); secrets are files, never values. */}}

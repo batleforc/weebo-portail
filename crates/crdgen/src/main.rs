@@ -7,7 +7,11 @@ use kube::CustomResourceExt;
 /// `(file name, YAML)` of every CRD. JSON is valid YAML: no YAML encoder.
 fn crds() -> anyhow::Result<Vec<(&'static str, String)>> {
     let resource = serde_json::to_string_pretty(&catalog_api::Resource::crd())?;
-    Ok(vec![("resource.yaml", format!("{resource}\n"))])
+    let component = serde_json::to_string_pretty(&catalog_api::Component::crd())?;
+    Ok(vec![
+        ("resource.yaml", format!("{resource}\n")),
+        ("component.yaml", format!("{component}\n")),
+    ])
 }
 
 fn main() -> anyhow::Result<()> {

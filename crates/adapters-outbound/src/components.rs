@@ -1,0 +1,385 @@
+//! Phase 2 in the apiserver, with the operator's account: the `Component`s
+//! and their status, the `WeeboSiUser`/`WeeboSiTeam` of the hardening, the
+//! read rights of the team namespaces, the discovered projects of
+//! `catalog-unclaimed`, and the `ForgejoRepository` mirrors.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use catalog_api::{
+    Component, ComponentSpec, ComponentStatus, LABEL_MANAGED_BY, LABEL_ORIGIN, LABEL_SOURCE,
+    MANAGED_BY, ORIGIN_DISCOVERED, SOURCE_FORGEJO_CR,
+};
+use catalog_application::PortError;
+use catalog_application::components::{ComponentStore, ComponentView, MirrorSource, NamespaceView};
+use catalog_domain::component::{
+    MirrorView, NamespaceGrants, SHARE_PREFIX, TEAM_READERS, UserView,
+};
+use k8s_openapi::api::core::v1::Namespace;
+use k8s_openapi::api::rbac::v1::{PolicyRule, Role, RoleBinding, RoleRef, Subject};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference;
+use kube::api::{
+    Api, ApiResource, DeleteParams, DynamicObject, GroupVersionKind, ListParams, ObjectMeta, Patch,
+    PatchParams,
+};
+use kube::{Client, Resource, ResourceExt};
+use serde::de::DeserializeOwned;
+
+use crate::{FIELD_MANAGER, port};
+
+/// One page of a list.
+const PAGE: u32 = 500;
+/// The ClusterRole the team members are bound to (chart, `catalog.yaml`).
+pub const CATALOG_READER: &str = "catalog-reader";
+
+/// Every object of `api`, page by page.
+async fn list_all<K>(api: &Api<K>, params: ListParams) -> Result<Vec<K>, PortError>
+where
+    K: Clone + DeserializeOwned + std::fmt::Debug,
+{
+    let mut out = Vec::new();
+    let mut params = params.limit(PAGE);
+    loop {
+        let page = api.list(&params).await.map_err(port)?;
+        out.extend(page.items);
+        match page.metadata.continue_.filter(|c| !c.is_empty()) {
+            Some(token) => params = params.continue_token(&token),
+            None => return Ok(out),
+        }
+    }
+}
+
+fn hardening(client: &Client, kind: &str) -> Api<DynamicObject> {
+    let ar = ApiResource::from_gvk(&GroupVersionKind::gvk(
+        "hardening.weebo.io",
+        "v1alpha1",
+        kind,
+    ));
+    Api::all_with(client.clone(), &ar)
+}
+
+fn managed() -> BTreeMap<String, String> {
+    BTreeMap::from([(LABEL_MANAGED_BY.to_owned(), MANAGED_BY.to_owned())])
+}
+
+pub struct KubeComponents {
+    client: Client,
+    unclaimed_namespace: String,
+}
+
+impl KubeComponents {
+    pub fn new(client: Client, unclaimed_namespace: String) -> Self {
+        Self {
+            client,
+            unclaimed_namespace,
+        }
+    }
+
+    fn unclaimed(&self) -> Api<Component> {
+        Api::namespaced(self.client.clone(), &self.unclaimed_namespace)
+    }
+}
+
+fn user(o: &DynamicObject) -> UserView {
+    let spec = o.data.get("spec");
+    let text = |k: &str| {
+        spec.and_then(|s| s.get(k))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+    };
+    UserView {
+        email: text("email"),
+        team: text("team"),
+        // The hardening's default is `active: true`.
+        active: spec
+            .and_then(|s| s.get("active"))
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true),
+    }
+}
+
+fn subjects(names: &[String]) -> Vec<Subject> {
+    names
+        .iter()
+        .map(|n| Subject {
+            api_group: Some("rbac.authorization.k8s.io".into()),
+            kind: "User".into(),
+            name: n.clone(),
+            namespace: None,
+        })
+        .collect()
+}
+
+fn binding(
+    name: &str,
+    kind: &str,
+    role: &str,
+    who: &[String],
+    owner: Option<OwnerReference>,
+) -> RoleBinding {
+    RoleBinding {
+        metadata: ObjectMeta {
+            name: Some(name.to_owned()),
+            labels: Some(managed()),
+            owner_references: owner.map(|o| vec![o]),
+            ..ObjectMeta::default()
+        },
+        role_ref: RoleRef {
+            api_group: Some("rbac.authorization.k8s.io".into()),
+            kind: kind.into(),
+            name: role.into(),
+        },
+        subjects: Some(subjects(who)),
+    }
+}
+
+fn owner_of(component: &str, uid: &str) -> OwnerReference {
+    OwnerReference {
+        api_version: Component::api_version(&()).into_owned(),
+        kind: Component::kind(&()).into_owned(),
+        name: component.to_owned(),
+        uid: uid.to_owned(),
+        controller: Some(true),
+        block_owner_deletion: Some(false),
+    }
+}
+
+async fn apply<K>(api: &Api<K>, name: &str, object: &K) -> Result<(), PortError>
+where
+    K: Clone + DeserializeOwned + serde::Serialize + std::fmt::Debug,
+{
+    api.patch(
+        name,
+        &PatchParams::apply(FIELD_MANAGER).force(),
+        &Patch::Apply(object),
+    )
+    .await
+    .map(drop)
+    .map_err(port)
+}
+
+async fn delete<K>(api: &Api<K>, name: &str) -> Result<(), PortError>
+where
+    K: Clone + DeserializeOwned + std::fmt::Debug,
+{
+    match api.delete(name, &DeleteParams::default()).await {
+        Ok(_) => Ok(()),
+        Err(kube::Error::Api(s)) if s.code == 404 => Ok(()),
+        Err(e) => Err(port(e)),
+    }
+}
+
+impl ComponentStore for KubeComponents {
+    async fn namespaces(&self) -> Result<Vec<NamespaceView>, PortError> {
+        let api: Api<Namespace> = Api::all(self.client.clone());
+        Ok(list_all(&api, ListParams::default())
+            .await?
+            .iter()
+            .map(|n| NamespaceView {
+                name: n.name_any(),
+                labels: n.labels().clone(),
+            })
+            .collect())
+    }
+
+    async fn components(&self) -> Result<Vec<ComponentView>, PortError> {
+        let api: Api<Component> = Api::all(self.client.clone());
+        Ok(list_all(&api, ListParams::default())
+            .await?
+            .into_iter()
+            .map(|c| ComponentView {
+                namespace: c.namespace().unwrap_or_default(),
+                name: c.name_any(),
+                uid: c.uid().unwrap_or_default(),
+                labels: c.labels().clone(),
+                spec: c.spec,
+                status: c.status,
+            })
+            .collect())
+    }
+
+    /// Server-side apply of the whole status: what is absent is removed
+    /// (a refused declaration empties its status).
+    async fn write_status(
+        &self,
+        c: &ComponentView,
+        status: &ComponentStatus,
+    ) -> Result<(), PortError> {
+        let api: Api<Component> = Api::namespaced(self.client.clone(), &c.namespace);
+        let body = serde_json::json!({
+            "apiVersion": Component::api_version(&()),
+            "kind": Component::kind(&()),
+            "status": status,
+        });
+        api.patch_status(
+            &c.name,
+            &PatchParams::apply(FIELD_MANAGER).force(),
+            &Patch::Apply(&body),
+        )
+        .await
+        .map(drop)
+        .map_err(port)
+    }
+
+    async fn users(&self) -> Result<Vec<UserView>, PortError> {
+        Ok(list_all(
+            &hardening(&self.client, "WeeboSiUser"),
+            ListParams::default(),
+        )
+        .await?
+        .iter()
+        .map(user)
+        .collect())
+    }
+
+    async fn teams(&self) -> Result<BTreeSet<String>, PortError> {
+        Ok(list_all(
+            &hardening(&self.client, "WeeboSiTeam"),
+            ListParams::default(),
+        )
+        .await?
+        .iter()
+        .map(ResourceExt::name_any)
+        .collect())
+    }
+
+    async fn apply_grants(
+        &self,
+        namespace: &str,
+        grants: &NamespaceGrants,
+        owners: &BTreeMap<String, String>,
+    ) -> Result<(), PortError> {
+        let roles: Api<Role> = Api::namespaced(self.client.clone(), namespace);
+        let bindings: Api<RoleBinding> = Api::namespaced(self.client.clone(), namespace);
+        let mut wanted_roles = BTreeSet::new();
+        let mut wanted_bindings = BTreeSet::new();
+        if !grants.team_readers.is_empty() {
+            let b = binding(
+                TEAM_READERS,
+                "ClusterRole",
+                CATALOG_READER,
+                &grants.team_readers,
+                None,
+            );
+            apply(&bindings, TEAM_READERS, &b).await?;
+            wanted_bindings.insert(TEAM_READERS.to_owned());
+        }
+        for share in &grants.shares {
+            let Some(uid) = owners.get(&share.component) else {
+                continue;
+            };
+            let name = format!("{SHARE_PREFIX}{}", share.component);
+            let owner = owner_of(&share.component, uid);
+            let role = Role {
+                metadata: ObjectMeta {
+                    name: Some(name.clone()),
+                    labels: Some(managed()),
+                    owner_references: Some(vec![owner.clone()]),
+                    ..ObjectMeta::default()
+                },
+                rules: Some(vec![PolicyRule {
+                    api_groups: Some(vec![catalog_api::GROUP.into()]),
+                    resources: Some(vec!["components".into()]),
+                    resource_names: Some(vec![share.component.clone()]),
+                    verbs: vec!["get".into()],
+                    non_resource_urls: None,
+                }]),
+            };
+            apply(&roles, &name, &role).await?;
+            apply(
+                &bindings,
+                &name,
+                &binding(&name, "Role", &name, &share.subjects, Some(owner)),
+            )
+            .await?;
+            wanted_roles.insert(name.clone());
+            wanted_bindings.insert(name);
+        }
+        let selector = ListParams::default().labels(&format!("{LABEL_MANAGED_BY}={MANAGED_BY}"));
+        for b in list_all(&bindings, selector.clone()).await? {
+            let n = b.name_any();
+            if !wanted_bindings.contains(&n) {
+                delete(&bindings, &n).await?;
+            }
+        }
+        for r in list_all(&roles, selector).await? {
+            let n = r.name_any();
+            if !wanted_roles.contains(&n) {
+                delete(&roles, &n).await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn discovered(&self) -> Result<Vec<String>, PortError> {
+        let selector =
+            format!("{LABEL_MANAGED_BY}={MANAGED_BY},{LABEL_ORIGIN}={ORIGIN_DISCOVERED}");
+        Ok(
+            list_all(&self.unclaimed(), ListParams::default().labels(&selector))
+                .await?
+                .iter()
+                .map(ResourceExt::name_any)
+                .collect(),
+        )
+    }
+
+    async fn apply_discovered(&self, name: &str, spec: &ComponentSpec) -> Result<(), PortError> {
+        let mut labels = managed();
+        labels.insert(LABEL_ORIGIN.to_owned(), ORIGIN_DISCOVERED.to_owned());
+        labels.insert(LABEL_SOURCE.to_owned(), SOURCE_FORGEJO_CR.to_owned());
+        let object = Component {
+            metadata: ObjectMeta {
+                name: Some(name.to_owned()),
+                labels: Some(labels),
+                ..ObjectMeta::default()
+            },
+            spec: spec.clone(),
+            status: None,
+        };
+        apply(&self.unclaimed(), name, &object).await
+    }
+
+    async fn delete_discovered(&self, name: &str) -> Result<(), PortError> {
+        delete(&self.unclaimed(), name).await
+    }
+}
+
+/// `forgejorepositories.forgejo.weebo.io` in every namespace (the mirrors
+/// are written by the admins today, RFC 0007 §4.2).
+pub struct ForgejoMirrors {
+    api: Api<DynamicObject>,
+}
+
+impl ForgejoMirrors {
+    pub fn new(client: Client) -> Self {
+        let ar = ApiResource::from_gvk(&GroupVersionKind::gvk(
+            "forgejo.weebo.io",
+            "v1alpha1",
+            "ForgejoRepository",
+        ));
+        Self {
+            api: Api::all_with(client, &ar),
+        }
+    }
+}
+
+fn mirror(o: &DynamicObject) -> Option<MirrorView> {
+    let spec = o.data.get("spec")?;
+    let name = spec.get("name")?.as_str()?;
+    let owner = ["organizationRef", "userRef"]
+        .iter()
+        .find_map(|k| spec.get(*k)?.get("name")?.as_str())?;
+    Some(MirrorView {
+        owner: owner.to_owned(),
+        name: name.to_owned(),
+    })
+}
+
+impl MirrorSource for ForgejoMirrors {
+    async fn list(&self) -> Result<Vec<MirrorView>, PortError> {
+        Ok(list_all(&self.api, ListParams::default())
+            .await?
+            .iter()
+            .filter_map(mirror)
+            .collect())
+    }
+}

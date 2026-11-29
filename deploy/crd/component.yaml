@@ -1,0 +1,257 @@
+{
+  "apiVersion": "apiextensions.k8s.io/v1",
+  "kind": "CustomResourceDefinition",
+  "metadata": {
+    "name": "components.catalog.weebo.io"
+  },
+  "spec": {
+    "group": "catalog.weebo.io",
+    "names": {
+      "kind": "Component",
+      "plural": "components",
+      "singular": "component"
+    },
+    "scope": "Namespaced",
+    "versions": [
+      {
+        "additionalPrinterColumns": [
+          {
+            "jsonPath": ".status.conditions[?(@.type==\"Ready\")].status",
+            "name": "Ready",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".status.conditions[?(@.type==\"Ready\")].reason",
+            "name": "Reason",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".status.team",
+            "name": "Owner",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".spec.locations[*].forge",
+            "name": "Locations",
+            "type": "string"
+          }
+        ],
+        "name": "v1alpha1",
+        "schema": {
+          "openAPIV3Schema": {
+            "description": "Auto-generated derived type for ComponentSpec via `CustomResource`",
+            "properties": {
+              "spec": {
+                "description": "A project, declared by a team in its namespace (RFC 0007 §4.1, §5.5).\nThe team writes `spec`; the operator writes `status`.",
+                "properties": {
+                  "locations": {
+                    "description": "Where the project lives; the first one decides (RFC 0007 §4.2).",
+                    "items": {
+                      "description": "A forge id of the operator's configuration, and a repository on it.",
+                      "properties": {
+                        "forge": {
+                          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                          "type": "string"
+                        },
+                        "slug": {
+                          "description": "`owner/repository`; checked again by `Slug::parse` (threat T8).",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "forge",
+                        "slug"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 8,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "sharedWith": {
+                    "description": "Teams that may read this object, by its name.",
+                    "items": {
+                      "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+                      "type": "string"
+                    },
+                    "maxItems": 16,
+                    "type": "array"
+                  },
+                  "visibility": {
+                    "default": "Team",
+                    "description": "`Team` (default, closed) or `Public` (no effect before phase 3).",
+                    "enum": [
+                      "Team",
+                      "Public"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "locations"
+                ],
+                "type": "object"
+              },
+              "status": {
+                "description": "What the operator writes (RFC 0007 §4.2). Empty but for `conditions`\nand `team` while the first location is not confirmed.",
+                "nullable": true,
+                "properties": {
+                  "conditions": {
+                    "items": {
+                      "description": "The kit's condition shape (weebo-kit-api `Condition`).",
+                      "properties": {
+                        "lastTransitionTime": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "description": "`True`, `False` or `Unknown`.",
+                          "type": "string"
+                        },
+                        "type": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "message",
+                        "reason",
+                        "status",
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "descriptor": {
+                    "description": "What the `catalog-info.yaml` says (only `kind: Component` is read).",
+                    "nullable": true,
+                    "properties": {
+                      "description": {
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "lifecycle": {
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "links": {
+                        "description": "`https://` only (threat T9).",
+                        "items": {
+                          "properties": {
+                            "title": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "url": {
+                              "maxLength": 2048,
+                              "pattern": "^https://",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "url"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "system": {
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "tags": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "nullable": true,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "title"
+                    ],
+                    "type": "object"
+                  },
+                  "locations": {
+                    "items": {
+                      "description": "One location as read on its forge. Nothing but `forge`, `slug` and\n`confirmed: false` for a location that is not confirmed (threat T5).",
+                      "properties": {
+                        "archived": {
+                          "nullable": true,
+                          "type": "boolean"
+                        },
+                        "confirmed": {
+                          "type": "boolean"
+                        },
+                        "defaultBranch": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "forge": {
+                          "type": "string"
+                        },
+                        "head": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "slug": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "description": "The repository's page on its forge (`https://` only).",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "visibility": {
+                          "description": "`public` or `private`, as the forge says.",
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "confirmed",
+                        "forge",
+                        "slug"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "team": {
+                    "description": "The team of the namespace (its `platform.weebo.io/team` label).",
+                    "nullable": true,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "spec"
+            ],
+            "title": "Component",
+            "type": "object"
+          }
+        },
+        "served": true,
+        "storage": true,
+        "subresources": {
+          "status": {}
+        }
+      }
+    ]
+  }
+}

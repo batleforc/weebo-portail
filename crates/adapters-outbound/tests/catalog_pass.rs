@@ -4,18 +4,14 @@
 
 #![expect(
     clippy::unwrap_used,
-    clippy::panic,
     reason = "integration test helpers: a panic is a failed test, with its message"
 )]
-
-use std::time::Duration;
 
 use catalog_adapters_outbound::{ArgoApplications, KubeCatalog};
 use catalog_api::{CatalogIndex, INDEX_NAME, Resource};
 use catalog_application::CatalogPass;
 use catalog_domain::ArgocdSettings;
 use k8s_openapi::api::core::v1::{ConfigMap, Namespace};
-use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use kube::api::{
     Api, ApiResource, DeleteParams, DynamicObject, GroupVersionKind, ListParams, PostParams,
 };
@@ -25,42 +21,6 @@ use testkit::envtest::EnvTestCluster;
 
 const OPERATOR: &str = "system:serviceaccount:portal:catalog-operator";
 const SA_GROUPS: &[&str] = &["system:serviceaccounts", "system:serviceaccounts:portal"];
-
-/// A minimal `applications.argoproj.io`: envtest has no Argo CD.
-async fn install_application_crd(admin: &Client) {
-    let crd: CustomResourceDefinition = serde_json::from_value(serde_json::json!({
-        "apiVersion": "apiextensions.k8s.io/v1",
-        "kind": "CustomResourceDefinition",
-        "metadata": { "name": "applications.argoproj.io" },
-        "spec": {
-            "group": "argoproj.io",
-            "names": { "kind": "Application", "plural": "applications", "singular": "application" },
-            "scope": "Namespaced",
-            "versions": [{
-                "name": "v1alpha1", "served": true, "storage": true,
-                "schema": { "openAPIV3Schema": { "type": "object", "x-kubernetes-preserve-unknown-fields": true } }
-            }]
-        }
-    }))
-    .unwrap();
-    Api::<CustomResourceDefinition>::all(admin.clone())
-        .create(&PostParams::default(), &crd)
-        .await
-        .unwrap();
-    let ar = ApiResource::from_gvk(&GroupVersionKind::gvk(
-        "argoproj.io",
-        "v1alpha1",
-        "Application",
-    ));
-    let apps: Api<DynamicObject> = Api::namespaced_with(admin.clone(), "argocd", &ar);
-    for _ in 0..50 {
-        if apps.list(&ListParams::default()).await.is_ok() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    panic!("the Application CRD never became served");
-}
 
 async fn application(
     admin: &Client,
@@ -130,7 +90,9 @@ async fn the_operator_writes_bricks_and_beats_with_the_chart_rights() {
         ns.create(&PostParams::default(), &n).await.unwrap();
     }
     apply_rbac(&admin, &render(&[]).unwrap()).await.unwrap();
-    install_application_crd(&admin).await;
+    testkit::crds::install(&admin, "argoproj.io", "Application", "applications", true)
+        .await
+        .unwrap();
     application(
         &admin,
         "auth",
@@ -151,7 +113,7 @@ async fn the_operator_writes_bricks_and_beats_with_the_chart_rights() {
 
     let operator = cluster.client_as_user(OPERATOR, SA_GROUPS).await.unwrap();
     let report = pass(&operator)
-        .run("2026-11-29T21:00:00Z".parse().unwrap())
+        .run("2026-11-29T21:00:00Z".parse().unwrap(), &[])
         .await;
     assert!(
         report.source_ok && report.index_written && report.errors.is_empty(),
@@ -200,7 +162,7 @@ async fn the_operator_writes_bricks_and_beats_with_the_chart_rights() {
         .await
         .unwrap();
     let report = pass(&operator)
-        .run("2026-11-29T21:10:00Z".parse().unwrap())
+        .run("2026-11-29T21:10:00Z".parse().unwrap(), &[])
         .await;
     assert!(report.errors.is_empty(), "{report:?}");
     assert_eq!(

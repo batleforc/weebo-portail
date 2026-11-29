@@ -1,0 +1,6 @@
+target/
+artifacts/
+coverage/
+# The seed corpus is the four real descriptors; what libFuzzer adds stays local.
+corpus/*/*
+!corpus/descriptor/*.catalog-info.yaml

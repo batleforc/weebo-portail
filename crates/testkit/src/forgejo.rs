@@ -1,0 +1,122 @@
+//! A Forgejo standing in for `git.weebo.poc`: recorded answers of its
+//! `/api/v1`, written from Forgejo's API documentation (no real forge is
+//! called). Every request is recorded (`method path?query [authorization]`).
+//!
+//! | Repository | Answer |
+//! | --- | --- |
+//! | `batleforc-org/WeeboDevImage` | 200 (ETag, then 304), descriptor `owner: weebo`, branch `main` |
+//! | `weebo-si-operator/weebo-forgejo` | 200, descriptor `owner: group:default/mobile` |
+//! | `x/nofile` | 200, no descriptor (`404` on the file) |
+//! | `x/big` | 200, descriptor of 65 KiB |
+//! | `x/private` | 401 · `x/denied` 403 · `x/quota` 403 + `x-ratelimit-remaining: 0` |
+//! | `x/busy` | 429 · `x/broken` 502 · `x/moved` 302 · `x/badbranch` `default_branch: ../../admin` |
+//! | anything else | 404 |
+#![expect(
+    clippy::unwrap_used,
+    reason = "test harness: a panic is a failed test, at its call site"
+)]
+
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::extract::{Request, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+
+const REPO: &str = include_str!("../fixtures/forgejo/repo.json");
+const BRANCH: &str = include_str!("../fixtures/forgejo/branch.json");
+const DESCRIPTOR: &str = include_str!("../fixtures/forgejo/catalog-info.yaml");
+const DESCRIPTOR_MOBILE: &str = include_str!("../fixtures/forgejo/catalog-info-mobile.yaml");
+const NOT_FOUND: &str = include_str!("../fixtures/forgejo/not-found.json");
+const UNAUTHORIZED: &str = include_str!("../fixtures/forgejo/unauthorized.json");
+
+/// The recorded forge, and what it was asked.
+#[derive(Clone)]
+pub struct RecordedForgejo {
+    pub url: String,
+    seen: Arc<Mutex<Vec<String>>>,
+}
+
+impl RecordedForgejo {
+    /// Panics on setup failure: a broken harness fails at the call site.
+    pub async fn start() -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let forge = Self {
+            url: format!("http://{}", listener.local_addr().unwrap()),
+            seen: Arc::default(),
+        };
+        let app = Router::new().fallback(recorded).with_state(forge.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        forge
+    }
+
+    /// Every request so far.
+    pub fn seen(&self) -> Vec<String> {
+        self.seen.lock().unwrap().clone()
+    }
+}
+
+fn json(status: StatusCode, body: &'static str) -> Response {
+    (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
+}
+
+async fn recorded(State(forge): State<RecordedForgejo>, req: Request) -> Response {
+    let headers = req.headers();
+    let auth = headers
+        .get(header::AUTHORIZATION)
+        .map(|v| v.to_str().unwrap().to_owned())
+        .unwrap_or_default();
+    let path = req
+        .uri()
+        .path()
+        .trim_start_matches("/api/v1/repos/")
+        .to_owned();
+    let query = req.uri().query().unwrap_or_default().to_owned();
+    forge
+        .seen
+        .lock()
+        .unwrap()
+        .push(format!("{} {path}?{query} [{auth}]", req.method()));
+    let etag_hit = headers
+        .get(header::IF_NONE_MATCH)
+        .is_some_and(|v| v == "\"r1\"");
+    match path.as_str() {
+        "batleforc-org/WeeboDevImage" if etag_hit => StatusCode::NOT_MODIFIED.into_response(),
+        "batleforc-org/WeeboDevImage"
+        | "weebo-si-operator/weebo-forgejo"
+        | "x/nofile"
+        | "x/big" => {
+            let mut r = json(StatusCode::OK, REPO);
+            r.headers_mut()
+                .insert(header::ETAG, "\"r1\"".parse().unwrap());
+            r
+        }
+        "batleforc-org/WeeboDevImage/raw/catalog-info.yaml" => DESCRIPTOR.into_response(),
+        "weebo-si-operator/weebo-forgejo/raw/catalog-info.yaml" => {
+            DESCRIPTOR_MOBILE.into_response()
+        }
+        "batleforc-org/WeeboDevImage/branches/main"
+        | "weebo-si-operator/weebo-forgejo/branches/main" => json(StatusCode::OK, BRANCH),
+        "x/big/raw/catalog-info.yaml" => "x".repeat(65 * 1024).into_response(),
+        "x/private" => json(StatusCode::UNAUTHORIZED, UNAUTHORIZED),
+        "x/quota" => (
+            StatusCode::FORBIDDEN,
+            [("x-ratelimit-remaining", "0"), ("retry-after", "120")],
+            "rate limited",
+        )
+            .into_response(),
+        "x/denied" => json(StatusCode::FORBIDDEN, UNAUTHORIZED),
+        "x/busy" => (StatusCode::TOO_MANY_REQUESTS, [("retry-after", "60")], "").into_response(),
+        "x/broken" => (StatusCode::BAD_GATEWAY, "").into_response(),
+        "x/moved" => (
+            StatusCode::FOUND,
+            [(header::LOCATION, "http://127.0.0.1:9/api/v1/repos/evil/x")],
+        )
+            .into_response(),
+        "x/badbranch" => json(
+            StatusCode::OK,
+            r#"{"private":false,"archived":false,"default_branch":"../../admin"}"#,
+        ),
+        _ => json(StatusCode::NOT_FOUND, NOT_FOUND),
+    }
+}

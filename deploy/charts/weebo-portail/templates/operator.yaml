@@ -3,9 +3,12 @@
 {{- end }}
 {{- $ns := .Release.Namespace }}
 # The catalog operator: one pod, one account (RFC 0007 §6.2). Its rights,
-# listed one by one (clusterSecrets: false): read the Argo CD Applications
-# and the namespaces cluster-wide; write the bricks in the two catalog
-# namespaces; patch the index ConfigMap by name. Every Role or binding it
+# listed one by one (clusterSecrets: false): read the Argo CD Applications,
+# the namespaces, the catalog, the WeeboSiUser/WeeboSiTeam and the
+# ForgejoRepository mirrors cluster-wide, and write the status of the
+# Components; write the catalog in the two catalog namespaces; patch the
+# index ConfigMap by name. RBAC is written only where a team namespace
+# binds catalog-operator-rbac (weebo-si), and every Role or binding it
 # could ever create is bounded by catalog-operator-grants (admission.yaml).
 apiVersion: v1
 kind: ServiceAccount
@@ -41,6 +44,37 @@ rules:
   - apiGroups: [""]
     resources: [namespaces]
     verbs: [get, list, watch]
+  # Reading the catalog everywhere is also what lets it bind catalog-reader
+  # and create the named share Roles (RBAC escalation check).
+  - apiGroups: [catalog.weebo.io]
+    resources: [components, resources]
+    verbs: [get, list, watch]
+  - apiGroups: [catalog.weebo.io]
+    resources: [components/status]
+    verbs: [get, patch, update]
+  - apiGroups: [hardening.weebo.io]
+    resources: [weebosiusers, weebositeams]
+    verbs: [get, list, watch]
+  {{- if .Values.operator.forgejoCr.enabled }}
+  - apiGroups: [forgejo.weebo.io]
+    resources: [forgejorepositories]
+    verbs: [get, list, watch]
+  {{- end }}
+---
+# Writing RBAC (RFC 0007 §6.2): never bound cluster-wide. Each team
+# namespace binds it to the operator with a RoleBinding laid with the
+# namespace (weebo-si today, the hardening's H1 tomorrow); elsewhere, in a
+# workspace namespace above all, the operator cannot write a right.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: catalog-operator-rbac
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings]
+    verbs: [get, list, watch, create, patch, update, delete]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -67,7 +101,7 @@ metadata:
     {{- include "weebo-portail.labels" $ | nindent 4 }}
 rules:
   - apiGroups: [catalog.weebo.io]
-    resources: [resources]
+    resources: [resources, components]
     verbs: [get, list, watch, create, patch, update, delete]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -162,6 +196,12 @@ spec:
             periodSeconds: 30
           volumeMounts:
             - { name: config, mountPath: /etc/catalog-operator, readOnly: true }
+            {{- if .Values.operator.forges }}
+            - { name: forges, mountPath: /run/secrets/forges, readOnly: true }
+            {{- end }}
+            {{- if .Values.operator.forgeCaConfigMap }}
+            - { name: forge-ca, mountPath: /run/forge-ca, readOnly: true }
+            {{- end }}
           securityContext:
             {{- include "weebo-portail.containerSecurityContext" . | nindent 12 }}
           resources:
@@ -170,3 +210,19 @@ spec:
         - name: config
           configMap:
             name: catalog-operator-config
+        {{- if .Values.operator.forges }}
+        - name: forges
+          secret:
+            secretName: {{ .Values.operator.forgeSecret }}
+            items:
+              {{- range .Values.operator.forges }}
+              - { key: {{ .id | quote }}, path: {{ .id | quote }} }
+              {{- end }}
+        {{- end }}
+        {{- if .Values.operator.forgeCaConfigMap }}
+        - name: forge-ca
+          configMap:
+            name: {{ .Values.operator.forgeCaConfigMap }}
+            items:
+              - { key: {{ .Values.operator.forgeCaKey | quote }}, path: ca.crt }
+        {{- end }}

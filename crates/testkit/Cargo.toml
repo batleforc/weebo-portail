@@ -11,16 +11,16 @@ publish.workspace = true
 aws-lc-rs = { workspace = true }
 axum = { workspace = true }
 base64 = { workspace = true }
+catalog-api = { workspace = true }
 kube = { workspace = true }
+k8s-openapi = { workspace = true }
 tokio = { workspace = true }
 serde_json = { workspace = true }
 # kube-client already links it: no second YAML parser in the graph.
-serde-saphyr = "2.2"
+serde-saphyr = { workspace = true }
 thiserror = { workspace = true }
 weebo-kit-testkit = { workspace = true }
 
-[dev-dependencies]
-k8s-openapi = { workspace = true }
 
 [lints]
 workspace = true

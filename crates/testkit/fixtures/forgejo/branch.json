@@ -1,0 +1,16 @@
+{
+  "name": "main",
+  "commit": {
+    "id": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+    "message": "feat: owner weebo\n",
+    "url": "https://git.weebo.poc/batleforc-org/WeeboDevImage/commit/a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+    "author": { "name": "Max Batleforc", "email": "max@weebo.internal", "username": "batleforc" },
+    "timestamp": "2026-11-29T17:55:00Z"
+  },
+  "protected": false,
+  "required_approvals": 0,
+  "enable_status_check": false,
+  "user_can_push": false,
+  "user_can_merge": false,
+  "effective_branch_protection_name": ""
+}

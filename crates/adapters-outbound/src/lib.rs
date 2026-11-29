@@ -1,5 +1,10 @@
 //! Operator outbound adapters (phase 1): the Argo CD Applications read with
 //! the operator's account, and the catalog written in the apiserver.
+//! Phase 2: the projects and their rights (`components`), the `forgejo`
+//! forge (`forgejo`).
+
+pub mod components;
+pub mod forgejo;
 
 use std::collections::BTreeMap;
 
@@ -17,8 +22,7 @@ use kube::{Client, ResourceExt};
 
 /// Field manager of every server-side apply.
 pub const FIELD_MANAGER: &str = "catalog-operator";
-/// Label of a team namespace (RFC 0007 §4.2, decision O11).
-pub const LABEL_TEAM_NAMESPACE: &str = "platform.weebo.io/team";
+pub use catalog_api::LABEL_TEAM_NAMESPACE;
 /// One page of a list: the catalog is a few dozen objects (RFC 0007 §10.3).
 const PAGE: u32 = 500;
 

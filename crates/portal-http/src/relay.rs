@@ -1,7 +1,9 @@
 //! The relay to the apiserver (RFC 0007 §5.1, threat T4). The portal has no
 //! Kubernetes identity: the only way to a client is
 //! [`KubeClient::for_viewer`], which takes the signed-in user's token, and
-//! the client exposes reads only (`get`, `list`).
+//! the client exposes reads only (`get`, `list`), and the review of the
+//! viewer's own rights (`SelfSubjectRulesReview`, RFC 0007 §5.4), which
+//! reads nothing but what the apiserver grants the caller.
 //!
 //! ```
 //! # async fn page(c: &portal_http::relay::KubeClient) -> Result<(), kube::Error> {
@@ -19,9 +21,12 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::http::Uri;
-use catalog_api::Resource;
+use catalog_api::{Component, Resource};
+use k8s_openapi::api::authorization::v1::{
+    SelfSubjectRulesReview, SelfSubjectRulesReviewSpec, SubjectRulesReviewStatus,
+};
 use k8s_openapi::api::core::v1::ConfigMap;
-use kube::api::{Api, ListParams, ObjectList};
+use kube::api::{Api, ListParams, ObjectList, PostParams};
 use portal_auth::Viewer;
 use secrecy::SecretString;
 
@@ -91,5 +96,44 @@ impl KubeClient {
         Api::<ConfigMap>::namespaced(self.0.clone(), namespace)
             .get(name)
             .await
+    }
+
+    /// One page (100) of the projects of `namespace`.
+    pub async fn list_components(
+        &self,
+        namespace: &str,
+    ) -> Result<ObjectList<Component>, kube::Error> {
+        Api::<Component>::namespaced(self.0.clone(), namespace)
+            .list(&ListParams::default().limit(PAGE))
+            .await
+    }
+
+    pub async fn get_component(
+        &self,
+        namespace: &str,
+        name: &str,
+    ) -> Result<Component, kube::Error> {
+        Api::<Component>::namespaced(self.0.clone(), namespace)
+            .get(name)
+            .await
+    }
+
+    /// What the viewer may do in `namespace`, to find the objects shared
+    /// with them by name. It discovers, it never authorizes: the `get`
+    /// that follows is what the apiserver decides on.
+    pub async fn own_rules(
+        &self,
+        namespace: &str,
+    ) -> Result<SubjectRulesReviewStatus, kube::Error> {
+        let review = SelfSubjectRulesReview {
+            spec: SelfSubjectRulesReviewSpec {
+                namespace: Some(namespace.to_owned()),
+            },
+            ..SelfSubjectRulesReview::default()
+        };
+        Api::<SelfSubjectRulesReview>::all(self.0.clone())
+            .create(&PostParams::default(), &review)
+            .await
+            .map(|r| r.status.unwrap_or_default())
     }
 }

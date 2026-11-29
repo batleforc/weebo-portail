@@ -154,13 +154,21 @@ pub async fn list_resources(
 /// An index that cannot be read (absent, refused, broken) is a stale one:
 /// the banner says the catalog cannot be dated.
 pub async fn freshness(client: &KubeClient, ns: &str, now: Timestamp) -> Freshness {
-    let index = match client.get_config_map(ns, INDEX_NAME).await {
+    freshness_of(read_index(client, ns).await.as_ref(), now)
+}
+
+/// The `catalog-index` of `ns`, as the viewer may read it.
+pub async fn read_index(client: &KubeClient, ns: &str) -> Option<CatalogIndex> {
+    match client.get_config_map(ns, INDEX_NAME).await {
         Ok(cm) => CatalogIndex::from_data(&cm.data.unwrap_or_default()).ok(),
         Err(e) => {
             ApiError::from_kube(&e); // logs the refusal; the index is then stale
             None
         }
-    };
+    }
+}
+
+pub fn freshness_of(index: Option<&CatalogIndex>, now: Timestamp) -> Freshness {
     match index {
         Some(index) => Freshness {
             updated_at: index.updated_at().map(|t| t.to_string()),

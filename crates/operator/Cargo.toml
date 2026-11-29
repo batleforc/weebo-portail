@@ -17,6 +17,7 @@ catalog-domain = { workspace = true }
 catalog-application = { workspace = true }
 catalog-adapters-inbound = { workspace = true }
 catalog-adapters-outbound = { workspace = true }
+jiff = { workspace = true }
 kube = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true }

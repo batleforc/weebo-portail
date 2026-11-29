@@ -1,0 +1,246 @@
+<script setup lang="ts">
+// The card of a project (RFC 0007 §4.5). A refused project shows its
+// reason and its message, nothing else: the denial sits where the project
+// would have been (DESIGN.md, « Rule beside its row »).
+import type { Project } from "../client";
+import { safeHref } from "../bricks";
+import { messages } from "../messages";
+import { shortCommit } from "../projects";
+import StateMatrix from "./StateMatrix.vue";
+
+defineProps<{ project: Project }>();
+const t = messages.project;
+
+/** `Component · service · production`, what is known of it. */
+function kindLine(p: Project): string {
+  return ["Component", p.type, p.lifecycle].filter((x): x is string => typeof x === "string" && x !== "").join(" · ");
+}
+</script>
+
+<template>
+  <p class="back">
+    <a href="#/projets">{{ t.back }}</a>
+  </p>
+  <h2 class="pixel name">
+    {{ project.title ?? project.name }}
+  </h2>
+
+  <section
+    v-if="project.ready !== true"
+    class="refusal"
+    aria-labelledby="refusal-title"
+  >
+    <StateMatrix
+      kind="attention"
+      :word="project.ready === false ? messages.projects.refused : messages.projects.pending"
+    />
+    <h3 id="refusal-title">
+      {{ project.ready === false ? t.refusedTitle : t.pendingTitle }}
+    </h3>
+    <p v-if="project.ready === false">
+      <code lang="en">{{ project.reason }}</code><span lang="en">: {{ project.message }}</span>
+    </p>
+    <p v-else>
+      {{ t.pendingBody }}
+    </p>
+  </section>
+
+  <template v-else>
+    <p
+      class="meta"
+      lang="en"
+    >
+      {{ kindLine(project) }}
+    </p>
+    <p
+      v-if="project.description"
+      class="description"
+    >
+      {{ project.description }}
+    </p>
+    <dl class="facts">
+      <div>
+        <dt>{{ t.team }}</dt>
+        <dd>{{ project.team }}</dd>
+      </div>
+      <div>
+        <dt>{{ t.visibility }}</dt>
+        <dd lang="en">
+          {{ project.visibility }}
+        </dd>
+      </div>
+      <div>
+        <dt>{{ t.sharedWith }}</dt>
+        <dd>{{ project.sharedWith.length > 0 ? project.sharedWith.join(", ") : t.nobody }}</dd>
+      </div>
+    </dl>
+
+    <div class="table-wrap">
+      <table>
+        <caption>{{ t.locations }}</caption>
+        <thead>
+          <tr>
+            <th scope="col">
+              {{ t.colForge }}
+            </th>
+            <th scope="col">
+              {{ t.colSlug }}
+            </th>
+            <th scope="col">
+              {{ t.colVisibility }}
+            </th>
+            <th scope="col">
+              {{ t.colBranch }}
+            </th>
+            <th scope="col">
+              {{ t.colHead }}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="l in project.locations"
+            :key="`${l.forge}:${l.slug}`"
+          >
+            <td>{{ l.forge }}</td>
+            <th
+              scope="row"
+              class="slug"
+            >
+              <a
+                v-if="safeHref(l.url)"
+                :href="safeHref(l.url)"
+                target="_blank"
+                rel="noopener noreferrer"
+                :aria-label="t.repoLabel(l.slug, l.forge)"
+              >{{ l.slug }}<span aria-hidden="true"> ↗</span></a>
+              <template v-else>
+                {{ l.slug }}
+              </template>
+            </th>
+            <td
+              v-if="!l.confirmed"
+              colspan="3"
+              class="unconfirmed"
+            >
+              {{ t.unconfirmed }}
+            </td>
+            <template v-else>
+              <td lang="en">
+                {{ l.archived === true ? `${l.visibility ?? ""} · ${t.archived}` : l.visibility }}
+              </td>
+              <td>{{ l.defaultBranch }}</td>
+              <td><code>{{ shortCommit(l.head) }}</code></td>
+            </template>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <section
+      v-if="project.warnings.length > 0"
+      class="warnings"
+      aria-labelledby="warnings-title"
+    >
+      <h3 id="warnings-title">
+        {{ t.warnings }}
+      </h3>
+      <ul>
+        <li
+          v-for="w in project.warnings"
+          :key="w"
+          lang="en"
+        >
+          {{ w }}
+        </li>
+      </ul>
+    </section>
+
+    <section
+      v-if="project.links.length > 0"
+      aria-labelledby="links-title"
+    >
+      <h3 id="links-title">
+        {{ t.links }}
+      </h3>
+      <ul class="links">
+        <li
+          v-for="l in project.links"
+          :key="l.url"
+        >
+          <a
+            v-if="safeHref(l.url)"
+            :href="safeHref(l.url)"
+            target="_blank"
+            rel="noopener noreferrer"
+            :aria-label="t.linkLabel(l.title ?? l.url)"
+          >{{ l.title ?? l.url }}<span aria-hidden="true"> ↗</span></a>
+          <template v-else>
+            {{ l.title ?? l.url }}
+          </template>
+        </li>
+      </ul>
+    </section>
+  </template>
+</template>
+
+<style scoped>
+.back { margin: 0 0 var(--s4); }
+.name { font-size: var(--t-px-md); font-weight: 700; margin: 0 0 var(--s3); overflow-wrap: anywhere; }
+.description { max-width: 72ch; margin: 0 0 var(--s4); }
+h3 {
+  font-size: var(--t-meta);
+  font-weight: 400;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  margin: var(--s5) 0 var(--s2);
+}
+.refusal {
+  padding: var(--s3) 0;
+  border-top: 1px solid var(--copper);
+  border-bottom: 1px solid var(--copper);
+}
+.refusal h3 { color: var(--copper); }
+.refusal p { margin: 0; max-width: 72ch; overflow-wrap: anywhere; }
+.facts { display: flex; flex-wrap: wrap; gap: var(--s5); margin: 0 0 var(--s5); }
+.facts div { min-width: 0; }
+.facts dt {
+  font-size: var(--t-meta);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.table-wrap { overflow-x: auto; overscroll-behavior-x: contain; max-width: 100%; }
+table { width: 100%; border-collapse: collapse; font-size: var(--t-row); }
+caption {
+  text-align: left;
+  font-size: var(--t-meta);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  padding-bottom: var(--s2);
+}
+thead th {
+  font-size: var(--t-meta);
+  font-weight: 400;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  text-align: left;
+  padding: 0 var(--s3) var(--s2) 0;
+  border-bottom: 1px solid var(--rule-strong);
+}
+tbody th, tbody td {
+  text-align: left;
+  font-weight: 400;
+  padding: var(--s3) var(--s3) var(--s3) 0;
+  border-bottom: 1px dashed var(--rule-soft);
+  vertical-align: baseline;
+}
+.slug { overflow-wrap: anywhere; }
+.unconfirmed { color: var(--copper); }
+.warnings li { color: var(--copper); }
+ul { margin: 0; padding-left: var(--s5); }
+</style>

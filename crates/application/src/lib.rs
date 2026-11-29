@@ -1,5 +1,8 @@
 //! Operator use cases over the domain ports. Phase 1: the catalog pass of
-//! the `argocd` source and the index heartbeat (RFC 0007 §5.4).
+//! the `argocd` source and the index heartbeat (RFC 0007 §5.4). Phase 2:
+//! the declared projects (`components`).
+
+pub mod components;
 
 use std::collections::BTreeSet;
 use std::future::Future;
@@ -70,9 +73,10 @@ impl<A: ApplicationSource, C: CatalogStore> CatalogPass<A, C> {
 
     /// One pass: the Applications become bricks, bricks whose Application is
     /// gone (or moved between public and unclaimed) are deleted, then the
-    /// index is written with this source's beat. A failed source keeps its
-    /// previous beat, so the portal's banner tells the truth.
-    pub async fn run(&mut self, now: Timestamp) -> PassReport {
+    /// index is written with this source's beat, and the beats of the
+    /// other sources and forges that succeeded (`beats`). A failed source
+    /// keeps its previous beat, so the portal's banner tells the truth.
+    pub async fn run(&mut self, now: Timestamp, beats: &[String]) -> PassReport {
         let mut report = PassReport::default();
         let mut index = match self.index.take() {
             Some(index) => index,
@@ -98,6 +102,9 @@ impl<A: ApplicationSource, C: CatalogStore> CatalogPass<A, C> {
                     .insert(Source::Argocd.as_str().to_owned(), now);
             }
             Err(e) => report.errors.push(format!("source argocd: {e}")),
+        }
+        for beat in beats {
+            index.heartbeat.insert(beat.clone(), now);
         }
         match self.store.team_namespaces().await {
             Ok(mut teams) => {
@@ -222,13 +229,13 @@ mod tests {
             app("che-user-x", false),
         ])));
         let mut pass = CatalogPass::new(&apps, &store, settings(), 600);
-        let report = pass.run(at("2026-11-29T21:00:00Z")).await;
+        let report = pass.run(at("2026-11-29T21:00:00Z"), &[]).await;
         assert!(report.source_ok && report.index_written, "{report:?}");
         assert_eq!(store.bricks.lock().unwrap().len(), 2);
 
         // auth loses its label, che-user-x disappears.
         *apps.0.lock().unwrap() = Ok(vec![app("auth", false)]);
-        pass.run(at("2026-11-29T21:10:00Z")).await;
+        pass.run(at("2026-11-29T21:10:00Z"), &[]).await;
         let keys: Vec<_> = store.bricks.lock().unwrap().keys().cloned().collect();
         assert_eq!(keys, vec![(Placement::Unclaimed, "auth".to_owned())]);
         let index = store.index.lock().unwrap().clone().unwrap();
@@ -244,12 +251,12 @@ mod tests {
         let store = FakeStore::default();
         let apps = Apps(Mutex::new(Ok(vec![app("auth", true)])));
         CatalogPass::new(&apps, &store, settings(), 600)
-            .run(at("2026-11-29T21:00:00Z"))
+            .run(at("2026-11-29T21:00:00Z"), &[])
             .await;
 
         *apps.0.lock().unwrap() = Err("no Application CRD".into());
         let mut restarted = CatalogPass::new(&apps, &store, settings(), 600);
-        let report = restarted.run(at("2026-11-29T22:00:00Z")).await;
+        let report = restarted.run(at("2026-11-29T22:00:00Z"), &[]).await;
         assert!(!report.source_ok && report.index_written);
         let index = store.index.lock().unwrap().clone().unwrap();
         assert_eq!(index.heartbeat["argocd"], at("2026-11-29T21:00:00Z"));

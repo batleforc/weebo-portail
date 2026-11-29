@@ -1,0 +1,38 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: weebo4gitops
+  description: Weebo4 GitOps repo.
+  tags:
+  - gitops
+  - k8s
+  - argocd
+  links:
+  - url: https://github.com/batleforc/Weebo4GitOps
+    title: Repo
+    icon: github
+  - url: https://che.weebo.fr#https://github.com/batleforc/Weebo4GitOps
+    title: Eclipse Che (VS Code)
+    icon: web
+  - url: https://argo.weebo.fr
+    title: ArgoCD
+    icon: web
+  - url: https://login.weebo.fr
+    title: Zitadel
+    icon: web
+  - url: https://grafana.weebo.fr
+    title: Grafana
+    icon: web
+  - url: https://cicd.weebo.fr
+    title: Tekton
+    icon: web
+  annotations:
+    backstage.io/managed-by-location: url:https://github.com/batleforc/Weebo4GitOps/blob/main/catalog-info.yaml
+    backstage.io/source-location: url:https://github.com/batleforc/Weebo4GitOps/blob/main/
+    github.com/project-slug: batleforc/Weebo4GitOps
+    argocd/app-name: main
+spec:
+  type: library
+  lifecycle: production
+  owner: weebo
+  system: infra

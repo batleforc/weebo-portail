@@ -1,5 +1,11 @@
 //! Operator core (RFC 0007 §5.1). Phase 1: what an Argo CD `Application`
 //! becomes in the catalog (RFC 0007 §4.2, « Briques de plateforme »).
+//! Phase 2: the declared projects (`component`), their descriptor and
+//! their slugs.
+
+pub mod component;
+pub mod descriptor;
+pub mod slug;
 
 use std::collections::BTreeMap;
 

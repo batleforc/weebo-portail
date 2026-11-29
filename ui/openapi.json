@@ -14,6 +14,138 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/components": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "The projects the viewer may read: their team's, those shared with them, the public ones",
+        "operationId": "list_components",
+        "responses": {
+          "200": {
+            "description": "The projects the apiserver lets the viewer read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The apiserver does not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/components/{namespace}/{name}": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "One project, read in its namespace, then as a public copy; `404` if both are refused",
+        "operationId": "get_component",
+        "parameters": [
+          {
+            "name": "namespace",
+            "in": "path",
+            "description": "The project's namespace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The project's name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a namespace or object name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Absent, or refused by the apiserver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The apiserver does not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -329,6 +461,266 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "Project": {
+        "type": "object",
+        "description": "One project. A project that is not ready shows its reason and its\nmessage, and nothing else (RFC 0007 §4.5).",
+        "required": [
+          "namespace",
+          "name",
+          "sharedWith",
+          "warnings",
+          "tags",
+          "links",
+          "locations"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lifecycle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectLink"
+            }
+          },
+          "locations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectLocation"
+            }
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "ready": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sharedWith": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "system": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "team": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visibility": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`team` or `public`."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Warnings (`LocationNotConfirmed`, `UnknownTeam`): their messages."
+          }
+        }
+      },
+      "ProjectLink": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "description": "`https://` only (threat T9)."
+          }
+        }
+      },
+      "ProjectLocation": {
+        "type": "object",
+        "required": [
+          "forge",
+          "slug",
+          "confirmed"
+        ],
+        "properties": {
+          "archived": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "confirmed": {
+            "type": "boolean"
+          },
+          "defaultBranch": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "forge": {
+            "type": "string"
+          },
+          "head": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The repository on its forge, `https://` only."
+          },
+          "visibility": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ProjectPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "truncated",
+          "catalog"
+        ],
+        "properties": {
+          "catalog": {
+            "$ref": "#/components/schemas/Freshness"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectSummary"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Not everything could be read: a namespace held more than one page\n(100), or more than 100 shares, or the page reached its read budget."
+          }
+        }
+      },
+      "ProjectSummary": {
+        "type": "object",
+        "description": "A project in the list. `ready: false` carries its reason, and nothing\nread from its repository.",
+        "required": [
+          "namespace",
+          "name",
+          "forges",
+          "shared"
+        ],
+        "properties": {
+          "forges": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The forges of its confirmed locations."
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "ready": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`Ready` of the object; absent while the operator has not written it."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `Ready` reason (`OwnerNotConfirmed`, ...)."
+          },
+          "shared": {
+            "type": "boolean",
+            "description": "Read through a share by name, not as a member of the team."
+          },
+          "team": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The owning team (the namespace's)."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       }

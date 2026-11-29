@@ -7,7 +7,7 @@ vars:
 
 tasks:
   chart:test:
-    desc: "helm lint --strict, helm template, kubeconform on the render (CiliumNetworkPolicy from the CRDs catalog) and deploy/crd, the RBAC, admission and network assertions with their negative fixture, and the clusterSecrets guard"
+    desc: "helm lint --strict, helm template (default and phase 2 values), kubeconform on the render (CiliumNetworkPolicy from the CRDs catalog) and deploy/crd, the RBAC, admission and network assertions with their negative fixture, and the clusterSecrets guard"
     cmds:
       - mise exec -- helm lint --strict {{.CHART}}
       - mkdir -p target/chart
@@ -20,6 +20,14 @@ tasks:
         -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{"{{"}}.Group{{"}}"}}/{{"{{"}}.ResourceKind{{"}}"}}_{{"{{"}}.ResourceAPIVersion{{"}}"}}.json'
         {{.RENDER}} deploy/crd
       - mise exec -- {{.CHART}}/tests/assert-render.sh {{.RENDER}}
+      # The phase 2 render (forges, mirrors, CA): same schema and assertions.
+      - mise exec -- helm template weebo-portail {{.CHART}} --namespace portal -f {{.CHART}}/tests/values-forges.yaml > target/chart/render-forges.yaml
+      - >-
+        mise exec -- kubeconform -strict -summary -skip CustomResourceDefinition
+        -schema-location default
+        -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{"{{"}}.Group{{"}}"}}/{{"{{"}}.ResourceKind{{"}}"}}_{{"{{"}}.ResourceAPIVersion{{"}}"}}.json'
+        target/chart/render-forges.yaml
+      - mise exec -- {{.CHART}}/tests/assert-render.sh target/chart/render-forges.yaml
       # A gate that cannot fail is not one: a fixture breaks each rule once.
       - mise exec -- {{.CHART}}/tests/assert-render.sh --self-test
       # RFC 0007 §6.4: clusterSecrets: true must not render.

@@ -1,9 +1,9 @@
 // The portal's API through the generated HeyApi client (weebo-api-contract).
 // Every failure becomes one of a few states the page knows how to show.
 
-import { getMe, listResources, logout } from "./client";
+import { getComponent, getMe, listComponents, listResources, logout } from "./client";
 import { client } from "./client/client.gen";
-import type { BrickPage, Me } from "./client";
+import type { BrickPage, Me, Project, ProjectPage } from "./client";
 
 // Same origin: the session cookie travels by itself (HttpOnly, never read here).
 client.setConfig({ baseURL: window.location.origin });
@@ -42,6 +42,24 @@ export async function fetchBricks(page?: string): Promise<Result<BrickPage>> {
     return { ok: true, value: res.data };
   }
   return { ok: false, failure: failureOf(res.response?.status) };
+}
+
+export async function fetchProjects(): Promise<Result<ProjectPage>> {
+  const res = await listComponents();
+  if (res.data !== undefined) {
+    return { ok: true, value: res.data };
+  }
+  return { ok: false, failure: failureOf(res.response?.status) };
+}
+
+export async function fetchProject(namespace: string, name: string): Promise<Result<Project>> {
+  const res = await getComponent({ path: { namespace, name } });
+  if (res.data !== undefined) {
+    return { ok: true, value: res.data };
+  }
+  // A malformed path is a page that does not exist.
+  const status = res.response?.status;
+  return { ok: false, failure: failureOf(status === 400 ? 404 : status) };
 }
 
 export async function signOut(): Promise<void> {

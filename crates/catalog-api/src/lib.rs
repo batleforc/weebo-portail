@@ -73,6 +73,171 @@ impl Source {
     }
 }
 
+/// On a copy or a discovered project: `published` or `discovered`. An object
+/// that carries it is never reconciled as a declaration (RFC 0007 §5.5).
+pub const LABEL_ORIGIN: &str = "catalog.weebo.io/origin";
+pub const ORIGIN_DISCOVERED: &str = "discovered";
+/// `catalog.weebo.io/source` of what the mirrors source writes.
+pub const SOURCE_FORGEJO_CR: &str = "forgejo-cr";
+/// On a namespace: the team it belongs to, and the mark of a team namespace
+/// (RFC 0007 §4.2, decision O11).
+pub const LABEL_TEAM_NAMESPACE: &str = "platform.weebo.io/team";
+/// On a workspace namespace (weebo-si-hardening): never a team namespace.
+pub const LABEL_WORKSPACE_NAMESPACE: &str = "hardening.weebo.io/workspace-namespace";
+/// Most `sharedWith` entries (RFC 0007 §4.3).
+pub const MAX_SHARED_WITH: usize = 16;
+
+/// A project, declared by a team in its namespace (RFC 0007 §4.1, §5.5).
+/// The team writes `spec`; the operator writes `status`.
+#[derive(CustomResource, Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+#[kube(
+    group = "catalog.weebo.io",
+    version = "v1alpha1",
+    kind = "Component",
+    namespaced,
+    status = "ComponentStatus",
+    printcolumn = r#"{"name":"Ready","type":"string","jsonPath":".status.conditions[?(@.type==\"Ready\")].status"}"#,
+    printcolumn = r#"{"name":"Reason","type":"string","jsonPath":".status.conditions[?(@.type==\"Ready\")].reason"}"#,
+    printcolumn = r#"{"name":"Owner","type":"string","jsonPath":".status.team"}"#,
+    printcolumn = r#"{"name":"Locations","type":"string","jsonPath":".spec.locations[*].forge"}"#
+)]
+#[serde(rename_all = "camelCase")]
+pub struct ComponentSpec {
+    /// Where the project lives; the first one decides (RFC 0007 §4.2).
+    #[schemars(length(min = 1, max = 8))]
+    pub locations: Vec<LocationRef>,
+    /// `Team` (default, closed) or `Public` (no effect before phase 3).
+    #[serde(default)]
+    pub visibility: Visibility,
+    /// Teams that may read this object, by its name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(
+        length(max = 16),
+        inner(regex(pattern = r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"))
+    )]
+    pub shared_with: Vec<String>,
+}
+
+/// A forge id of the operator's configuration, and a repository on it.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, JsonSchema)]
+pub struct LocationRef {
+    #[schemars(regex(pattern = r"^[a-z][a-z0-9-]{0,62}$"))]
+    pub forge: String,
+    /// `owner/repository`; checked again by `Slug::parse` (threat T8).
+    #[schemars(regex(
+        pattern = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$"
+    ))]
+    pub slug: String,
+}
+
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, Default, PartialEq, Eq, JsonSchema)]
+pub enum Visibility {
+    #[default]
+    Team,
+    Public,
+}
+
+/// What the operator writes (RFC 0007 §4.2). Empty but for `conditions`
+/// and `team` while the first location is not confirmed.
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ComponentStatus {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditions: Vec<Condition>,
+    /// The team of the namespace (its `platform.weebo.io/team` label).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub descriptor: Option<Descriptor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locations: Vec<LocationStatus>,
+}
+
+/// The kit's condition shape (weebo-kit-api `Condition`).
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Condition {
+    #[serde(rename = "type")]
+    pub type_: String,
+    /// `True`, `False` or `Unknown`.
+    pub status: String,
+    pub reason: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_transition_time: Option<String>,
+}
+
+pub const READY: &str = "Ready";
+
+impl ComponentStatus {
+    pub fn ready(&self) -> Option<&Condition> {
+        self.conditions.iter().find(|c| c.type_ == READY)
+    }
+}
+
+/// What the `catalog-info.yaml` says (only `kind: Component` is read).
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Descriptor {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "type")]
+    pub type_: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lifecycle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// `https://` only (threat T9).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<Link>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+pub struct Link {
+    #[schemars(regex(pattern = r"^https://"), length(max = 2048))]
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// One location as read on its forge. Nothing but `forge`, `slug` and
+/// `confirmed: false` for a location that is not confirmed (threat T5).
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LocationStatus {
+    pub forge: String,
+    pub slug: String,
+    pub confirmed: bool,
+    /// `public` or `private`, as the forge says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived: Option<bool>,
+    /// The repository's page on its forge (`https://` only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// The reasons of RFC 0007 §4.3. Warnings are conditions of their own,
+/// `Ready` stays true.
+pub mod reason {
+    pub const READY: &str = "Ready";
+    pub const OWNER_NOT_CONFIRMED: &str = "OwnerNotConfirmed";
+    pub const LOCATION_NOT_ALLOWED: &str = "LocationNotAllowed";
+    pub const NOT_A_TEAM_NAMESPACE: &str = "NotATeamNamespace";
+    pub const DESCRIPTOR_INVALID: &str = "DescriptorInvalid";
+    pub const FORGE_UNREACHABLE: &str = "ForgeUnreachable";
+    pub const UNKNOWN_TEAM: &str = "UnknownTeam";
+    pub const LOCATION_NOT_CONFIRMED: &str = "LocationNotConfirmed";
+}
+
 /// `https://` links only: anything else (`javascript:`, `data:`, relative)
 /// is dropped (threat T9). The portal applies it again before answering.
 pub fn safe_link(link: &str) -> Option<&str> {

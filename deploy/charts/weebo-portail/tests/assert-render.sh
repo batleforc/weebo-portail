@@ -7,12 +7,15 @@
 #   - catalog-reader reads catalog.weebo.io only, and is bound to a Group;
 #   - catalog-index-reader gets the catalog-index ConfigMap, by name, only;
 #   - catalog-operator-grants exists, fails closed, and is bound with Deny;
+#   - catalog-operator-rbac (roles and rolebindings only) exists and is never
+#     bound cluster-wide: the operator writes RBAC only where a team
+#     namespace binds it (§6.2);
 #   - the portal's CiliumNetworkPolicy lets nothing out to the Internet
 #     (no FQDN, CIDR or world entity, §6.P.11); the operator has one too.
 # Prints one line per violation and exits with their count (0: clean).
 # Usage: assert-render.sh <rendered.yaml>
 #        assert-render.sh --self-test   (the checks can fail: a fixture that
-#        breaks each rule once must give exactly 15 violations)
+#        breaks each rule once must give exactly 17 violations)
 set -euo pipefail
 
 if [ "${1:-}" = --self-test ]; then
@@ -86,6 +89,13 @@ metadata: { name: catalog-operator-grants }
 spec:
   failurePolicy: Ignore
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: everywhere }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: catalog-operator-rbac }
+subjects:
+  - { kind: ServiceAccount, name: catalog-operator, namespace: portal }
+---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: { name: portal, namespace: portal }
@@ -102,9 +112,10 @@ FIXTURE
   # secrets, impersonate, * resource, * verb, portal binding, account token,
   # pod token, catalog-reader verb, binding to a non-Group, index-reader
   # without resourceNames, policy fails open, policy unbound, FQDN egress,
-  # world egress, operator policy missing.
-  [ "$n" = 15 ] || { echo "self-test: $n violations in the fixture, expected 15" >&2; exit 1; }
-  echo "self-test: the 15 violations of the fixture are found"
+  # world egress, operator policy missing, catalog-operator-rbac missing,
+  # catalog-operator-rbac bound cluster-wide.
+  [ "$n" = 17 ] || { echo "self-test: $n violations in the fixture, expected 17" >&2; exit 1; }
+  echo "self-test: the 17 violations of the fixture are found"
   exit 0
 fi
 
@@ -140,6 +151,11 @@ violations=$(yq -o=json -I=0 '.' "$1" | jq -rs '
   (named("ValidatingAdmissionPolicy"; "catalog-operator-grants") | select(.spec.failurePolicy != "Fail") | "catalog-operator-grants does not fail closed"),
   (if any($docs[]; .kind == "ValidatingAdmissionPolicyBinding" and .spec.policyName == "catalog-operator-grants" and (.spec.validationActions | index("Deny")))
    then empty else "catalog-operator-grants has no Deny binding" end),
+  require("ClusterRole"; "catalog-operator-rbac"),
+  (named("ClusterRole"; "catalog-operator-rbac") | .rules[]
+      | select(.apiGroups != ["rbac.authorization.k8s.io"] or any(.resources[]; . != "roles" and . != "rolebindings"))
+      | "catalog-operator-rbac grants more than roles and rolebindings"),
+  (kind("ClusterRoleBinding") | select(.roleRef.name == "catalog-operator-rbac") | "catalog-operator-rbac bound cluster-wide"),
   require("CiliumNetworkPolicy"; "portal"),
   (named("CiliumNetworkPolicy"; "portal") | .spec.egress[]?
       | (select(has("toFQDNs") or has("toCIDR") or has("toCIDRSet")) | "portal egress to an address outside the cluster"),

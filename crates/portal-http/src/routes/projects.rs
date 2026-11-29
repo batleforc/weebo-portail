@@ -1,0 +1,482 @@
+//! `/api/v1/components`: the projects the viewer may read (RFC 0007 §4.4,
+//! §5.4), every read relayed with the viewer's token. Kubernetes cannot
+//! answer "everything I may see", so the portal asks, as the viewer:
+//! 1. the projects of `catalog-public`;
+//! 2. each team namespace of the index: `list`, allowed for one's team;
+//! 3. where refused: a `SelfSubjectRulesReview` to find what was shared
+//!    by name, then a `get` of each — the `get` is what the apiserver
+//!    decides on; the review only discovers (it may miss, never show).
+
+use std::collections::BTreeSet;
+
+use axum::Json;
+use axum::extract::{Path, State};
+use catalog_api::{Component, Visibility, safe_link};
+use jiff::Timestamp;
+use kube::ResourceExt;
+use portal_auth::Viewer;
+use serde::Serialize;
+use utoipa::ToSchema;
+
+use crate::AppState;
+use crate::error::{ApiError, ErrorBody};
+use crate::relay::KubeClient;
+use crate::routes::api::{Freshness, freshness_of, read_index};
+
+/// Most objects shared by name read per namespace.
+const MAX_SHARED: usize = 100;
+/// Most apiserver reads one page costs (lists, reviews, gets): past it the
+/// page says it is truncated rather than growing with the number of teams.
+// shortcut: one page of 100 per namespace and no `continue` on this route;
+// paginate when a team declares more than 100 projects (RFC 0007 O5).
+const MAX_READS: usize = 200;
+
+/// A project in the list. `ready: false` carries its reason, and nothing
+/// read from its repository.
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectSummary {
+    pub namespace: String,
+    pub name: String,
+    /// The owning team (the namespace's).
+    pub team: Option<String>,
+    pub title: Option<String>,
+    /// `Ready` of the object; absent while the operator has not written it.
+    pub ready: Option<bool>,
+    /// The `Ready` reason (`OwnerNotConfirmed`, ...).
+    pub reason: Option<String>,
+    /// The forges of its confirmed locations.
+    pub forges: Vec<String>,
+    /// Read through a share by name, not as a member of the team.
+    pub shared: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectPage {
+    pub items: Vec<ProjectSummary>,
+    /// Not everything could be read: a namespace held more than one page
+    /// (100), or more than 100 shares, or the page reached its read budget.
+    pub truncated: bool,
+    pub catalog: Freshness,
+}
+
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectLink {
+    /// `https://` only (threat T9).
+    pub url: String,
+    pub title: Option<String>,
+}
+
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectLocation {
+    pub forge: String,
+    pub slug: String,
+    pub confirmed: bool,
+    pub visibility: Option<String>,
+    pub default_branch: Option<String>,
+    pub head: Option<String>,
+    pub archived: Option<bool>,
+    /// The repository on its forge, `https://` only.
+    pub url: Option<String>,
+}
+
+/// One project. A project that is not ready shows its reason and its
+/// message, and nothing else (RFC 0007 §4.5).
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub namespace: String,
+    pub name: String,
+    pub team: Option<String>,
+    pub ready: Option<bool>,
+    pub reason: Option<String>,
+    pub message: Option<String>,
+    /// `team` or `public`.
+    pub visibility: Option<String>,
+    pub shared_with: Vec<String>,
+    /// Warnings (`LocationNotConfirmed`, `UnknownTeam`): their messages.
+    pub warnings: Vec<String>,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    #[serde(rename = "type")]
+    pub type_: Option<String>,
+    pub lifecycle: Option<String>,
+    pub system: Option<String>,
+    pub tags: Vec<String>,
+    pub links: Vec<ProjectLink>,
+    pub locations: Vec<ProjectLocation>,
+}
+
+fn ready_of(c: &Component) -> (Option<bool>, Option<String>, Option<String>) {
+    match c.status.as_ref().and_then(|s| s.ready()) {
+        Some(r) => (
+            Some(r.status == "True"),
+            Some(r.reason.clone()),
+            Some(r.message.clone()),
+        ),
+        None => (None, None, None),
+    }
+}
+
+fn summary(c: &Component, shared: bool) -> ProjectSummary {
+    let (ready, reason, _) = ready_of(c);
+    let status = c.status.as_ref().filter(|_| ready == Some(true));
+    ProjectSummary {
+        namespace: c.namespace().unwrap_or_default(),
+        name: c.name_any(),
+        team: c.status.as_ref().and_then(|s| s.team.clone()),
+        title: status
+            .and_then(|s| s.descriptor.as_ref())
+            .map(|d| d.title.clone()),
+        ready,
+        reason,
+        forges: status
+            .map(|s| {
+                let set: BTreeSet<String> = s
+                    .locations
+                    .iter()
+                    .filter(|l| l.confirmed)
+                    .map(|l| l.forge.clone())
+                    .collect();
+                set.into_iter().collect()
+            })
+            .unwrap_or_default(),
+        shared,
+    }
+}
+
+impl From<&Component> for Project {
+    fn from(c: &Component) -> Self {
+        let (ready, reason, message) = ready_of(c);
+        let mut p = Self {
+            namespace: c.namespace().unwrap_or_default(),
+            name: c.name_any(),
+            team: c.status.as_ref().and_then(|s| s.team.clone()),
+            ready,
+            reason,
+            message,
+            visibility: None,
+            shared_with: Vec::new(),
+            warnings: Vec::new(),
+            title: None,
+            description: None,
+            type_: None,
+            lifecycle: None,
+            system: None,
+            tags: Vec::new(),
+            links: Vec::new(),
+            locations: Vec::new(),
+        };
+        let Some(status) = c.status.as_ref().filter(|_| ready == Some(true)) else {
+            return p;
+        };
+        p.visibility = Some(match c.spec.visibility {
+            Visibility::Team => "team".into(),
+            Visibility::Public => "public".into(),
+        });
+        p.shared_with.clone_from(&c.spec.shared_with);
+        p.warnings = status
+            .conditions
+            .iter()
+            .filter(|c| c.type_ != catalog_api::READY)
+            .map(|c| c.message.clone())
+            .collect();
+        if let Some(d) = &status.descriptor {
+            p.title = Some(d.title.clone());
+            p.description.clone_from(&d.description);
+            p.type_.clone_from(&d.type_);
+            p.lifecycle.clone_from(&d.lifecycle);
+            p.system.clone_from(&d.system);
+            p.tags.clone_from(&d.tags);
+            p.links = d
+                .links
+                .iter()
+                .filter_map(|l| {
+                    safe_link(&l.url).map(|u| ProjectLink {
+                        url: u.to_owned(),
+                        title: l.title.clone(),
+                    })
+                })
+                .collect();
+        }
+        p.locations = status
+            .locations
+            .iter()
+            .map(|l| ProjectLocation {
+                forge: l.forge.clone(),
+                slug: l.slug.clone(),
+                confirmed: l.confirmed,
+                visibility: l.visibility.clone(),
+                default_branch: l.default_branch.clone(),
+                head: l.head.clone(),
+                archived: l.archived,
+                url: l.url.as_deref().and_then(safe_link).map(str::to_owned),
+            })
+            .collect();
+        p
+    }
+}
+
+fn client(state: &AppState, viewer: &Viewer) -> Result<KubeClient, ApiError> {
+    KubeClient::for_viewer(state.clients.as_ref(), viewer).map_err(|e| {
+        tracing::warn!(error = %e, "relay client");
+        ApiError::Internal
+    })
+}
+
+/// A refusal (`404`) is an empty answer here; anything else stops the page.
+fn refused_or(err: &kube::Error) -> Result<(), ApiError> {
+    match ApiError::from_kube(err) {
+        ApiError::NotFound => Ok(()),
+        other => Err(other),
+    }
+}
+
+/// The names the viewer may `get` on `components` in `namespace` (100 at
+/// most; `true` when more were cut).
+async fn shared_names(
+    client: &KubeClient,
+    namespace: &str,
+) -> Result<(Vec<String>, bool), ApiError> {
+    let status = match client.own_rules(namespace).await {
+        Ok(s) => s,
+        Err(e) => {
+            refused_or(&e)?;
+            return Ok((Vec::new(), false));
+        }
+    };
+    let names: BTreeSet<String> = status
+        .resource_rules
+        .iter()
+        .filter(|r| {
+            let any = |v: &Option<Vec<String>>, want: &str| {
+                v.as_ref()
+                    .is_some_and(|v| v.iter().any(|x| x == want || x == "*"))
+            };
+            any(&r.api_groups, catalog_api::GROUP)
+                && any(&r.resources, "components")
+                && r.verbs.iter().any(|v| v == "get" || v == "*")
+        })
+        .flat_map(|r| r.resource_names.clone().unwrap_or_default())
+        .collect();
+    let cut = names.len() > MAX_SHARED;
+    Ok((names.into_iter().take(MAX_SHARED).collect(), cut))
+}
+
+/// The projects the viewer may read: their team's, those shared with them, the public ones
+#[utoipa::path(
+    get,
+    path = "/components",
+    tag = "catalog",
+    responses(
+        (status = 200, description = "The projects the apiserver lets the viewer read", body = ProjectPage),
+        (status = 401, description = "No valid session", body = ErrorBody),
+        (status = 503, description = "The apiserver does not answer", body = ErrorBody),
+    ),
+    security(("session" = []))
+)]
+pub async fn list_components(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> Result<Json<ProjectPage>, ApiError> {
+    let client = client(&state, &viewer)?;
+    let public = state.public_namespace.as_str();
+    let mut items = Vec::new();
+    let mut truncated = false;
+    match client.list_components(public).await {
+        Ok(list) => {
+            truncated |= list.metadata.continue_.is_some_and(|c| !c.is_empty());
+            items.extend(list.items.iter().map(|c| summary(c, false)));
+        }
+        Err(e) => refused_or(&e)?,
+    }
+    let index = read_index(&client, public).await;
+    let teams = index
+        .as_ref()
+        .map(|i| i.team_namespaces.clone())
+        .unwrap_or_default();
+    // Two reads done (the public list, the index).
+    let mut budget = MAX_READS.saturating_sub(2);
+    'teams: for ns in &teams {
+        let Some(left) = budget.checked_sub(1) else {
+            truncated = true;
+            break;
+        };
+        budget = left;
+        match client.list_components(ns).await {
+            Ok(list) => {
+                truncated |= list.metadata.continue_.is_some_and(|c| !c.is_empty());
+                items.extend(list.items.iter().map(|c| summary(c, false)));
+            }
+            Err(e) => {
+                refused_or(&e)?;
+                budget = budget.saturating_sub(1);
+                let (names, cut) = shared_names(&client, ns).await?;
+                truncated |= cut;
+                for name in names {
+                    let Some(left) = budget.checked_sub(1) else {
+                        truncated = true;
+                        break 'teams;
+                    };
+                    budget = left;
+                    match client.get_component(ns, &name).await {
+                        Ok(c) => items.push(summary(&c, true)),
+                        Err(e) => refused_or(&e)?,
+                    }
+                }
+            }
+        }
+    }
+    items.sort_by(|a, b| (&a.namespace, &a.name).cmp(&(&b.namespace, &b.name)));
+    Ok(Json(ProjectPage {
+        items,
+        truncated,
+        catalog: freshness_of(index.as_ref(), Timestamp::now()),
+    }))
+}
+
+/// A DNS label (namespace) or subdomain (name), checked before relaying.
+fn dns(s: &str, max: usize, dots: bool) -> bool {
+    !s.is_empty()
+        && s.len() <= max
+        && s.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || (dots && c == '.'))
+        && !s.starts_with(['-', '.'])
+        && !s.ends_with(['-', '.'])
+}
+
+/// One project, read in its namespace, then as a public copy; `404` if both are refused
+#[utoipa::path(
+    get,
+    path = "/components/{namespace}/{name}",
+    tag = "catalog",
+    params(
+        ("namespace" = String, Path, description = "The project's namespace"),
+        ("name" = String, Path, description = "The project's name"),
+    ),
+    responses(
+        (status = 200, description = "The project", body = Project),
+        (status = 400, description = "Not a namespace or object name", body = ErrorBody),
+        (status = 401, description = "No valid session", body = ErrorBody),
+        (status = 404, description = "Absent, or refused by the apiserver", body = ErrorBody),
+        (status = 503, description = "The apiserver does not answer", body = ErrorBody),
+    ),
+    security(("session" = []))
+)]
+pub async fn get_component(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path((namespace, name)): Path<(String, String)>,
+) -> Result<Json<Project>, ApiError> {
+    if !dns(&namespace, 63, false) || !dns(&name, 253, true) {
+        return Err(ApiError::BadRequest);
+    }
+    let client = client(&state, &viewer)?;
+    match client.get_component(&namespace, &name).await {
+        Ok(c) => return Ok(Json(Project::from(&c))),
+        Err(e) => refused_or(&e)?,
+    }
+    // RFC 0007 §5.4: the public copy, `catalog-public/<namespace>.<name>`.
+    let copy = format!("{namespace}.{name}");
+    if copy.len() > 253 {
+        return Err(ApiError::NotFound);
+    }
+    client
+        .get_component(&state.public_namespace, &copy)
+        .await
+        .map(|c| Json(Project::from(&c)))
+        .map_err(|e| ApiError::from_kube(&e))
+}
+
+#[cfg(test)]
+mod tests {
+    use catalog_api::{
+        ComponentSpec, ComponentStatus, Condition, Descriptor, Link, LocationRef, LocationStatus,
+    };
+
+    use super::*;
+
+    fn component(ready: bool) -> Component {
+        let mut c = Component::new(
+            "weebodevimage",
+            ComponentSpec {
+                locations: vec![LocationRef {
+                    forge: "forgejo".into(),
+                    slug: "batleforc-org/WeeboDevImage".into(),
+                }],
+                visibility: Visibility::Team,
+                shared_with: vec!["mobile".into()],
+            },
+        );
+        c.metadata.namespace = Some("team-weebo".into());
+        c.status = Some(ComponentStatus {
+            conditions: vec![Condition {
+                type_: "Ready".into(),
+                status: if ready { "True" } else { "False" }.into(),
+                reason: if ready { "Ready" } else { "OwnerNotConfirmed" }.into(),
+                message: "m".into(),
+                last_transition_time: None,
+            }],
+            team: Some("weebo".into()),
+            descriptor: Some(Descriptor {
+                title: "<b>x</b>".into(),
+                links: vec![Link {
+                    url: "javascript:alert(1)".into(),
+                    title: None,
+                }],
+                ..Descriptor::default()
+            }),
+            locations: vec![LocationStatus {
+                forge: "forgejo".into(),
+                slug: "batleforc-org/WeeboDevImage".into(),
+                confirmed: true,
+                url: Some("javascript:x".into()),
+                ..LocationStatus::default()
+            }],
+        });
+        c
+    }
+
+    /// A project that is not ready shows its reason and message only, even
+    /// if its status still held something.
+    #[test]
+    fn a_project_not_ready_shows_nothing_but_its_reason() {
+        let p = Project::from(&component(false));
+        assert_eq!(p.ready, Some(false));
+        assert_eq!(p.reason.as_deref(), Some("OwnerNotConfirmed"));
+        assert_eq!(p.message.as_deref(), Some("m"));
+        assert!(
+            p.title.is_none()
+                && p.locations.is_empty()
+                && p.shared_with.is_empty()
+                && p.visibility.is_none()
+        );
+        let s = summary(&component(false), false);
+        assert!(s.title.is_none() && s.forges.is_empty());
+    }
+
+    /// T9: links leave the API only if https; text is passed as is.
+    #[test]
+    fn only_https_links_leave_the_api() {
+        let p = Project::from(&component(true));
+        assert!(p.links.is_empty());
+        assert_eq!(p.locations[0].url, None);
+        assert_eq!(p.title.as_deref(), Some("<b>x</b>"));
+        assert_eq!(summary(&component(true), true).forges, ["forgejo"]);
+    }
+
+    /// RFC 0007 §7.3: namespace and name are DNS names before any relay.
+    #[test]
+    fn path_parts_are_dns_names() {
+        assert!(dns("team-weebo", 63, false));
+        assert!(dns("forgejo.batleforc-org.weebo-si", 253, true));
+        for bad in ["", "Team", "a/b", "..", "-a", "a.", "a_b", "a%2f"] {
+            assert!(!dns(bad, 253, true), "{bad}");
+        }
+        assert!(!dns("a.b", 63, false));
+        assert!(!dns(&"a".repeat(64), 63, false));
+    }
+}

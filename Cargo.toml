@@ -73,6 +73,9 @@ jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_r
 aws-lc-rs = "1"
 base64 = "0.22"
 http-body-util = "0.1"
+# YAML: kube-client already links it, no second parser in the graph. Parses
+# the catalog-info.yaml (RFC 0007 §7.3, threat T7) with a budget.
+serde-saphyr = "2.2"
 
 [workspace.lints.rust]
 unsafe_code = "deny"                      # LANG-UNSAFE; "deny", not "forbid": #[expect(unsafe_code, reason)] must stay possible for FFI

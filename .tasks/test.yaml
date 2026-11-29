@@ -3,10 +3,11 @@ version: "3"
 
 tasks:
   test:
-    desc: "Every test: Rust workspace (envtest included) and front unit tests"
+    desc: "Every test: Rust workspace (envtest included), front unit tests, and the fuzz targets compile"
     cmds:
       - task: test:rust
       - task: ui:test
+      - task: fuzz:check
 
   test:rust:
     desc: "cargo test on the workspace, envtest control plane included (KUBEBUILDER_ASSETS from mise's etcd and kube-apiserver)"
@@ -21,3 +22,22 @@ tasks:
       - mkdir -p target/envtest-assets
       - ln -sf "$(mise which etcd)" target/envtest-assets/etcd
       - ln -sf "$(mise which kube-apiserver)" target/envtest-assets/kube-apiserver
+
+  fuzz:
+    desc: "Run a fuzz target for up to MAX_TIME seconds, 60 at most at night (usage: task fuzz [TARGET=descriptor] [MAX_TIME=60]); TARGET is one of `cargo fuzz list`"
+    dir: fuzz
+    vars:
+      TARGET: '{{.TARGET | default "descriptor"}}'
+      MAX_TIME: '{{.MAX_TIME | default "60"}}'
+    cmds:
+      # --target: the toolchain's host. detect_leaks=0: LeakSanitizer cannot
+      # start under a restricted ptrace_scope (weebo-testing).
+      - >-
+        ASAN_OPTIONS=detect_leaks=0
+        mise exec -- cargo +nightly fuzz run --target "$(rustc +nightly -vV | sed -n 's/^host: //p')"
+        {{.TARGET}} corpus/{{.TARGET}} -- -max_total_time={{.MAX_TIME}}
+
+  fuzz:check:
+    desc: "Every fuzz target still compiles (fuzz/ is its own workspace: cargo check --workspace never sees it)"
+    cmds:
+      - mise exec -- cargo check --manifest-path fuzz/Cargo.toml --bins

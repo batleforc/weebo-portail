@@ -1,12 +1,16 @@
 <script setup lang="ts">
-// The Briques page (RFC 0007 §4.5): who is signed in, the platform bricks,
-// the "stale" banner from the index heartbeat, and every refusal as a panel.
-import { computed, nextTick, onMounted, ref, watchEffect } from "vue";
-import type { Brick, Freshness, Me } from "./client";
-import { fetchBricks, fetchMe, signOut, type Failure } from "./api";
+// The portal (RFC 0007 §4.5): who is signed in; the Briques page, the
+// Projets page and a project's card; the "stale" banner from the index
+// heartbeat; every refusal as a panel.
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "vue";
+import type { Brick, Freshness, Me, Project, ProjectSummary } from "./client";
+import { fetchBricks, fetchMe, fetchProject, fetchProjects, signOut, type Failure } from "./api";
 import BricksTable from "./components/BricksTable.vue";
+import ProjectCard from "./components/ProjectCard.vue";
+import ProjectsTable from "./components/ProjectsTable.vue";
 import StateMatrix from "./components/StateMatrix.vue";
 import { formatDate, messages as m } from "./messages";
+import { parseRoute } from "./route";
 
 type Phase = "loading" | "ready" | Failure;
 
@@ -17,6 +21,21 @@ const freshness = ref<Freshness>();
 const next = ref<string>();
 const loadingMore = ref(false);
 const announce = ref("");
+const route = ref(parseRoute(window.location.hash));
+const projects = ref<ProjectSummary[]>([]);
+const truncated = ref(false);
+const project = ref<Project>();
+
+const pageTitle = computed(() => {
+  switch (route.value.page) {
+    case "bricks":
+      return m.bricks.title;
+    case "projects":
+      return m.projects.title;
+    case "project":
+      return project.value?.title ?? route.value.name;
+  }
+});
 
 // Set by /auth/callback when the issuer or the exchange refused.
 const login = new URLSearchParams(window.location.search).get("login");
@@ -50,7 +69,7 @@ const updatedAt = computed(() => freshness.value?.updatedAt ?? undefined);
 // The tab says what the page says (refusals included).
 watchEffect(() => {
   const panel = phase.value === "signedOut" ? loginPanel.value : failurePanel.value;
-  document.title = `${panel?.title ?? m.bricks.title} · ${m.brand}`;
+  document.title = `${panel?.title ?? pageTitle.value} · ${m.brand}`;
 });
 
 /** The button that had focus is gone: land on the page's content. */
@@ -70,26 +89,76 @@ async function load(refocus = false): Promise<void> {
   }
 }
 
+// A session refused on any read is over: the next load asks who again.
+watch(phase, (p) => {
+  if (p === "signedOut") {
+    me.value = undefined;
+  }
+});
+
+// A page left before its answer came must not overwrite the next one.
+let generation = 0;
+
 async function fetchAll(): Promise<void> {
+  generation += 1;
+  const mine = generation;
+  const current = (): boolean => mine === generation;
   try {
-    const who = await fetchMe();
-    if (!who.ok) {
-      phase.value = who.failure;
-      return;
+    // Known already (a hash change): the next read says if the session ended.
+    if (me.value === undefined) {
+      const who = await fetchMe();
+      if (!who.ok) {
+        phase.value = who.failure;
+        return;
+      }
+      me.value = who.value;
     }
-    me.value = who.value;
-    const page = await fetchBricks();
-    if (!page.ok) {
-      phase.value = page.failure;
-      return;
+    const r = route.value;
+    if (r.page === "projects") {
+      const page = await fetchProjects();
+      if (!current()) {
+        return;
+      }
+      if (!page.ok) {
+        phase.value = page.failure;
+        return;
+      }
+      projects.value = page.value.items;
+      truncated.value = page.value.truncated;
+      freshness.value = page.value.catalog;
+    } else if (r.page === "project") {
+      const card = await fetchProject(r.namespace, r.name);
+      if (!current()) {
+        return;
+      }
+      if (!card.ok) {
+        phase.value = card.failure;
+        return;
+      }
+      project.value = card.value;
+    } else {
+      const page = await fetchBricks();
+      if (!current()) {
+        return;
+      }
+      if (!page.ok) {
+        phase.value = page.failure;
+        return;
+      }
+      bricks.value = page.value.items;
+      freshness.value = page.value.catalog ?? undefined;
+      next.value = page.value.next ?? undefined;
     }
-    bricks.value = page.value.items;
-    freshness.value = page.value.catalog ?? undefined;
-    next.value = page.value.next ?? undefined;
     phase.value = "ready";
   } catch {
     phase.value = "unavailable";
   }
+}
+
+function onHash(): void {
+  route.value = parseRoute(window.location.hash);
+  project.value = undefined;
+  void load(true);
 }
 
 async function loadMore(): Promise<void> {
@@ -124,7 +193,13 @@ async function leave(): Promise<void> {
   }
 }
 
-onMounted(() => load());
+onMounted(() => {
+  window.addEventListener("hashchange", onHash);
+  void load();
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("hashchange", onHash);
+});
 </script>
 
 <template>
@@ -138,9 +213,16 @@ onMounted(() => load());
     </p>
     <nav :aria-label="m.nav">
       <a
-        class="nav-cell current"
-        href="/"
-        aria-current="page"
+        class="nav-cell"
+        :class="{ current: route.page !== 'bricks' }"
+        href="#/projets"
+        :aria-current="route.page === 'projects' ? 'page' : route.page === 'project' ? 'true' : undefined"
+      >{{ m.navProjects }}</a>
+      <a
+        class="nav-cell"
+        :class="{ current: route.page === 'bricks' }"
+        href="#/briques"
+        :aria-current="route.page === 'bricks' ? 'page' : undefined"
       >{{ m.navBricks }}</a>
     </nav>
     <div
@@ -163,7 +245,7 @@ onMounted(() => load());
     tabindex="-1"
   >
     <h1 class="pixel title">
-      {{ m.bricks.title }}
+      {{ route.page === 'project' ? m.projects.title : pageTitle }}
     </h1>
 
     <p
@@ -211,7 +293,7 @@ onMounted(() => load());
 
     <template v-else>
       <section
-        v-if="freshness?.stale"
+        v-if="freshness?.stale && route.page !== 'project'"
         class="stale"
         role="status"
         aria-labelledby="stale-title"
@@ -230,19 +312,44 @@ onMounted(() => load());
         <p>{{ updatedAt ? m.stale.body(formatDate(updatedAt)) : m.stale.never }}</p>
       </section>
 
-      <p
-        v-if="bricks.length === 0"
-        class="panel"
-      >
-        {{ m.bricks.empty }}
-      </p>
-      <BricksTable
-        v-else
-        :bricks="bricks"
+      <ProjectCard
+        v-if="route.page === 'project' && project"
+        :project="project"
       />
+      <template v-else-if="route.page === 'projects'">
+        <div
+          v-if="projects.length === 0"
+          class="panel"
+        >
+          <p>{{ m.projects.empty }}</p>
+          <p>{{ m.projects.emptyHint }}</p>
+        </div>
+        <ProjectsTable
+          v-else
+          :projects="projects"
+        />
+        <p
+          v-if="truncated"
+          class="meta"
+        >
+          {{ m.projects.truncated }}
+        </p>
+      </template>
+      <template v-else>
+        <p
+          v-if="bricks.length === 0"
+          class="panel"
+        >
+          {{ m.bricks.empty }}
+        </p>
+        <BricksTable
+          v-else
+          :bricks="bricks"
+        />
+      </template>
 
       <p
-        v-if="next"
+        v-if="next && route.page === 'bricks'"
         class="more"
       >
         <button
@@ -262,7 +369,10 @@ onMounted(() => load());
         {{ announce }}
       </p>
 
-      <footer class="meta foot">
+      <footer
+        v-if="route.page !== 'project'"
+        class="meta foot"
+      >
         {{ updatedAt ? m.updatedAt(formatDate(updatedAt)) : m.neverUpdated }}
       </footer>
     </template>

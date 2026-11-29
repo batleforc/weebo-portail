@@ -1,0 +1,9 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: weebo-forgejo
+  description: A repository whose descriptor names the team mobile.
+spec:
+  type: service
+  lifecycle: production
+  owner: group:default/mobile

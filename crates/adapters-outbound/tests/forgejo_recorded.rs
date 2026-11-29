@@ -1,0 +1,129 @@
+//! The `forgejo` client against recorded answers (written from Forgejo's
+//! `/api/v1` documentation, no real forge): each line of RFC 0007 §4.3's
+//! table of answers, conditional requests, redirects (T8), the token in
+//! the header only (T10), `GET` only (T11).
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "integration test helpers: a panic is a failed test"
+)]
+
+use catalog_adapters_outbound::forgejo::{ForgeToken, ForgejoForge};
+use catalog_application::components::{FileRead, Forge, ForgeFailure};
+use catalog_domain::slug::Slug;
+use testkit::forgejo::RecordedForgejo;
+
+const DESCRIPTOR: &str = include_str!("../../testkit/fixtures/forgejo/catalog-info.yaml");
+
+fn slug(s: &str) -> Slug {
+    Slug::parse(s).unwrap()
+}
+
+#[tokio::test]
+async fn every_answer_of_the_table_reads_as_the_rfc_says() {
+    let recorded = RecordedForgejo::start().await;
+    let forge = ForgejoForge::new(
+        &recorded.url,
+        Some(ForgeToken::new("s3cr3t\n".into())),
+        None,
+    )
+    .unwrap();
+    let image = slug("batleforc-org/WeeboDevImage");
+
+    // 200: repository, descriptor, head.
+    let meta = forge.repo(&image).await.unwrap();
+    assert_eq!(meta.default_branch, "main");
+    assert!(!meta.private && !meta.archived);
+    assert_eq!(
+        meta.url.as_deref(),
+        Some("https://git.weebo.poc/batleforc-org/WeeboDevImage")
+    );
+    match forge.descriptor(&image, "main").await.unwrap() {
+        FileRead::Found(b) => assert_eq!(b, DESCRIPTOR.as_bytes()),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        forge.head(&image, "main").await.unwrap(),
+        "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+    );
+    // 304: the conditional request reuses the cached answer.
+    assert_eq!(forge.repo(&image).await.unwrap(), meta);
+
+    // 404 on the file: not confirmed (Absent), not unreachable.
+    assert_eq!(
+        forge.descriptor(&slug("x/nofile"), "main").await.unwrap(),
+        FileRead::Absent
+    );
+    // A descriptor over 64 KiB is cut, never buffered whole.
+    assert_eq!(
+        forge.descriptor(&slug("x/big"), "main").await.unwrap(),
+        FileRead::TooLarge
+    );
+    // 404 / 401 on the repository, 403 without quota, 5xx: the forge or the access.
+    for (s, code) in [
+        ("x/gone", "HTTP 404"),
+        ("x/private", "HTTP 401"),
+        ("x/denied", "HTTP 403"),
+        ("x/broken", "HTTP 502"),
+    ] {
+        assert_eq!(
+            forge.repo(&slug(s)).await.unwrap_err(),
+            ForgeFailure::Unreachable(code.into()),
+            "{s}"
+        );
+    }
+    // 429 and 403 with an exhausted quota: wait.
+    assert_eq!(
+        forge.repo(&slug("x/busy")).await.unwrap_err(),
+        ForgeFailure::Quota {
+            retry_after_secs: Some(60)
+        }
+    );
+    assert_eq!(
+        forge.repo(&slug("x/quota")).await.unwrap_err(),
+        ForgeFailure::Quota {
+            retry_after_secs: Some(120)
+        }
+    );
+    // T8: a redirect is not followed; a branch name that walks the path is refused.
+    assert_eq!(
+        forge.repo(&slug("x/moved")).await.unwrap_err(),
+        ForgeFailure::Unreachable("HTTP 302".into())
+    );
+    assert!(forge.repo(&slug("x/badbranch")).await.is_err());
+
+    let seen = recorded.seen();
+    // T11: GET only. T10: the token travels in the header, trimmed.
+    assert!(seen.iter().all(|l| l.starts_with("GET ")), "{seen:?}");
+    assert!(
+        seen.iter().all(|l| l.ends_with("[token s3cr3t]")),
+        "{seen:?}"
+    );
+    assert!(
+        seen.iter()
+            .any(|l| l.contains("raw/catalog-info.yaml?ref=main")),
+        "{seen:?}"
+    );
+    assert!(
+        !seen.iter().any(|l| l.contains("evil")),
+        "redirect followed"
+    );
+}
+
+/// T10: what a failure says is a code, never the token.
+#[tokio::test]
+async fn a_failure_never_carries_the_token() {
+    let recorded = RecordedForgejo::start().await;
+    let forge =
+        ForgejoForge::new(&recorded.url, Some(ForgeToken::new("s3cr3t".into())), None).unwrap();
+    let err = forge.repo(&slug("x/private")).await.unwrap_err();
+    assert!(!format!("{err:?}").contains("s3cr3t"));
+    let down = ForgejoForge::new(
+        "http://127.0.0.1:9",
+        Some(ForgeToken::new("s3cr3t".into())),
+        None,
+    )
+    .unwrap();
+    let err = down.repo(&slug("x/y")).await.unwrap_err();
+    assert_eq!(err, ForgeFailure::Unreachable("transport error".into()));
+}

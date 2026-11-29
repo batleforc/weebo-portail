@@ -570,14 +570,18 @@ dependencies = [
 name = "catalog-adapters-outbound"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "catalog-api",
  "catalog-application",
  "catalog-domain",
  "jiff",
  "k8s-openapi",
  "kube",
+ "reqwest",
+ "serde",
  "serde_json",
  "testkit",
+ "thiserror",
  "tokio",
 ]
 
@@ -611,6 +615,9 @@ name = "catalog-domain"
 version = "0.1.0"
 dependencies = [
  "catalog-api",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
 ]
 
 [[package]]
@@ -2343,6 +2350,7 @@ dependencies = [
  "catalog-adapters-outbound",
  "catalog-application",
  "catalog-domain",
+ "jiff",
  "kube",
  "serde",
  "tokio",
@@ -2592,7 +2600,10 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "axum-extra",
+ "catalog-adapters-outbound",
  "catalog-api",
+ "catalog-application",
+ "catalog-domain",
  "cookie",
  "http-body-util",
  "jiff",
@@ -3598,6 +3609,7 @@ dependencies = [
  "aws-lc-rs",
  "axum",
  "base64 0.22.1",
+ "catalog-api",
  "k8s-openapi",
  "kube",
  "serde-saphyr",

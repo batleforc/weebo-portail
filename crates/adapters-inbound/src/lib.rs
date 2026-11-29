@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use catalog_application::components::{ComponentPass, ComponentStore, Forge, MirrorSource};
 use catalog_application::{ApplicationSource, CatalogPass, CatalogStore};
 use jiff::Timestamp;
 use weebo_kit_runtime::{Health, Shutdown};
@@ -12,14 +13,23 @@ use weebo_kit_runtime::{Health, Shutdown};
 /// Health component name of the pass.
 pub const COMPONENT: &str = "catalog-pass";
 
-/// Runs a pass now, then every `every`, until `shutdown`. Ready after the
-/// first pass that wrote the index; live while passes keep succeeding.
-pub async fn run<A: ApplicationSource, C: CatalogStore>(
+/// Runs a pass now, then every `every`, until `shutdown`: the projects
+/// first (phase 2, when forges are configured), then the bricks and the
+/// index, with the beats of the projects' sources and forges. Ready after
+/// the first pass that wrote the index; live while passes keep succeeding.
+pub async fn run<A, C, S, F, M>(
     mut pass: CatalogPass<A, C>,
+    mut components: Option<ComponentPass<S, F, M>>,
     every: Duration,
     health: Arc<Health>,
     shutdown: Shutdown,
-) {
+) where
+    A: ApplicationSource,
+    C: CatalogStore,
+    S: ComponentStore,
+    F: Forge,
+    M: MirrorSource,
+{
     let mut ticker = tokio::time::interval(every);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let stop = shutdown.wait();
@@ -29,7 +39,21 @@ pub async fn run<A: ApplicationSource, C: CatalogStore>(
             () = &mut stop => return,
             _ = ticker.tick() => {}
         }
-        let report = pass.run(Timestamp::now()).await;
+        let now = Timestamp::now();
+        let mut beats = Vec::new();
+        if let Some(c) = components.as_mut() {
+            let r = c.run(now).await;
+            for error in &r.errors {
+                tracing::warn!(%error, "components pass");
+            }
+            tracing::info!(
+                forge_calls = r.forge_calls,
+                errors = r.errors.len(),
+                "components pass done"
+            );
+            beats = r.beats;
+        }
+        let report = pass.run(now, &beats).await;
         for error in &report.errors {
             tracing::warn!(%error, "catalog pass");
         }

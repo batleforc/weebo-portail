@@ -4,5 +4,8 @@
 //! borrow an identity (RFC 0007 §5.1).
 
 pub mod chart;
+pub mod crds;
 pub mod envtest;
+pub mod forgejo;
 pub mod oidc;
+pub mod world;

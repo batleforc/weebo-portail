@@ -1,0 +1,296 @@
+//! The `catalog-info.yaml` of a repository (RFC 0007 §4.1, §7.3, threat T7):
+//! YAML from the Internet, read strictly and within bounds. 64 KiB, 16
+//! documents, no anchor nor alias, every kept string bounded. Only
+//! `kind: Component` is read; the other documents are counted and ignored.
+
+use catalog_api::{Descriptor, Link, safe_link};
+use serde::Deserialize;
+
+pub const MAX_BYTES: usize = 64 * 1024;
+pub const MAX_DOCUMENTS: usize = 16;
+const MAX_TITLE: usize = 253;
+const MAX_TEXT: usize = 1024;
+const MAX_WORD: usize = 63;
+const MAX_TAGS: usize = 32;
+const MAX_LINKS: usize = 16;
+const MAX_URL: usize = 2048;
+
+/// Why a descriptor cannot be read (reason `DescriptorInvalid`). The text
+/// names the rule, never the content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DescriptorError {
+    TooLarge,
+    Yaml(String),
+    Invalid(&'static str),
+}
+
+impl std::fmt::Display for DescriptorError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooLarge => write!(f, "larger than {MAX_BYTES} bytes"),
+            Self::Yaml(e) => write!(f, "unreadable YAML: {e}"),
+            Self::Invalid(what) => write!(f, "invalid field: {what}"),
+        }
+    }
+}
+
+/// What a readable descriptor says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Parsed {
+    /// `spec.owner` of the first `kind: Component`; `None` without one.
+    pub owner: Option<String>,
+    pub descriptor: Option<Descriptor>,
+    /// Documents of another kind, ignored.
+    pub ignored: usize,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Doc {
+    metadata: Meta,
+    spec: Spec,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Meta {
+    name: Option<String>,
+    title: Option<String>,
+    description: Option<String>,
+    tags: Vec<String>,
+    links: Vec<RawLink>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RawLink {
+    url: String,
+    title: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Spec {
+    #[serde(rename = "type")]
+    type_: Option<String>,
+    lifecycle: Option<String>,
+    owner: Option<String>,
+    system: Option<String>,
+}
+
+fn bounded(
+    value: Option<String>,
+    max: usize,
+    what: &'static str,
+) -> Result<Option<String>, DescriptorError> {
+    match value {
+        Some(v) if v.chars().count() > max => Err(DescriptorError::Invalid(what)),
+        other => Ok(other),
+    }
+}
+
+pub fn parse(bytes: &[u8]) -> Result<Parsed, DescriptorError> {
+    if bytes.len() > MAX_BYTES {
+        return Err(DescriptorError::TooLarge);
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| DescriptorError::Invalid("not UTF-8"))?;
+    let options = serde_saphyr::options! {
+        budget: serde_saphyr::budget! {
+            max_aliases: 0,
+            max_anchors: 0,
+            max_documents: MAX_DOCUMENTS,
+            max_depth: 32,
+        },
+    };
+    let docs: Vec<serde_json::Value> = serde_saphyr::from_multiple_with_options(text, options)
+        .map_err(|e| DescriptorError::Yaml(first_line(&e.to_string())))?;
+    if docs.len() > MAX_DOCUMENTS {
+        return Err(DescriptorError::Invalid("more than 16 documents"));
+    }
+    let mut ignored = 0_usize;
+    let mut component = None;
+    for doc in docs {
+        let is_component = doc.get("kind").and_then(serde_json::Value::as_str) == Some("Component");
+        if is_component && component.is_none() {
+            component = Some(doc);
+        } else {
+            ignored = ignored.saturating_add(1);
+        }
+    }
+    let Some(doc) = component else {
+        return Ok(Parsed {
+            owner: None,
+            descriptor: None,
+            ignored,
+        });
+    };
+    let doc: Doc =
+        serde_json::from_value(doc).map_err(|_| DescriptorError::Invalid("Component shape"))?;
+    let title = bounded(
+        doc.metadata.title.or(doc.metadata.name),
+        MAX_TITLE,
+        "metadata.name",
+    )?
+    .unwrap_or_default();
+    if doc.metadata.tags.len() > MAX_TAGS
+        || doc
+            .metadata
+            .tags
+            .iter()
+            .any(|t| t.chars().count() > MAX_WORD)
+    {
+        return Err(DescriptorError::Invalid("metadata.tags"));
+    }
+    if doc.metadata.links.len() > MAX_LINKS {
+        return Err(DescriptorError::Invalid("metadata.links"));
+    }
+    let mut links = Vec::new();
+    for l in doc.metadata.links {
+        // T9: a non-https link is dropped, not refused.
+        if l.url.len() <= MAX_URL && safe_link(&l.url).is_some() {
+            links.push(Link {
+                url: l.url,
+                title: bounded(l.title, MAX_TITLE, "metadata.links.title")?,
+            });
+        }
+    }
+    let owner = bounded(doc.spec.owner, MAX_TITLE, "spec.owner")?;
+    Ok(Parsed {
+        owner,
+        descriptor: Some(Descriptor {
+            title,
+            description: bounded(doc.metadata.description, MAX_TEXT, "metadata.description")?,
+            type_: bounded(doc.spec.type_, MAX_WORD, "spec.type")?,
+            lifecycle: bounded(doc.spec.lifecycle, MAX_WORD, "spec.lifecycle")?,
+            system: bounded(doc.spec.system, MAX_TITLE, "spec.system")?,
+            tags: doc.metadata.tags,
+            links,
+        }),
+        ignored,
+    })
+}
+
+fn first_line(s: &str) -> String {
+    s.lines()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .take(200)
+        .collect()
+}
+
+/// `spec.owner` names `team`: `weebo`, `group:weebo` and
+/// `group:default/weebo` are the same (Backstage, RFC 0007 §4.2). No alias.
+pub fn names_team(owner: &str, team: &str) -> bool {
+    let owner = owner.trim();
+    let bare = owner
+        .strip_prefix("group:")
+        .map_or(owner, |rest| rest.strip_prefix("default/").unwrap_or(rest));
+    !team.is_empty() && bare == team
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The four real descriptors of RFC 0007 [R12], owner moved to `weebo`.
+    const DEV_CLI: &str = include_str!("../tests/fixtures/dev-cli.catalog-info.yaml");
+    const WEEBO4: &str = include_str!("../tests/fixtures/weebo4.catalog-info.yaml");
+
+    #[test]
+    fn the_real_descriptors_parse() {
+        let p = parse(DEV_CLI.as_bytes()).unwrap();
+        assert_eq!(p.owner.as_deref(), Some("weebo"));
+        let d = p.descriptor.unwrap();
+        assert_eq!(d.title, "DevCli");
+        assert_eq!(d.type_.as_deref(), Some("service"));
+        assert_eq!(d.system.as_deref(), Some("infra"));
+        assert_eq!(d.tags.len(), 4);
+        assert_eq!(d.links.len(), 2);
+        let p = parse(WEEBO4.as_bytes()).unwrap();
+        assert_eq!(p.descriptor.unwrap().links.len(), 6);
+    }
+
+    #[test]
+    fn owner_forms_are_equivalent_and_nothing_else_is() {
+        for ok in ["weebo", "group:weebo", "group:default/weebo", " weebo "] {
+            assert!(names_team(ok, "weebo"), "{ok}");
+        }
+        for no in [
+            "WeeboDev",
+            "Weebo",
+            "user:weebo",
+            "group:other/weebo",
+            "mobile",
+            "",
+        ] {
+            assert!(!names_team(no, "weebo"), "{no}");
+        }
+        assert!(!names_team("", ""));
+    }
+
+    #[test]
+    fn only_the_first_component_is_read_the_rest_counted() {
+        let yaml = "kind: System\nmetadata: {name: s}\n---\nkind: Component\nmetadata: {name: a}\nspec: {owner: weebo}\n---\nkind: Component\nmetadata: {name: b}\nspec: {owner: mobile}\n";
+        let p = parse(yaml.as_bytes()).unwrap();
+        assert_eq!(p.owner.as_deref(), Some("weebo"));
+        assert_eq!(p.ignored, 2);
+        let none = parse(b"kind: API\nmetadata: {name: x}\n").unwrap();
+        assert_eq!((none.owner, none.descriptor), (None, None));
+    }
+
+    /// T9: a hostile link is dropped; text is kept as text.
+    #[test]
+    fn non_https_links_are_dropped() {
+        let yaml = "kind: Component\nmetadata:\n  name: '<script>x</script>'\n  links:\n  - url: 'javascript:alert(1)'\n  - url: https://ok.example\nspec: {owner: weebo}\n";
+        let d = parse(yaml.as_bytes()).unwrap().descriptor.unwrap();
+        assert_eq!(d.links.len(), 1);
+        assert_eq!(d.title, "<script>x</script>");
+    }
+
+    /// T7: aliases, 65 KiB, 17 documents and deep nesting are bounded errors.
+    #[test]
+    fn hostile_yaml_is_a_bounded_error() {
+        let alias = "a: &x [1, 2]\nb: *x\nkind: Component\n";
+        assert!(matches!(
+            parse(alias.as_bytes()),
+            Err(DescriptorError::Yaml(_))
+        ));
+        let bomb = "a: &a [x, x]\nb: &b [*a, *a]\nc: &c [*b, *b]\nd: [*c, *c]\n";
+        assert!(parse(bomb.as_bytes()).is_err());
+        let big = format!(
+            "kind: Component\nmetadata:\n  description: '{}'\n",
+            "x".repeat(65 * 1024)
+        );
+        assert_eq!(parse(big.as_bytes()), Err(DescriptorError::TooLarge));
+        let many = "kind: API\n---\n".repeat(17);
+        assert!(parse(many.as_bytes()).is_err());
+        let sixteen = "kind: API\n---\n".repeat(15) + "kind: API\n";
+        assert!(parse(sixteen.as_bytes()).is_ok());
+        let deep = format!("{}1{}", "[".repeat(200), "]".repeat(200));
+        assert!(parse(deep.as_bytes()).is_err());
+        assert!(parse(&[0xff, 0xfe]).is_err());
+    }
+
+    #[test]
+    fn over_long_fields_are_invalid_not_truncated() {
+        let yaml = format!(
+            "kind: Component\nmetadata:\n  name: '{}'\n",
+            "x".repeat(254)
+        );
+        assert_eq!(
+            parse(yaml.as_bytes()),
+            Err(DescriptorError::Invalid("metadata.name"))
+        );
+        let tags = format!(
+            "kind: Component\nmetadata:\n  tags: [{}]\n",
+            vec!["t"; 33].join(",")
+        );
+        assert!(parse(tags.as_bytes()).is_err());
+        let shape = "kind: Component\nmetadata: {tags: {a: 1}}\n";
+        assert_eq!(
+            parse(shape.as_bytes()),
+            Err(DescriptorError::Invalid("Component shape"))
+        );
+    }
+}

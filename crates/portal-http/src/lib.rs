@@ -75,7 +75,9 @@ pub fn app_router() -> (axum::Router<AppState>, utoipa::openapi::OpenApi) {
     doc.info.version = env!("CARGO_PKG_VERSION").to_owned();
     let api = OpenApiRouter::new()
         .routes(routes!(routes::api::get_me))
-        .routes(routes!(routes::api::list_resources));
+        .routes(routes!(routes::api::list_resources))
+        .routes(routes!(routes::projects::list_components))
+        .routes(routes!(routes::projects::get_component));
     let auth = OpenApiRouter::new()
         .routes(routes!(routes::auth::login))
         .routes(routes!(routes::auth::callback))

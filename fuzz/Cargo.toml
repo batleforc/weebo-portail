@@ -1,0 +1,27 @@
+# source: weebo-testing skill (batlehub@20879e5 fuzz/Cargo.toml), trimmed.
+# Its own workspace: `cargo check --workspace` never sees it, `task
+# fuzz:check` does. Threat T7 (RFC 0007 §7.1): the catalog-info.yaml parser
+# and the slug, both fed by the Internet.
+[workspace]
+
+[package]
+name = "weebo-portail-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+catalog-domain = { path = "../crates/domain" }
+
+[[bin]]
+name = "descriptor"
+path = "fuzz_targets/descriptor.rs"
+test = false
+doc = false
+
+[profile.release]
+debug = 1
