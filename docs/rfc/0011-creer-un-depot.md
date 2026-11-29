@@ -2,14 +2,14 @@
 
 | Field       | Value                                                        |
 | ----------- | ------------------------------------------------------------ |
-| Status      | Draft                                                         |
+| Status      | In review (2026-11-30)                                        |
 | Short       | Créer un dépôt                                                |
 | Settles     | Comment une team crée le dépôt d'un nouveau projet depuis le portail, dans une organisation qui lui est permise et depuis un modèle |
 | Author      | Max Batleforc                                                 |
 | Co-author   | Claude Fable 5.2                                              |
 | Created     | 2026-11-30                                                    |
 | Supersedes  | —                                                             |
-| Touches     | `crates/catalog-api`, `crates/domain`, `ui`, `deploy/charts/weebo-portail` (tests), weebo-si (`2.argo/helm/catalog-teams`, `2.argo/helm/forgejo`, `2.argo/helm/portal`), docs |
+| Touches     | `crates/catalog-api`, `crates/domain`, `ui`, `deploy/charts/weebo-portail` (tests), weebo-si (`3.git-template`, `2.argo/helm/catalog-teams`, `2.argo/helm/forgejo`, `2.argo/helm/portal`), docs |
 | Risk        | medium                                                        |
 
 ---
@@ -262,11 +262,25 @@ quota du namespace compte les `forgejorepositories`.
 
 - `catalog-teams` : bloc `forgejoRepositories` (politique, `Deny`, kind dans
   l'`AppProject`, quota).
-- `forgejo` : l'organisation `weebo-templates` et son dépôt `project`,
-  `isTemplate: true`, public ; `includesAllRepositories` sur la team
-  `<team>` de chaque organisation de team, pour que ses membres voient le
-  dépôt créé (question 4).
-- `portal` : l'offre dans `offers`.
+- **Les modèles vivent dans weebo-si** (décision 2) : un dossier
+  `3.git-template/<nom>/` par modèle, relu comme le reste du dépôt.
+- `forgejo` : l'organisation `weebo-templates` et, pour chaque nom de
+  `operator.templates`, un `ForgejoRepository` `isTemplate: true`, public.
+  Un `CronJob` `template-sync` clone weebo-si (lecture anonyme, [R8]) et,
+  pour chaque dossier listé, pousse son contenu sur `main` du dépôt
+  `weebo-templates/<nom>` quand il a changé. Il pousse avec le jeton d'un
+  bot (`ForgejoUser` restreint, `ForgejoAccessToken` `write:repository`,
+  membre d'une team en écriture de `weebo-templates` seulement) ; `main`
+  de ces dépôts n'accepte que lui.
+- Un modèle porte un fichier `.gitea/template` qui liste les fichiers où
+  Forgejo remplace `${REPO_NAME}` et `${REPO_OWNER}` [R7] : son
+  `catalog-info.yaml` naît avec le bon nom, et avec `owner` égal à
+  l'organisation, donc juste quand l'organisation est celle de la team.
+- `forgejo` : `includesAllRepositories` sur la team `<team>` de chaque
+  organisation de team, pour que ses membres voient le dépôt créé
+  (décision 4).
+- `portal` : l'offre dans `offers`, ses `values` égales à
+  `operator.templates`.
 
 ### 6.P Proof against a real client
 
@@ -312,7 +326,8 @@ dépôt « team » par un de ses membres.
 | T2 | Élévation : dépôt né d'un modèle non prévu (contenu, hooks) | PR | `allowedTemplates` ; `gitHooks` et `webhooks` du modèle non copiés (défauts du CRD [R2], aucun champ de l'offre ne les ouvre) | un modèle listé mais compromis : accepté, le modèle est sous `main` protégé |
 | T3 | Divulgation : dépôt créé public par erreur | formulaire | `private` vrai par défaut | la team peut choisir public : voulu |
 | T4 | Déni de service : dépôts en masse | PR | quota par namespace ; limites de la RFC 0010 au portail | accepté |
-| T5 | Tampering : champ de pouvoir (`ownerRef`, `instanceRef`, `sharedWith`, `migrate`) | formulaire | interdits existants [R1] ; `migrate` exclu par le CRD dès que `fromTemplate` est posé [R2] | YAML à la main avec `migrate` au lieu de `fromTemplate` : voir question 6 |
+| T5 | Tampering : champ de pouvoir (`ownerRef`, `instanceRef`, `sharedWith`, `migrate`) | formulaire | interdits existants [R1] ; `migrate` exclu par le CRD dès que `fromTemplate` est posé [R2] | YAML à la main avec `migrate` au lieu de `fromTemplate` : **toléré par l'exploitant** (décision 6), la PR est relue par la team |
+| T6 | Tampering : le contenu d'un modèle est changé hors relecture | dépôt `weebo-templates/<nom>` | `main` n'accepte que le bot de synchronisation ; la source est weebo-si, relu ; le jeton du bot n'écrit que dans `weebo-templates` | un jeton volé change les modèles jusqu'à la passe suivante, qui les rétablit |
 
 ### 7.2 Authentication and authorisation
 
@@ -327,7 +342,10 @@ valeur d'énumération, les booléens `true` ou `false`. Aucun texte libre.
 
 ### 7.4 Secrets and cryptography
 
-Aucun secret nouveau : l'offre ne pose ni `secretTargets` ni `authSecretRef`.
+L'offre ne pose ni `secretTargets` ni `authSecretRef`. Un secret nouveau côté
+weebo-si : le jeton du bot de synchronisation des modèles, émis par
+weebo-forgejo dans un `Secret` du namespace `forgejo`, lu par le seul
+`CronJob`.
 
 ### 7.5 Abuse and resource exhaustion
 
@@ -373,6 +391,7 @@ organisation et un modèle. L'auteur de la PR est déjà dans Forgejo.
 | weebo-forgejo arrêté | objet sans `Ready` | fermé : rien n'est créé | il reprend seul |
 | modèle supprimé ou plus marqué modèle | `Ready=False` sur l'objet | fermé | rétablir le modèle |
 | politique illisible par l'opérateur du catalogue | offre fermée, `Unknown` | fermé (RFC 0010) | passe suivante |
+| `template-sync` en échec | Job en erreur dans Argo CD | les modèles gardent leur dernier contenu | passe suivante |
 
 ### 10.3 Performance and capacity
 
@@ -411,10 +430,11 @@ Le quota borne le nombre.
   rien ne change.
 - **Migration** : aucune ; `bool` est un ajout au CRD `SelfServiceOffer`.
 - **Operator prerequisites** : le dépôt modèle et son contenu (question 2).
-- **Rollback** : retirer l'offre, puis éteindre `forgejoRepositories` ; les
-  dépôts créés restent (`Orphan`). Un portail plus ancien refuse une offre
-  qui porte `bool` (`deny_unknown_fields` ne s'applique pas à une valeur
-  d'énumération inconnue : à vérifier, question 7).
+- **Rollback** : retirer l'offre **avant** de revenir à un portail plus
+  ancien, puis éteindre `forgejoRepositories` ; les dépôts créés restent
+  (`Orphan`). Les offres sont lues dans la configuration de l'opérateur
+  (`Vec<SelfServiceOfferSpec>`, [R9]) : un opérateur qui ne connaît pas
+  `bool` ne démarre pas sur une configuration qui en porte.
 - **Feature flag** : `forgejoRepositories.enabled`, éteint.
 
 ---
@@ -444,30 +464,17 @@ Le quota borne le nombre.
 | # | Question | Decision |
 | --- | --- | --- |
 | 1 | D'où vient la liste des organisations permises ? | **De l'offre : `names` sur le champ, `{team}` et `{team}-*`**, doublée par la politique générée. Proposition du 2026-11-29, non contestée par l'exploitant |
+| 2 | Où vivent les modèles ? | **Dans weebo-si, en interne : `3.git-template/<nom>/`, un dossier par modèle**, poussé vers `weebo-templates/<nom>` par un `CronJob` (§6.3). Contre la proposition du brouillon (un dépôt GitHub importé). Exploitant, 2026-11-30 |
+| 3 | Dépôts de projet privés par défaut ? | **Oui.** Exploitant, 2026-11-30 |
+| 4 | Accès de la team au dépôt créé ? | **`includesAllRepositories` sur la team `<team>`**, rien à saisir. Exploitant, 2026-11-30 |
+| 5 | Quelles organisations ? | **`{team}` et `{team}-*`.** Exploitant, 2026-11-30 |
+| 6 | `migrate` par YAML à la main ? | **Toléré** : c'est la team, sa PR est relue. Exploitant, 2026-11-30 |
+| 7 | Un opérateur plus ancien devant `bool` ; variables dans un modèle ? | **Il ne démarre pas** (configuration refusée [R9]) : l'ordre de rollback du §13 le dit. **Forgejo 16.0.7 remplace `${REPO_NAME}` et `${REPO_OWNER}`** dans les fichiers listés par `.gitea/template` [R7]. Vérifié le 2026-11-30 |
 
 ### Still open
 
-2. **Le modèle** : une organisation `weebo-templates` et un dépôt `project`
-   créés par le chart `forgejo`, dont le contenu vient d'un dépôt GitHub
-   importé ? Il faut que quelqu'un écrive ce contenu. Recommandé : oui, un
-   seul modèle pour commencer.
-3. **Privé par défaut** pour les dépôts de projet, comme pour `platform` ?
-   Recommandé : oui (c'est ce qui demande le type `bool`).
-4. **Accès de la team au dépôt créé** : `includesAllRepositories` sur la
-   team `<team>` (tout dépôt de l'organisation, `platform` compris, ce qui
-   est déjà le cas) ou un champ `teamRefs` dans l'offre ? Recommandé : le
-   premier, rien à saisir.
-5. **Organisations permises** : `{team}` et `{team}-*`, ou seulement
-   `{team}-*` pour garder l'organisation `<team>` au dépôt `platform` ?
-   Recommandé : les deux, la phase 3 n'étant pas allumée.
-6. **`migrate` par YAML à la main** : un membre peut pousser un
-   `ForgejoRepository` qui importe un dépôt extérieur au lieu d'utiliser un
-   modèle. Le tolérer (c'est sa team, sa PR est relue) ou le fermer, ce qui
-   demande une règle dans weebo-forgejo ? Recommandé : tolérer et le dire.
-7. **À confirmer** : qu'un opérateur de catalogue `0.2.0` devant une offre
-   de type `bool` la marque invalide sans s'arrêter ; que Forgejo 16.0.7
-   remplace des variables dans les fichiers d'un modèle (pour un
-   `catalog-info.yaml` déjà juste).
+Aucune. Reste l'accord de l'exploitant sur le `CronJob` de synchronisation
+du §6.3, qui n'était pas dans le brouillon.
 
 ---
 
@@ -476,7 +483,7 @@ Le quota borne le nombre.
 | Phase | Content |
 | --- | --- |
 | 1 | `FieldType::Bool`, message de `named`, case à cocher et aide de champ dans l'UI, fixture du CRD, tests. Utile seule : toute offre peut poser un booléen |
-| 2 | weebo-si : politique, `Deny`, `AppProject`, quota (`catalog-teams`) ; modèle et `includesAllRepositories` (`forgejo`). Le contrôle arrive avant l'offre |
+| 2 | weebo-si : politique, `Deny`, `AppProject`, quota (`catalog-teams`) ; `3.git-template/project`, organisation et dépôts modèles, bot et `CronJob` de synchronisation, `includesAllRepositories` (`forgejo`). Le contrôle arrive avant l'offre |
 | 3 | L'offre dans les valeurs du portail, `forgejoRepositories.enabled`, observations du §6.P |
 
 ---
@@ -491,3 +498,6 @@ Le quota borne le nombre.
 | R4 | weebo-si `2.argo/helm/catalog-teams/templates/forgejo-organizations.yaml` (politique et `Deny` générés), `templates/teams.yaml` (`AppProject`, quota) | weebo-si `c344ff90` | §5.2, §6.3 |
 | R5 | weebo-si `2.argo/helm/forgejo/templates/operator/declaration-repositories.yaml` (organisation `<team>` sans `ownerRef`, team `<team>`, dans le namespace `forgejo`) | weebo-si `c344ff90` | §2, §12 |
 | R6 | `kubectl get component weebodevimage -n team-weebo` : `OwnerNotConfirmed`, « names "WeeboDev" as owner, not "weebo" » | cluster, 2026-11-29 22:27 UTC | §2 |
+| R7 | Forgejo `services/repository/generate.go:58-62` (`REPO_NAME`, `TEMPLATE_NAME`, `REPO_OWNER`), `:101-109` (fichier `.gitea/template` et ses motifs) | tag `v16.0.7`, `curl -sfL https://codeberg.org/forgejo/forgejo/raw/tag/v16.0.7/services/repository/generate.go`, 2026-11-30, sha256 `1fb4fa6d3159241a…` | §6.3, décision 7 |
+| R8 | `curl https://git.batleforc.fr/batleforc/weebo-si.git/info/refs?service=git-upload-pack` → 200 sans identifiant | 2026-11-30 | §6.3 |
+| R9 | `crates/operator/src/main.rs:166` (`offers: Vec<SelfServiceOfferSpec>` dans la configuration) ; `crates/catalog-api/src/self_service.rs:145-153` (`FieldType`, énumération fermée) | weebo-portail `881d3dd` | §13, décision 7 |
