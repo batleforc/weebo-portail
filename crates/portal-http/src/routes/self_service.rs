@@ -27,8 +27,8 @@ use axum_extra::extract::PrivateCookieJar;
 use catalog_api::self_service::{FieldType, SOURCE_SELF_SERVICE, reason};
 use catalog_api::{CatalogIndex, STALE_AFTER_RESYNCS, SelfServiceOffer};
 use catalog_domain::self_service::{
-    Compiled, FieldError, build_object, check_offer, compile, dns_label, file_name, schema_errors,
-    to_yaml,
+    Compiled, FieldError, OWNER_REF, build_object, check_offer, compile, dns_label, file_name,
+    schema_errors, set_server, to_yaml,
 };
 use jiff::{SignedDuration, Timestamp};
 use kube::ResourceExt;
@@ -246,18 +246,16 @@ fn fresh(index: Option<&CatalogIndex>, now: Timestamp) -> bool {
 }
 
 /// The state of `offer` for `team`, as the portal judges it: the operator's
-/// row, unless the offer breaks §4.3 (threat T13), is not `Ready`, needs a
-/// server-set field (phase 3), or the pass is stale.
+/// row, unless the offer breaks §4.3 (threat T13), is not `Ready`, asks the
+/// server for a field it does not set (only `spec.ownerRef` of a
+/// `ForgejoOrganization`), or the pass is stale.
 fn state_of(o: &SelfServiceOffer, team: &str, fresh: bool) -> (bool, String) {
     let ready = o
         .status
         .as_ref()
         .and_then(|s| s.conditions.iter().find(|c| c.type_ == catalog_api::READY))
         .is_some_and(|c| c.status == "True");
-    if check_offer(&o.spec).is_err()
-        || !ready
-        || !o.spec.server_set.is_empty()
-        || o.name_any() != o.spec.id
+    if check_offer(&o.spec).is_err() || !ready || !owner_only(&o.spec) || o.name_any() != o.spec.id
     {
         return (false, reason::INVALID_OFFER.to_owned());
     }
@@ -271,6 +269,14 @@ fn state_of(o: &SelfServiceOffer, team: &str, fresh: bool) -> (bool, String) {
             || (false, reason::UNKNOWN.to_owned()),
             |t| (t.open, t.reason.clone()),
         )
+}
+
+/// `server_set` is empty, or `spec.ownerRef` on a `ForgejoOrganization`.
+fn owner_only(o: &catalog_api::self_service::SelfServiceOfferSpec) -> bool {
+    o.server_set.is_empty()
+        || (o.server_set == [OWNER_REF]
+            && o.kind.group == "forgejo.weebo.io"
+            && o.kind.kind == "ForgejoOrganization")
 }
 
 fn protected_of(offers: &[SelfServiceOffer], team: &str) -> Option<bool> {
@@ -438,7 +444,7 @@ pub struct FieldProblem {
 #[serde(rename_all = "camelCase")]
 pub struct RenderError {
     /// `team_required`, `not_member`, `invalid_field`, `schema`,
-    /// `offer_closed`, `origin`, `not_found`, `bad_request`,
+    /// `offer_closed`, `no_forgejo_user`, `origin`, `not_found`, `bad_request`,
     /// `too_many_requests`, `unavailable`, `unauthenticated`, `internal`.
     pub error: String,
     /// `offer_closed`: the offer's reason.
@@ -568,6 +574,7 @@ pub async fn render_offer(
             &team,
             &req.offer,
             &req.values,
+            viewer.username.as_deref(),
         )
         .await
     };
@@ -641,6 +648,7 @@ async fn render(
     team: &str,
     id: &str,
     values: &BTreeMap<String, String>,
+    login: Option<&str>,
 ) -> Result<Full, Refusal> {
     let offer = client
         .get_offer(id)
@@ -663,8 +671,26 @@ async fn render(
     if unknown || values.len() > spec.fields.len() {
         return Err(refuse(StatusCode::BAD_REQUEST, "bad_request"));
     }
-    let (object, name) = build_object(spec, team, values)
+    let (mut object, name) = build_object(spec, team, values)
         .map_err(|f| refuse_with(StatusCode::BAD_REQUEST, "invalid_field", None, f))?;
+    if !spec.server_set.is_empty() {
+        // Decision 11: the organization is the developer's, through their
+        // ForgejoUser of the team; none readable, no request.
+        let owner = match login {
+            Some(login) => match client.forgejo_user(&namespace_of(team), login).await {
+                Ok(owner) => owner,
+                Err(e) => match ApiError::from_kube(&e) {
+                    ApiError::NotFound => None,
+                    other => return Err(from_api(other)),
+                },
+            },
+            None => None,
+        };
+        let Some(owner) = owner else {
+            return Err(refuse(StatusCode::CONFLICT, "no_forgejo_user"));
+        };
+        set_server(&mut object, OWNER_REF, serde_json::json!({ "name": owner }));
+    }
     let status = offer.status.as_ref();
     let closed = || {
         refuse_with(
@@ -814,6 +840,7 @@ async fn start_flow(
         &team,
         &req.offer,
         &req.values,
+        viewer.username.as_deref(),
     )
     .await?;
     if !full.protected {
@@ -1044,13 +1071,14 @@ async fn finish(
         &flow.team,
         &flow.offer,
         &flow.values,
+        viewer.username.as_deref(),
     )
     .await
     {
         Ok(f) => f,
         Err(r) => {
             return outcome(match r.error {
-                "offer_closed" => "offer_closed",
+                "offer_closed" | "no_forgejo_user" => "offer_closed",
                 "invalid_field" | "schema" | "bad_request" | "not_found" => "invalid",
                 _ => "error",
             });

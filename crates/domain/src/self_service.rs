@@ -384,6 +384,18 @@ pub fn build_object(
     Ok((Value::Object(root), name))
 }
 
+/// The only `server_set` path the portal knows how to set (RFC 0010 §4.2):
+/// the developer's `ForgejoUser` of the team.
+pub const OWNER_REF: &str = "spec.ownerRef";
+
+/// Sets a `server_set` path of a built object: the server's value, never
+/// a form's.
+pub fn set_server(object: &mut Value, path: &str, value: Value) {
+    if let Value::Object(root) = object {
+        put(root, path, value);
+    }
+}
+
 /// The file at the root of the team repository (RFC 0010 §4.2): the
 /// template with `{name}`, a DNS label already checked.
 pub fn file_name(o: &SelfServiceOfferSpec, name: &str) -> String {

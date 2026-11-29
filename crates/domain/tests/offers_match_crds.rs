@@ -17,12 +17,19 @@ use serde_json::Value;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
-/// `(vendored copy, its source)`. Phase 3 adds `ForgejoOrganization`
-/// (weebo-forgejo `deploy/crd/`).
-const VENDORED: &[(&str, &str)] = &[(
-    "crates/domain/tests/fixtures/crds/components.catalog.weebo.io.yaml",
-    "deploy/crd/component.yaml",
-)];
+/// `(vendored copy, its source in this repository)`. `ForgejoOrganization`
+/// is weebo-forgejo's `deploy/crd/forgejoorganization.yaml` (copied at
+/// `5f9b486`, unchanged since): another repository, no drift test here.
+const VENDORED: &[(&str, Option<&str>)] = &[
+    (
+        "crates/domain/tests/fixtures/crds/components.catalog.weebo.io.yaml",
+        Some("deploy/crd/component.yaml"),
+    ),
+    (
+        "crates/domain/tests/fixtures/crds/forgejoorganizations.forgejo.weebo.io.yaml",
+        None,
+    ),
+];
 
 fn read(path: &str) -> String {
     std::fs::read_to_string(format!("{ROOT}/{path}")).unwrap()
@@ -79,6 +86,7 @@ fn walk<'a>(root: &'a Value, path: &str) -> Option<(&'a Value, Vec<(&'a Value, S
 #[test]
 fn vendored_crds_have_not_drifted() {
     for (copy, source) in VENDORED {
+        let Some(source) = source else { continue };
         assert_eq!(
             read(copy),
             read(source),

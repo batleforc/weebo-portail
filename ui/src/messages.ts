@@ -479,6 +479,7 @@ export const messages = {
       team_required: "Choisissez la team où créer l'objet.",
       not_member: (team: string) => `Vous n'êtes pas membre de ${team} : demandez l'accès à un membre de la team.`,
       offer_closed: (why: string) => `Offre fermée : ${why}.`,
+      no_forgejo_user: "Vous n'avez pas de compte Forgejo déclaré dans weebo : demandez à un admin de la team.",
       too_many_requests: "Trop de demandes : réessayez dans une minute.",
       origin: "Requête refusée : elle ne vient pas du portail. Rechargez la page.",
       not_found: "Cette offre n'existe plus. Rechargez la page.",

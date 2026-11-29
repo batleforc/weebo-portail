@@ -10,8 +10,8 @@ branche et pull request ». Argo CD l'applique après la fusion (GitOps, P4).
 En **phase 2** (éteinte par défaut), le portail ouvre lui-même la pull request
 **sous l'identité Forgejo du développeur** : au clic, il obtient par une
 application OAuth2 Forgejo un jeton de la personne, fait deux écritures avec,
-et le jette (voir « Phase 2 » plus bas). La phase 3 (offre
-`forgejo-organization`, motifs du kit) n'est pas faite.
+et le jette (voir « Phase 2 » plus bas). La **phase 3** ajoute l'offre
+`forgejo-organization` (voir « Phase 3 » plus bas).
 
 ## Ce qui tourne
 
@@ -299,6 +299,36 @@ heure, `INVALIDATE_REFRESH_TOKENS = true`), le `ForgejoOAuth2Application`
 propriétaire `ForgejoUser` nommé), la règle de `ForgejoNamespacePolicy` qui
 autorise le namespace du portail pour ce kind, et les valeurs du portail.
 
+## Phase 3 : créer une organisation Forgejo
+
+L'offre `forgejo-organization` (exemple : `tests/values-forges.yaml` du chart)
+rend un `ForgejoOrganization` dans `team-<team>` :
+
+- son nom commence par `<team>-` (`names: ["{team}-*"]`) ; `spec.name` reprend
+  `metadata.name` ;
+- `spec.ownerRef` est **posé par le serveur** (`server_set`), jamais un champ :
+  c'est le `ForgejoUser` de `team-<team>` dont `spec.username` vaut le login
+  de la session (casse ignorée), lu avec le jeton de la personne. Aucun →
+  409 `no_forgejo_user`, « Vous n'avez pas de compte Forgejo déclaré dans
+  weebo : demandez à un admin de la team. » ;
+- `server_set` n'est accepté que pour `spec.ownerRef` d'un
+  `ForgejoOrganization` ; toute autre offre qui en a reste `InvalidOffer`.
+
+Le dernier filet est l'opérateur Forgejo (weebo-forgejo, après la version du
+kit qui suit v0.33.0) : `allowedOrganizations` accepte les motifs (`a-*`),
+`allowedUsers` reste en noms exacts, une organisation sans `ownerRef` compte
+`@instance-admin` comme utilisateur, et les noms sont comparés sans casse.
+
+Prérequis weebo-si (`2.argo/helm/catalog-teams`, `forgejoOrganizations.enabled`) :
+`ForgejoOrganization` dans l'AppProject de la team, quota de 5, la
+`ForgejoNamespacePolicy` `catalog-teams` générée avec ses `Deny`, un
+`ForgejoUser` observé par membre (`teams.<team>.members`) et le droit de les
+lister. Tant que ce n'est pas posé, l'offre est fermée `NotInAppProject`.
+
+Retour arrière : éteindre `forgejoOrganizations.enabled` **avant** de revenir à
+un weebo-forgejo antérieur (sinon un `Deny` à motif devient un nom littéral
+qui ne refuse rien).
+
 ## Droits (rendus par le chart)
 
 | Objet | Changement |
@@ -364,8 +394,8 @@ nom seulement.
   que les membres n'ont pas.
 - **Onglet** affiché quand la feature est allumée, même sans offre (la page
   le dit) : savoir s'il existe une offre coûterait une lecture à chaque page.
-- **`server_set`** : accepté et contrôlé, mais une offre qui en a est fermée
-  `InvalidOffer` en phase 1 (le portail ne pose ces champs qu'en phase 3).
+- **`server_set`** : seul `spec.ownerRef` d'un `ForgejoOrganization` est posé
+  par le portail ; toute autre valeur ferme l'offre `InvalidOffer`.
 - **Métriques** : pas de Prometheus dans le dépôt ; les comptes
   ouvertes/fermées et les issues de `render` sont des champs de journal.
 - **Phase 2, issue `login_mismatch`** : la page nomme le login de la
@@ -384,4 +414,19 @@ nom seulement.
 - **Phase 2, métriques** : `portal_selfservice_total` est un champ de journal
   (`action="pull_request"`, `outcome`), comme en phase 1 ; l'alerte
   `invalid_client` reste à brancher sur les journaux.
-- **Raison `NoForgejoUser`** : phase 3, non faite.
+- **Phase 3, `NoForgejoUser`** : refus 409 `no_forgejo_user` au rendu (et
+  `offer_closed` au retour de Forgejo), pas une raison affichée dans la liste
+  des offres : la calculer par team coûterait une lecture de plus par team à
+  chaque page.
+- **Phase 3, règle de casse** (décision 20, renversée par l'exploitant le
+  2026-11-29) : pas de règle CEL sur `spec.name` ni `spec.username`, qui
+  cassait l'adoption des comptes existants (`Alice_X`) ; weebo-forgejo
+  compare les noms d'organisation et d'utilisateur sans casse. `portail-B`
+  est donc accepté comme un nom `portail-*`, et refusé par un `Deny` de
+  `portail-b`.
+- **Phase 3, copie du CRD `ForgejoOrganization`** : pas de test de dérive
+  (la source est dans un autre dépôt) ; à recopier quand weebo-forgejo
+  change ce CRD.
+- **Phase 3, membres** : `teams.<team>.members` de `catalog-teams` est une
+  table `login: utilisateur Kubernetes`, à tenir à la main à côté des
+  `WeeboSiUser`.

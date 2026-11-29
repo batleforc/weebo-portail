@@ -108,6 +108,29 @@ fn offers() -> Vec<Value> {
             teams(),
             json!({ "type": "object", "x-kubernetes-preserve-unknown-fields": true }),
         ),
+        // Phase 3: the server sets `spec.ownerRef`.
+        {
+            let mut name = field("metadata.name", "Nom", "dns-label", true);
+            name["names"] = json!(["{team}-*"]);
+            let mut forgejo_name = field("spec.name", "Nom dans Forgejo", "dns-label", true);
+            forgejo_name["names"] = json!(["{team}-*"]);
+            forgejo_name["same_as"] = json!("metadata.name");
+            let crd: Value = serde_saphyr::from_str(include_str!(
+                "../../domain/tests/fixtures/crds/forgejoorganizations.forgejo.weebo.io.yaml"
+            ))
+            .unwrap();
+            let mut o = offer(
+                "organization",
+                ("forgejo.weebo.io", "ForgejoOrganization"),
+                vec![name, forgejo_name],
+                teams(),
+                crd.pointer("/spec/versions/0/schema/openAPIV3Schema")
+                    .unwrap()
+                    .clone(),
+            );
+            o["spec"]["server_set"] = json!(["spec.ownerRef"]);
+            o
+        },
         // Phase 2: fourteen free texts, to push a flow cookie over 4000 bytes.
         offer(
             "notes",
@@ -167,6 +190,19 @@ fn apiserver(teams: &'static [&'static str], beat: i64, seen: Seen) -> kube::Cli
                 } else {
                     reply(403, status(403, "Forbidden"))
                 }
+            } else if path == "/apis/forgejo.weebo.io/v1alpha1/namespaces/team-weebo/forgejousers" {
+                // Only `Max` (Forgejo's case) is declared, in team-weebo.
+                reply(
+                    200,
+                    json!({ "apiVersion": "forgejo.weebo.io/v1alpha1", "kind": "ForgejoUserList",
+                            "metadata": {}, "items": [
+                        { "apiVersion": "forgejo.weebo.io/v1alpha1", "kind": "ForgejoUser",
+                          "metadata": { "name": "someone", "namespace": "team-weebo" },
+                          "spec": { "username": "someone" } },
+                        { "apiVersion": "forgejo.weebo.io/v1alpha1", "kind": "ForgejoUser",
+                          "metadata": { "name": "max-user", "namespace": "team-weebo" },
+                          "spec": { "username": "Max" } } ] }),
+                )
             } else if path == "/api/v1/namespaces/catalog-public/configmaps/catalog-index" {
                 let at = jiff::Timestamp::now()
                     .checked_sub(jiff::SignedDuration::from_mins(beat))
@@ -420,6 +456,42 @@ async fn closed_and_forged_offers_are_refused() {
         .render(&w.max, json!({ "offer": "ghost", "team": "weebo" }))
         .await;
     assert_eq!((code, out["error"].as_str()), (404, Some("not_found")));
+}
+
+/// RFC 0010 §4.2, decision 11, §6.P.11: the organization is the developer's
+/// (`spec.ownerRef`, set by the server from their `ForgejoUser` of the team),
+/// its name starts with the team's; no `ForgejoUser`, no request; an offer
+/// asking the server for another field is forged.
+#[tokio::test]
+async fn an_organization_is_owned_by_the_developers_forgejo_user() {
+    let w = world(1, true).await;
+    let ask = |team: &str, name: &str| json!({ "offer": "organization", "team": team, "values": { "metadata.name": name } });
+    let (code, out) = w.render(&w.max, ask("weebo", "weebo-sdk")).await;
+    assert_eq!(code, 200, "{out}");
+    let yaml = out["yaml"].as_str().unwrap();
+    assert!(yaml.contains("ownerRef:\n    name: max-user"), "{yaml}");
+    assert!(yaml.contains("name: weebo-sdk"), "{yaml}");
+    assert!(yaml.contains("namespace: team-weebo"), "{yaml}");
+
+    let (code, out) = w.render(&w.max, ask("weebo", "devhub")).await;
+    assert_eq!((code, out["error"].as_str()), (400, Some("invalid_field")));
+    // A sent owner is an unknown value, never the server's.
+    let mut sent = ask("weebo", "weebo-sdk");
+    sent["values"]["spec.ownerRef.name"] = json!("admin");
+    let (code, _) = w.render(&w.max, sent).await;
+    assert_eq!(code, 400);
+
+    // mobile declares no ForgejoUser: the apiserver answers 404 there.
+    let (code, out) = w.render(&w.max, ask("mobile", "mobile-sdk")).await;
+    assert_eq!(
+        (code, out["error"].as_str()),
+        (409, Some("no_forgejo_user"))
+    );
+    let (code, out) = w.render(&w.mobile, ask("mobile", "mobile-sdk")).await;
+    assert_eq!(
+        (code, out["error"].as_str()),
+        (409, Some("no_forgejo_user"))
+    );
 }
 
 /// RFC 0010 §4.3: the offers pass silent for three resyncs → every offer

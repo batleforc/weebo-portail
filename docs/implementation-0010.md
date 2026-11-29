@@ -5,24 +5,37 @@ fichier en entier, puis `docs/rfc/0010-self-service.md` (Accepted).
 
 ## État en une phrase
 
-Branche `feat/rfc-0007-0009` (jamais poussée, commits jusqu'à `7bf6b7a`
-signés) ; **tout ce qui suit est non commité** : refonte de l'accueil,
-« du jour », correctif des CRD, RFC 0010, phases 1 et 2 de la RFC 0010. La
-barrière complète est verte à la fin de la phase 2 (rejouée par
-l'orchestrateur) : `task lint`, `task test`, `task audit`, `task chart:test`,
-`task recu` sans diff ; `cargo clean` fait.
+Tout est commité, signé et poussé le 2026-11-29, **sur des branches, rien
+n'est fusionné ni déployé** :
 
-## Ce qui est fait, non commité
-
-| Bloc | Contenu | Doc |
+| Dépôt | Branche | Commit |
 | --- | --- | --- |
-| Correctif CRD | `crdgen` écrit des bornes entières (`minimum: 0`) ; trivy lit enfin toutes les CRD | — |
-| Mode stub | `task ui:stub` sert l'UI sur des données factices typées (`ui/src/stub/`), serveur de dev seulement | — |
-| Refonte de l'accueil (impeccable) | barre « Aller à… » (Ctrl K), bande « Du jour », file « Ce qui bloque », rail « Mes workspaces », meme du jour, icônes `DotIcon` ; `PRODUCT.md`, `DESIGN.md`, `.impeccable/` | `DESIGN.md` |
-| « Du jour » (serveur) | `[features.daily]`, `GET /api/v1/daily`, images de meme servies en même origine, chart (ConfigMap) | `docs/du-jour.md` |
-| RFC 0010 | `Accepted`, décisions 1 à 24 ; RFC 0007 Q26 amendée (renvoi) | `docs/rfc/0010-self-service.md` |
-| RFC 0010 phase 1 | `SelfServiceOffer`, passe `offers`, routes `offers` et `render`, onglet Self-service, offre `Component`, lien Forgejo `_new`, contrôle `branch-protection` (éteint par défaut) | `docs/self-service.md` |
-| RFC 0010 phase 2 | flux OAuth2 Forgejo (`portal-auth/src/forgejo.rs`), client d'écriture (`portal-http/src/forge.rs`), `POST /self-service/pull-requests`, `/auth/forgejo/callback`, cookie de flux, reprise | `docs/self-service.md` |
+| weebo-portail | `feat/rfc-0007-0009` | phases 1-2 : `056650e`, `7b8d8a6`, `a3ae416`, `c457f99` ; phase 3 : le commit qui porte ce fichier |
+| weebo-operator-kit | `feat/allow-list-patterns` | `ac8f4bc` (`Rule::patterned`, `pattern_matches`) |
+| weebo-forgejo | `feat/organization-patterns` | `8a52ae2` (motifs `organizations`, noms sans casse, `ownerRef` exigé) |
+| weebo-si | `feat/portal-catalog` | `e61cbc50` (tous les lots de la nuit, phases 1 à 3) |
+
+weebo-forgejo vise le kit par `rev = "ac8f4bc…"` (le commit de la branche du
+kit) : à remettre en `tag` quand le kit sera tagué.
+
+## Ordre de livraison
+
+1. weebo-operator-kit : fusionner, `cog bump` (changement cassant pour qui
+   écrit un `Rule { … }` littéral : champ `patterned` à ajouter), tag.
+2. weebo-forgejo : remplacer `rev` par le nouveau `tag` des sept
+   `weebo-kit-*`, `cargo update`, `task test:all`, fusionner, release, image
+   déployée.
+3. weebo-si : fusionner `feat/portal-catalog` dans `develop` **déploie**
+   (Argo CD suit la branche) : faire d'abord les gestes de
+   `docs/rapport-nuit.md`, et vérifier le `[oauth2]` de Forgejo contre Che
+   (voir plus bas). Puis `forgejoOrganizations.enabled: true`,
+   `teams.<team>.members`, et l'offre dans `2.argo/helm/portal/values.yaml`.
+4. weebo-portail : l'offre reste fermée `NotInAppProject` tant que 3 n'est
+   pas posé. Le portail reste sur le kit `v0.33.0` : il évalue sans
+   référence de nom, les motifs ne le concernent pas.
+
+Les autres opérateurs (authentik, batlehub, angos, openbao, stalwart)
+devront ajouter `patterned: BTreeSet::new()` à leurs `Rule` en montant le kit.
 
 ### Écarts avec la RFC 0010, à reporter au §18 quand elle sera « landed »
 
@@ -56,17 +69,26 @@ Phase 2 :
 - Stub : noms `admin-`, `autre-`, `deja-`, `panne-` → refus ou panne ; sinon
   PR n°12.
 
+Phase 3 (détail dans `docs/self-service.md`, « Écarts avec la RFC ») :
+- **Décision 20 renversée par l'exploitant (2026-11-29)** : pas de règle CEL
+  de casse sur `spec.name` / `spec.username` (elle cassait l'adoption de
+  `Alice_X` par l'importer) ; comparaison sans casse dans weebo-forgejo.
+  §6.3, §6.P.11 et la décision 20 de la RFC sont à amender.
+- `NoForgejoUser` est un refus au rendu, pas une raison dans la liste.
+- `members` de `catalog-teams` : table `login: utilisateur Kubernetes`.
+- Pas de test de dérive pour la copie du CRD `ForgejoOrganization`.
+
 ### Non vérifié
 
-- Rien contre le vrai Forgejo, le vrai cluster ni un vrai navigateur ; les
-  réponses Forgejo sont des fixtures écrites d'après la v16.0.7.
-- La revérification (team, offre) entre le clic et le retour : codée, non
-  testée.
-- Si un `ForgejoUser` bot `restricted` peut posséder l'application OAuth2.
-- §6.P.3 (PR fusionnée appliquée par Argo CD) : demande le cluster.
-- Contraste et lecteur d'écran réels.
+- Phases 1 et 2 : rien contre le vrai Forgejo, le vrai cluster ni un vrai
+  navigateur ; la revérification entre le clic et le retour n'est pas testée.
+- Phase 3 : rien sur le cluster ; le sujet `User` du RoleBinding
+  (`labsso:<e-mail>`) vient des tests du portail, pas du cluster ; qu'un
+  `ForgejoUser` observé dans deux namespaces pour le même compte soit accepté
+  par weebo-forgejo ; `task test:all` de weebo-forgejo (e2e kind, live) ; les
+  autres opérateurs contre le nouveau kit.
 
-## Fichiers écrits dans weebo-si (non commités, non appliqués)
+## Fichiers écrits dans weebo-si (commités sur `feat/portal-catalog`, non appliqués)
 
 Lots de la nuit (voir `docs/rapport-nuit.md`), plus :
 - `2.argo/helm/catalog-teams/values.yaml` : étape « protéger `main` ».
@@ -88,82 +110,11 @@ après avoir vérifié que Che supporte des jetons de 5 min. L'Application
 `portal` ne supprime pas : éteindre la feature ne supprime pas l'application
 OAuth2, suppression à la main.
 
+Phase 3 : voir le tableau plus haut.
+
 ## Ce qui reste
 
-1. **Commiter** (l'exploitant signe) : proposé en plusieurs commits.
-2. **Phase 3** : weebo-operator-kit (motifs par dimension déclarée),
-   weebo-forgejo (motifs `organizations`, règle de casse sur `spec.name` et
-   `username`, `ownerRef` exigé, `check_admin_credentials` en noms exacts),
-   chart `catalog-teams` de weebo-si (politique et `Deny` générés, quota,
-   `ForgejoUser`), puis offre `forgejo-organization` et `NoForgejoUser`.
-   **Touche deux autres dépôts : accord de l'exploitant à demander avant de
-   lancer.**
+1. Fusionner et livrer dans l'ordre ci-dessus.
+2. Amender la RFC 0010 (décision 20, §6.3, §6.P.11) puis la passer
+   « Implemented » avec son §18.
 3. Au réveil des RFC 0007-0009 : gestes listés dans `docs/rapport-nuit.md`.
-
-## Messages de commit proposés
-
-À passer avec `git commit -S --signoff -F <fichier>` ; l'exploitant choisit le
-découpage (`git add -p` par bloc) :
-
-```text
-fix(crd): write integral schema bounds so trivy scans the CRDs, and add a stub UI mode
-
-schemars wrote `minimum: 0.0` for unsigned integers; trivy's Kubernetes
-parser rejected catalogbuild, component and workspaceusage and skipped
-them. crdgen now writes integral bounds, and its drift test refuses a float
-bound. `task ui:stub` serves the UI with typed stub answers
-(ui/src/stub/data.ts), dev server only, never bundled.
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-```
-
-```text
-feat(ui): rebuild the home around what blocks me, with a command bar and the daily band
-
-The home page now opens on « Ce qui bloque »: one triaged queue of
-workspaces, failing CI and project checks, à faire in crimson before à
-surveiller in copper, one gesture per row. « Mes workspaces » moves to a
-compact rail with the meme of the day. The header gains « Aller à… », a
-Ctrl K combobox over every project, workspace and brick the viewer can
-read. A « Du jour » band shows the admin's message and its author.
-
-Backend: [features.daily] (message, its author, memes with required alt
-text; no GIF), GET /api/v1/daily behind the session, each listed meme
-served same-origin with a private one-day cache, and the chart values to
-fill it from a ConfigMap. Glyph icons are replaced by DotIcon on the dot
-grid. DESIGN.md records the extension of batlehub-design; PRODUCT.md
-records the product context.
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-```
-
-```text
-docs(rfc): add RFC 0010, self-service, and amend RFC 0007 Q26
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-```
-
-```text
-feat(self-service): offers, render and the Self-service tab (RFC 0010 phase 1)
-
-SelfServiceOffer published by the operator's offers pass (AppProject, CRD
-schema copy, namespace policies via weebo-kit-domain, team repo main
-protection), render validated against the converted CRD schema with
-jsonschema, origin guard and rate limit, the Self-service tab with the
-team choice and the Forgejo new-file link, and the branch-protection check
-behind its own flag. No write anywhere.
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-```
-
-```text
-feat(self-service): open the pull request under the developer's Forgejo identity (RFC 0010 phase 2)
-
-Forgejo OAuth2 flow in portal-auth (state, PKCE, session sub, admin and
-login refusals), a per-flow encrypted cookie, the callback with its own
-timeouts and limits, two writes (file on its own branch, then the pull
-request) with a safe resume, and every outcome shown on the page. The
-token is never stored, logged or returned.
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-```

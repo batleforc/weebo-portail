@@ -2461,7 +2461,7 @@
         "properties": {
           "error": {
             "type": "string",
-            "description": "`team_required`, `not_member`, `invalid_field`, `schema`,\n`offer_closed`, `origin`, `not_found`, `bad_request`,\n`too_many_requests`, `unavailable`, `unauthenticated`, `internal`."
+            "description": "`team_required`, `not_member`, `invalid_field`, `schema`,\n`offer_closed`, `no_forgejo_user`, `origin`, `not_found`, `bad_request`,\n`too_many_requests`, `unavailable`, `unauthenticated`, `internal`."
           },
           "fields": {
             "type": "array",

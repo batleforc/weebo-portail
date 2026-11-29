@@ -378,6 +378,8 @@ function refusalText(code: string, reason: string | undefined): string {
       return s.refused.not_member(t);
     case "offer_closed":
       return s.refused.offer_closed(why(reason ?? "Unknown", t));
+    case "no_forgejo_user":
+      return s.refused.no_forgejo_user;
     case "too_many_requests":
       return s.refused.too_many_requests;
     case "origin":

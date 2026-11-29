@@ -32,7 +32,10 @@ use k8s_openapi::api::authorization::v1::{
 };
 use k8s_openapi::api::core::v1::{ConfigMap, Event, Pod};
 use kube::ResourceExt;
-use kube::api::{Api, ListParams, LogParams, ObjectList, PostParams};
+use kube::api::{
+    Api, ApiResource, DynamicObject, GroupVersionKind, ListParams, LogParams, ObjectList,
+    PostParams,
+};
 use portal_auth::Viewer;
 use secrecy::SecretString;
 
@@ -174,6 +177,34 @@ impl KubeClient {
 
     pub async fn get_offer(&self, name: &str) -> Result<SelfServiceOffer, kube::Error> {
         Api::<SelfServiceOffer>::all(self.0.clone()).get(name).await
+    }
+
+    /// The name of the `ForgejoUser` of `namespace` whose `spec.username`
+    /// is `login` (RFC 0010 §4.2, decision 11), read with the viewer's
+    /// token. Case ignored, as Forgejo and its operator's policy do.
+    // shortcut: one page (100) of a team's ForgejoUsers, paginate if a team outgrows it.
+    pub async fn forgejo_user(
+        &self,
+        namespace: &str,
+        login: &str,
+    ) -> Result<Option<String>, kube::Error> {
+        let users = ApiResource::from_gvk_with_plural(
+            &GroupVersionKind::gvk("forgejo.weebo.io", "v1alpha1", "ForgejoUser"),
+            "forgejousers",
+        );
+        let list = Api::<DynamicObject>::namespaced_with(self.0.clone(), namespace, &users)
+            .list(&ListParams::default().limit(PAGE))
+            .await?;
+        Ok(list
+            .items
+            .into_iter()
+            .find(|u| {
+                u.data
+                    .pointer("/spec/username")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|n| n.eq_ignore_ascii_case(login))
+            })
+            .and_then(|u| u.metadata.name))
     }
 
     /// Whether the viewer reads the team namespace `namespace` (RFC 0010

@@ -81,3 +81,17 @@ selfService:
         - { path: "spec.locations[0].forge", label: "Forge", type: enum, values: [forgejo, github, gitlab], default: forgejo }
         - { path: "spec.locations[0].slug", label: "Dépôt", type: slug, required: true }
         - { path: spec.visibility, label: "Visibilité", type: enum, values: [Team, Public], default: Team }
+    # RFC 0010 phase 3: the server sets spec.ownerRef (the developer's
+    # ForgejoUser of the team); names are bounded to `<team>-…`.
+    - id: forgejo-organization
+      title: "Créer une organisation Forgejo"
+      kind: { group: forgejo.weebo.io, version: v1alpha1, kind: ForgejoOrganization }
+      policy: { group: forgejo.weebo.io, version: v1alpha1, kind: ForgejoNamespacePolicy }
+      file: "selfservice-forgejo-organization-{name}.yaml"
+      server_set: [spec.ownerRef]
+      fields:
+        - { path: metadata.name, label: "Nom", type: dns-label, required: true, names: ["{team}-*"] }
+        - { path: spec.name, label: "Nom dans Forgejo", type: dns-label, required: true, names: ["{team}-*"], same_as: metadata.name }
+        - { path: spec.fullName, label: "Nom complet", type: text }
+        - { path: spec.description, label: "Description", type: text }
+        - { path: spec.visibility, label: "Visibilité", type: enum, values: [public, limited, private], default: private }
