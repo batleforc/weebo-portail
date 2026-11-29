@@ -6,15 +6,15 @@ fichier en entier, puis `docs/rfc/0010-self-service.md` (Accepted).
 ## État en une phrase
 
 Le 2026-11-29 : weebo-portail est **public**, tout est dans `main`, et la
-**v0.1.0** est construite (release en brouillon, à publier). Rien n'est
+**v0.1.0** est publiée (signatures vérifiées). Rien n'est
 déployé sur le SI.
 
 | Dépôt | État |
 | --- | --- |
 | weebo-portail | `main`, tag `v0.1.0` : images `ghcr.io/batleforc/weebo-portail` et `-operator`, chart `oci://ghcr.io/batleforc/charts/weebo-portail`, tous lisibles sans authentification |
 | weebo-operator-kit | `main`, tag `v0.34.0` (`Rule::patterned`, `pattern_matches`) |
-| weebo-forgejo | branche `feat/organization-patterns` (`8a52ae2`, `1f984cd`), kit `v0.34.0` par tag ; à fusionner et publier |
-| weebo-authentik, weebo-batlehub, weebo-angos, weebo-openbao, weebo-stalwart, weebo-si-hardening | branche `chore/kit-v0.34.0` ; à fusionner |
+| weebo-forgejo | `main` (`8a52ae2`, `1f984cd`), kit `v0.34.0` ; **release bloquée** par RUSTSEC-2026-0620 (voir « Ce qui reste ») |
+| weebo-authentik, weebo-batlehub, weebo-angos, weebo-openbao, weebo-stalwart, weebo-si-hardening | `main`, kit `v0.34.0` |
 | weebo-si | branche `feat/portal-catalog` (`e61cbc50`) ; **fusionner dans `develop` déploie** |
 
 Publier une version : `docs/release.md`.
@@ -96,9 +96,16 @@ Phase 3 : voir le tableau plus haut.
 
 ## Ce qui reste
 
-1. Publier le brouillon de la release `v0.1.0` après l'avoir vérifié.
-2. Fusionner les branches `chore/kit-v0.34.0` des opérateurs ; fusionner et
-   publier weebo-forgejo (`task test:all` avant).
+1. **weebo-forgejo, release bloquée** : `task audit` refuse
+   RUSTSEC-2026-0620 (`curve25519-dalek` 4.1.3, publié le 2026-11-29, corrigé
+   en 5.1.0). La chaîne `ssh-key 0.6` → `ed25519-dalek 2` → `curve25519-dalek
+   4` n'a pas de version stable corrigée (`ssh-key 0.7` est en rc). Le défaut
+   ne touche que le backend AVX-512, compilé en nightly seulement pour 4.1.3 ;
+   l'opérateur est compilé en stable et ne fait que générer des clés. À
+   trancher par l'exploitant : exception datée dans `deny.toml`, passage à
+   `ssh-key 0.7.0-rc`, ou attendre. weebo-batlehub porte la même crate.
+2. Une fois tranché : release de weebo-forgejo (workflow `Release`, ou
+   `cog bump --auto` puis push du commit et du tag).
 3. weebo-si, avant de fusionner `feat/portal-catalog` : `terraform apply`
    sur `2.terra/vault`, vérifier `[oauth2]` de Forgejo contre Che (ou le
    retirer de la branche), créer et protéger les dépôts « team », pointer
