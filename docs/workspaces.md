@@ -105,7 +105,8 @@ identités par utilisateur sont usurpées **dans testkit seulement**.
 
 ## Écarts avec la RFC
 
-- **Deux lectures sur cinq** : `get_usage` (CRD `WorkspaceUsage`, lot 8),
+- **Deux lectures sur cinq** : `get_usage` (CRD `WorkspaceUsage`, ajoutée
+  au lot 8, voir [volumes-et-quotas.md](volumes-et-quotas.md)),
   `list_workspace_pods` et `tail_init_log` (« Vérifier le clone », lot 9)
   arrivent avec les contrôles qui les gardent (T5, T7, T9). Le test T4
   borne aujourd'hui le client à deux `GET`.

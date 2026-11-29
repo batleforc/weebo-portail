@@ -16,3 +16,5 @@ corpus/*/*
 !corpus/commit_statuses/*-status.json
 !corpus/commit_statuses/*-check-runs.json
 !corpus/commit_statuses/*-statuses.json
+# RFC 0009 phase 3 seed: a Longhorn Volume as [R4] shows it.
+!corpus/longhorn_volume/*-volume.json

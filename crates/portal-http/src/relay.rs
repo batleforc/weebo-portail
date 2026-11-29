@@ -21,7 +21,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::http::Uri;
-use catalog_api::{CatalogBuild, Component, Resource};
+use catalog_api::{CatalogBuild, Component, Resource, USAGE_NAME, WorkspaceUsage};
 use k8s_openapi::api::authorization::v1::{
     SelfSubjectRulesReview, SelfSubjectRulesReviewSpec, SubjectRulesReviewStatus,
 };
@@ -174,10 +174,9 @@ const EVENT_PAGE: u32 = 250;
 
 /// The workspace reads (RFC 0009 §5.1, threat T4), as the viewer, in the
 /// namespace computed from their token. The token would allow much more in
-/// their namespace (patch, delete, secrets): the limit is here. Phase 1
-/// needs two of the RFC's five reads; `get_usage` (lot 8),
-/// `list_workspace_pods` and `tail_init_log` (lot 9) join with the checks
-/// that guard them.
+/// their namespace (patch, delete, secrets): the limit is here. Three of
+/// the RFC's five reads; `list_workspace_pods` and `tail_init_log` (lot 9)
+/// join with the checks that guard them.
 ///
 /// ```compile_fail
 /// fn escape(c: portal_http::relay::WorkspaceClient) -> kube::Client { c.0 }
@@ -203,6 +202,14 @@ impl WorkspaceClient {
     pub async fn list_events(&self, namespace: &str) -> Result<ObjectList<Event>, kube::Error> {
         Api::<Event>::namespaced(self.0.clone(), namespace)
             .list(&ListParams::default().limit(EVENT_PAGE))
+            .await
+    }
+
+    /// The `WorkspaceUsage` of `namespace` (RFC 0009 §6.2), written by the
+    /// operator; readable by its owner through weebo-si's `user-app`.
+    pub async fn get_usage(&self, namespace: &str) -> Result<WorkspaceUsage, kube::Error> {
+        Api::<WorkspaceUsage>::namespaced(self.0.clone(), namespace)
+            .get(USAGE_NAME)
             .await
     }
 }

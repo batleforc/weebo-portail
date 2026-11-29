@@ -177,6 +177,9 @@ export const messages = {
       outdated: { text: "le devfile suit une version dépassée du contrat de plateforme", gesture: "mettre à jour le devfile" },
       current: { text: "le devfile suit le contrat de plateforme" },
       contractUnknown: { text: "contrat de plateforme inconnu (contrôle pas encore actif)" },
+      almostFull: { text: "le volume est presque plein", gesture: "libérer de l'espace, ou demander un volume plus grand" },
+      room: { text: "le volume a de la place" },
+      noUsage: { text: "remplissage du volume inconnu" },
     },
   },
   dashboard: {
@@ -196,6 +199,10 @@ export const messages = {
       unknown: "État inconnu",
     },
     since: (at: string) => `depuis le ${at}`,
+    // `≈` is shown, « environ » is read (RFC 0009 §11).
+    volume: "volume",
+    approx: "environ",
+    volumeUnknown: "volume : inconnu",
     open: { ide: "Ouvrir", start: "Démarrer" },
     openLabel: {
       ide: (name: string) => `Ouvrir ${name} dans Che (nouvel onglet)`,
@@ -233,6 +240,11 @@ export const messages = {
     endpointAccess: "accès aux endpoints",
     nothing: "rien",
     requestedNote: "Ce que le devfile demande. Ce qui a été accordé, le hardening ne l'écrit pas encore.",
+    volume: "Volume",
+    volumeOf: (size: string) => `de ${size}`,
+    quota: "Quotas du namespace",
+    unknown: "inconnu",
+    noQuota: "aucun quota",
     checks: "Contrôles",
     events: "Événements récents de ses pods",
     noEvents: "Aucun événement récent sur ses pods.",
@@ -302,6 +314,34 @@ export const messages = {
     never: "L'opérateur de catalogue n'a encore rien écrit. Ce que vous voyez peut être incomplet.",
   },
 } as const;
+
+/** Bytes in Gio, one decimal at most: `10 Gio`, `9,3 Gio`. */
+const GIO = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
+
+export function formatGio(bytes: number): string {
+  return `${GIO.format(bytes / 2 ** 30)} Gio`;
+}
+
+const RESOURCES: Record<string, string> = {
+  "requests.storage": "stockage",
+  "requests.cpu": "processeur demandé",
+  "requests.memory": "mémoire demandée",
+  "limits.cpu": "processeur maximal",
+  "limits.memory": "mémoire maximale",
+  pods: "pods",
+  persistentvolumeclaims: "volumes",
+};
+
+/** A quota's resource in words when known, else as the apiserver names it. */
+export function resourceName(resource: string): string {
+  return RESOURCES[resource] ?? resource;
+}
+
+/** A quantity as the apiserver writes it, binary suffixes in French: `100Gi` → `100 Gio`. */
+export function formatQuantity(q: string): string {
+  const m = /^(\d+(?:\.\d+)?)(Ki|Mi|Gi|Ti)$/.exec(q);
+  return m === null ? q : `${m[1] ?? ""} ${(m[2] ?? "").charAt(0)}io`;
+}
 
 /** `29/11 à 21:58`, in the viewer's time zone. */
 export function formatDate(iso: string): string {

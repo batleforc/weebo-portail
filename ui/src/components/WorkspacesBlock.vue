@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // « Mes workspaces », the first block of the home page (RFC 0009 §4.5): one
 // line per workspace, its state in words, since when, its button to Che;
-// under it, the diagnostic's sentence and what is to do or to watch.
+// under it, the diagnostic's sentence and what is to do or to watch, and
+// its volume's filling (« environ », RFC 0009 §4.2), or « inconnu »;
+// nothing when the volumes source is off (no `workspace-volume` check).
 import type { WorkspaceList } from "../client";
 import { diagnosticOf, phraseOf, sortChecks } from "../health";
 import { formatDate, messages } from "../messages";
@@ -52,6 +54,14 @@ const v = messages.checks.value;
               v-if="w.since"
               class="meta"
             >{{ d.since(formatDate(w.since)) }}</span>
+            <span
+              v-if="w.volume"
+              class="meta"
+            >{{ d.volume }} <span aria-hidden="true">≈</span><span class="visually-hidden">{{ d.approx }}</span> {{ w.volume.percent }} %</span>
+            <span
+              v-else-if="w.checks.some((c) => c.name === 'workspace-volume')"
+              class="meta"
+            >{{ d.volumeUnknown }}</span>
             <a
               class="ctl open"
               :href="w.open.url"

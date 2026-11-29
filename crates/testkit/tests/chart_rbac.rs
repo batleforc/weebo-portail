@@ -5,6 +5,10 @@
 //!   else; a user outside the group reads nothing.
 //! - V2 / T6: `catalog-operator-grants` refuses the operator any Role or
 //!   binding beyond catalog reads, even where RBAC would allow it.
+//! - RFC 0009 T9 / §6.P.10: in a workspace namespace the operator may not
+//!   get pods nor secrets, nor create or delete a RoleBinding; it writes its
+//!   own kind only, and `catalog-operator-workspace-usage` bounds that to
+//!   the object `usage` of a labelled workspace namespace.
 
 #![expect(
     clippy::unwrap_used,
@@ -29,6 +33,7 @@ const OPERATOR: &str = "system:serviceaccount:portal:catalog-operator";
 const SA_GROUPS: &[&str] = &["system:serviceaccounts", "system:serviceaccounts:portal"];
 const READER: &str = "labsso:dev@example.com";
 const READERS: &str = "labsso:weebo_user";
+const WORKSPACE_NS: &str = "dev-ws-max";
 
 struct Ask<'a> {
     verb: &'a str,
@@ -81,10 +86,18 @@ async fn cluster_with_chart() -> EnvTestCluster {
         "catalog-unclaimed",
         "catalog-platform",
         "team-weebo",
+        WORKSPACE_NS,
     ] {
         let n = Namespace {
             metadata: ObjectMeta {
                 name: Some(name.into()),
+                labels: (name == WORKSPACE_NS).then(|| {
+                    [(
+                        "hardening.weebo.io/workspace-namespace".to_owned(),
+                        "true".to_owned(),
+                    )]
+                    .into()
+                }),
                 ..Default::default()
             },
             ..Default::default()
@@ -548,6 +561,150 @@ async fn catalog_operator_grants_refuses_anything_but_catalog_reads(cluster: &En
         .unwrap();
 }
 
+/// RFC 0009 §6.P.10 and T9 (rights): `kubectl auth can-i` as the operator
+/// in a workspace namespace. Its own kind yes; pods, secrets, RBAC, any
+/// other write no; and no RBAC write cluster-wide (only team namespaces
+/// bind catalog-operator-rbac).
+async fn the_operator_writes_only_its_kind_in_workspace_namespaces(cluster: &EnvTestCluster) {
+    let admin = cluster.client();
+    for verb in ["create", "patch", "delete"] {
+        assert!(
+            allowed(
+                &admin,
+                OPERATOR,
+                SA_GROUPS,
+                &ask(verb, "catalog.weebo.io", "workspaceusages", WORKSPACE_NS)
+            )
+            .await,
+            "{verb} workspaceusages"
+        );
+    }
+    let rbac = "rbac.authorization.k8s.io";
+    for (verb, group, resource) in [
+        ("get", "", "pods"),
+        ("list", "", "pods"),
+        ("get", "", "secrets"),
+        ("create", rbac, "rolebindings"),
+        ("delete", rbac, "rolebindings"),
+        ("patch", rbac, "rolebindings"),
+        ("create", rbac, "roles"),
+        ("create", "", "configmaps"),
+        ("create", "", "pods"),
+        ("patch", "workspace.devfile.io", "devworkspaces"),
+        ("create", "catalog.weebo.io", "components"),
+        ("create", "catalog.weebo.io", "catalogbuilds"),
+        ("update", "", "resourcequotas"),
+        ("update", "", "namespaces"),
+    ] {
+        assert!(
+            !allowed(
+                &admin,
+                OPERATOR,
+                SA_GROUPS,
+                &ask(verb, group, resource, WORKSPACE_NS)
+            )
+            .await,
+            "{verb} {resource} in {WORKSPACE_NS}"
+        );
+    }
+    for (verb, resource) in [("create", "rolebindings"), ("delete", "roles")] {
+        assert!(
+            !allowed(&admin, OPERATOR, SA_GROUPS, &ask(verb, rbac, resource, "")).await,
+            "{verb} {resource} cluster-wide"
+        );
+    }
+    // Feature off by default: no Longhorn nor quota read.
+    assert!(
+        !allowed(
+            &admin,
+            OPERATOR,
+            SA_GROUPS,
+            &ask("list", "longhorn.io", "volumes", "longhorn")
+        )
+        .await
+    );
+    // Nobody reads a WorkspaceUsage until weebo-si binds the reader.
+    assert!(
+        !allowed(
+            &admin,
+            "labsso:max@weebo.internal",
+            &[READERS],
+            &ask("get", "catalog.weebo.io", "workspaceusages", WORKSPACE_NS)
+        )
+        .await
+    );
+}
+
+fn usage(name: &str) -> kube::api::DynamicObject {
+    serde_json::from_value(serde_json::json!({
+        "apiVersion": "catalog.weebo.io/v1alpha1", "kind": "WorkspaceUsage",
+        "metadata": { "name": name }, "spec": {}
+    }))
+    .unwrap()
+}
+
+fn refused_by(err: kube::Error, policy: &str) {
+    match err {
+        kube::Error::Api(s) => {
+            assert!(s.code == 422 || s.code == 403, "{s:?}");
+            assert!(
+                s.message.contains(policy),
+                "refused, but not by {policy}: {s:?}"
+            );
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+/// T9 (admission): RBAC lets the operator write `workspaceusages` in any
+/// namespace; the policy alone keeps it to `usage` in a labelled workspace
+/// namespace. A team namespace, or another name, is refused.
+async fn catalog_operator_workspace_usage_refuses_other_names_and_namespaces(
+    cluster: &EnvTestCluster,
+) {
+    use kube::api::{ApiResource, DynamicObject, GroupVersionKind};
+    let ar = ApiResource::from_gvk(&GroupVersionKind::gvk(
+        "catalog.weebo.io",
+        "v1alpha1",
+        "WorkspaceUsage",
+    ));
+    let operator = cluster.client_as_user(OPERATOR, SA_GROUPS).await.unwrap();
+    let in_ws: Api<DynamicObject> = Api::namespaced_with(operator.clone(), WORKSPACE_NS, &ar);
+    let in_team: Api<DynamicObject> = Api::namespaced_with(operator, "team-weebo", &ar);
+    // The policy loads asynchronously: wait for its first refusal.
+    let mut first = None;
+    for _ in 0..50 {
+        match in_ws.create(&PostParams::default(), &usage("other")).await {
+            Err(e) => {
+                first = Some(e);
+                break;
+            }
+            Ok(_) => {
+                Api::<DynamicObject>::namespaced_with(cluster.client(), WORKSPACE_NS, &ar)
+                    .delete("other", &Default::default())
+                    .await
+                    .unwrap();
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+        }
+    }
+    let policy = "catalog-operator-workspace-usage";
+    refused_by(first.expect("the policy never refused"), policy);
+    refused_by(
+        in_team
+            .create(&PostParams::default(), &usage("usage"))
+            .await
+            .unwrap_err(),
+        policy,
+    );
+    // The one admitted write, then its deletion.
+    in_ws
+        .create(&PostParams::default(), &usage("usage"))
+        .await
+        .unwrap();
+    in_ws.delete("usage", &Default::default()).await.unwrap();
+}
+
 /// One apiserver for every check (an envtest start costs seconds).
 #[tokio::test]
 async fn the_chart_rbac_holds_on_a_real_apiserver() {
@@ -556,4 +713,6 @@ async fn the_chart_rbac_holds_on_a_real_apiserver() {
     the_public_readers_group_reads_catalog_public_only(&cluster).await;
     the_operator_account_is_bounded(&cluster).await;
     catalog_operator_grants_refuses_anything_but_catalog_reads(&cluster).await;
+    the_operator_writes_only_its_kind_in_workspace_namespaces(&cluster).await;
+    catalog_operator_workspace_usage_refuses_other_names_and_namespaces(&cluster).await;
 }

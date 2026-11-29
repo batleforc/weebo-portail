@@ -1,9 +1,12 @@
-//! « Mes workspaces » (RFC 0009 phases 1 and 2), without I/O: the
+//! « Mes workspaces » (RFC 0009 phases 1 to 3), without I/O: the
 //! workspace namespace of a viewer, the state and the personal checks of a
 //! workspace, the diagnostics drawn from its message and events, what its
-//! devfile asks for, and where its button goes. Nothing here is stored:
+//! devfile asks for, where its button goes, and (phase 3) its volume's
+//! filling and the namespace's quotas from the `WorkspaceUsage` the
+//! operator writes. Nothing here is stored:
 //! everything is computed per request, for the workspace's owner (§7.2).
 
+use catalog_api::WorkspaceUsageStatus;
 use jiff::{SignedDuration, Timestamp};
 use k8s_openapi::api::core::v1::Event;
 use kube::{CustomResource, ResourceExt};
@@ -83,7 +86,36 @@ pub struct Dashboard {
     che_url: String,
     che_host: String,
     dormant_after: SignedDuration,
+    /// `workspace-volume` watches past this filling, in `(0, 1]`.
+    volume_watch: f64,
 }
+
+/// What the portal knows of a namespace's volumes and quotas (RFC 0009
+/// §4.1, §4.3), from its `WorkspaceUsage` and the index's `longhorn` beat.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Usage {
+    /// No `longhorn` beat: the operator's feature is off. No filling is
+    /// shown and `workspace-volume` does not exist.
+    Off,
+    /// No readable `WorkspaceUsage`, an unreadable index, or a beat older
+    /// than an hour: « inconnu ».
+    Unknown,
+    Known(WorkspaceUsageStatus),
+}
+
+impl Usage {
+    fn known(&self) -> Option<&WorkspaceUsageStatus> {
+        match self {
+            Self::Known(u) => Some(u),
+            Self::Off | Self::Unknown => None,
+        }
+    }
+}
+
+/// The DevWorkspace Operator's PVC names (`storage-<devworkspaceId>` per
+/// workspace, `claim-devworkspace` shared by a namespace's workspaces).
+const PER_WORKSPACE_PVC: &str = "storage-";
+const COMMON_PVC: &str = "claim-devworkspace";
 
 impl Dashboard {
     /// `None` when the section is absent or `enabled = false`.
@@ -102,6 +134,7 @@ impl Dashboard {
             che_url,
             che_host,
             dormant_after: c.dormant_after()?,
+            volume_watch: c.volume_watch,
         }))
     }
 
@@ -148,12 +181,14 @@ impl Dashboard {
             .is_some_and(|host| host == self.che_host)
     }
 
-    /// One line of the block (`events`: the namespace's, most recent first).
+    /// One line of the block (`events`: the namespace's, most recent first;
+    /// `usage`: the namespace's `WorkspaceUsage`, `None` when unknown).
     pub fn summary(
         &self,
         dw: &DevWorkspace,
         namespace: &str,
         events: &[Event],
+        usage: &Usage,
         now: Timestamp,
     ) -> Workspace {
         let status = dw.status.as_ref();
@@ -162,16 +197,22 @@ impl Dashboard {
         let since = since_of(dw);
         let message = status.and_then(|s| s.message.clone());
         let own = events_of(dw, events);
+        let volume = volume_of(dw, usage.known());
+        let mut checks = vec![
+            failed_check(state),
+            self.dormant_check(state, since, now),
+            contract_check(dw),
+        ];
+        if *usage != Usage::Off {
+            checks.push(self.volume_check(volume.as_ref()));
+        }
         Workspace {
             name: dw.name_any(),
             phase,
             state,
             since: since.map(|t| t.to_string()),
-            checks: vec![
-                failed_check(state),
-                self.dormant_check(state, since, now),
-                contract_check(dw),
-            ],
+            checks,
+            volume,
             diagnostics: diagnostics(message.as_deref(), &own),
             message,
             open: self.open_link(dw, namespace),
@@ -201,19 +242,47 @@ impl Dashboard {
         check("workspace-dormant", value, reason, message)
     }
 
+    /// `workspace-volume` (§4.2): to watch past `volume_watch`, unknown
+    /// without a reading. The filling is Longhorn's allocated blocks, an
+    /// « environ ».
+    fn volume_check(&self, volume: Option<&WorkspaceVolume>) -> ProjectCheck {
+        let (value, reason, message) = match volume {
+            None => (CheckState::Unknown, "NoUsage", String::new()),
+            Some(v) if f64::from(v.percent) > self.volume_watch * 100.0 => (
+                CheckState::Watch,
+                "AlmostFull",
+                format!("about {} %", v.percent),
+            ),
+            Some(v) => (CheckState::Ok, "Room", format!("about {} %", v.percent)),
+        };
+        check("workspace-volume", value, reason, message)
+    }
+
     /// The detail page: the line, plus what the hardening wrote, what the
-    /// devfile asks for, and the workspace's recent events.
+    /// devfile asks for, the namespace's quotas, and the workspace's recent
+    /// events.
     pub fn detail(
         &self,
         dw: &DevWorkspace,
         namespace: &str,
         events: &[Event],
+        usage: &Usage,
         now: Timestamp,
     ) -> WorkspaceDetail {
         let annotations = dw.annotations();
         let note = |key: &str| annotations.get(key).cloned();
         WorkspaceDetail {
-            workspace: self.summary(dw, namespace, events, now),
+            workspace: self.summary(dw, namespace, events, usage, now),
+            quota: usage.known().map(|u| {
+                u.quota
+                    .iter()
+                    .map(|q| QuotaLine {
+                        resource: q.resource.clone(),
+                        used: q.used.clone(),
+                        hard: q.hard.clone(),
+                    })
+                    .collect()
+            }),
             namespace: namespace.to_owned(),
             contract_reason: note(CONTRACT_REASON),
             dwoc_pin: note(DWOC_PIN),
@@ -305,11 +374,39 @@ pub struct Workspace {
     pub since: Option<String>,
     /// The cluster's message, as is (shown to its owner only, threat T10).
     pub message: Option<String>,
-    /// `workspace-failed`, `workspace-dormant`, `workspace-contract`.
-    /// Personal: in no project's health (§4.2).
+    /// `workspace-failed`, `workspace-dormant`, `workspace-contract`, and
+    /// `workspace-volume` unless the volumes source is off. Personal: in no
+    /// project's health (§4.2).
     pub checks: Vec<ProjectCheck>,
+    /// Its volume, from the `WorkspaceUsage`; absent when unknown (no
+    /// object, a `longhorn` beat older than an hour, or no PVC of its own).
+    pub volume: Option<WorkspaceVolume>,
     pub diagnostics: Vec<Diagnostic>,
     pub open: OpenLink,
+}
+
+/// A workspace's volume (RFC 0009 §6.2): Longhorn's allocated blocks, an
+/// « environ » of the filling.
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceVolume {
+    pub pvc: String,
+    /// Bytes.
+    pub size: u64,
+    /// Rounded to the percent; above 100 with snapshots.
+    pub percent: u32,
+}
+
+/// One resource of the namespace's quotas, as the apiserver writes it.
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaLine {
+    /// `requests.storage`, `pods`…
+    pub resource: String,
+    /// `20Gi`.
+    pub used: String,
+    /// `100Gi`.
+    pub hard: String,
 }
 
 /// What the devfile asks for; what was granted is the hardening's to write
@@ -346,6 +443,8 @@ pub struct WorkspaceDetail {
     /// `hardening.weebo.io/image-rewrite`, as written.
     pub image_rewrite: Option<String>,
     pub requested: Requested,
+    /// The namespace's quotas; absent when unknown or off.
+    pub quota: Option<Vec<QuotaLine>>,
     /// The recent events about its pods, most recent first.
     pub events: Vec<WorkspaceEvent>,
 }
@@ -405,6 +504,28 @@ fn contract_check(dw: &DevWorkspace) -> ProjectCheck {
             String::new(),
         ),
     }
+}
+
+/// The workspace's own volume: its per-workspace PVC, else the namespace's
+/// common one (hypothesis: the DevWorkspace Operator's default names).
+fn volume_of(dw: &DevWorkspace, usage: Option<&WorkspaceUsageStatus>) -> Option<WorkspaceVolume> {
+    let volumes = &usage?.volumes;
+    let id = dw
+        .status
+        .as_ref()
+        .and_then(|s| s.devworkspace_id.as_deref())
+        .filter(|id| !id.is_empty());
+    let own = id.and_then(|id| {
+        volumes
+            .iter()
+            .find(|v| v.pvc.strip_prefix(PER_WORKSPACE_PVC) == Some(id))
+    });
+    own.or_else(|| volumes.iter().find(|v| v.pvc == COMMON_PVC))
+        .map(|v| WorkspaceVolume {
+            pvc: v.pvc.clone(),
+            size: v.size,
+            percent: v.percent,
+        })
 }
 
 /// The last change known: the latest condition, or Che's timestamp.

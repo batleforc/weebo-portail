@@ -1,6 +1,7 @@
 //! CRDs envtest has no operator for: Argo CD's `Application`, the
 //! hardening's `WeeboSiUser`/`WeeboSiTeam`, weebo-forgejo's
-//! `ForgejoRepository`. Schemaless (`x-kubernetes-preserve-unknown-fields`):
+//! `ForgejoRepository`; reduced copies of the DevWorkspace Operator's
+//! `DevWorkspace` and Longhorn's `Volume`. Schemaless (`x-kubernetes-preserve-unknown-fields`):
 //! the tests write what those operators' objects hold.
 
 use std::time::Duration;
@@ -82,6 +83,14 @@ pub async fn install_devworkspace(admin: &Client) -> Result<(), CrdError> {
         "DevWorkspace",
     )
     .await
+}
+
+/// Longhorn's `Volume` (`longhorn.io/v1beta2`), from the reduced copy in
+/// `fixtures/crd/` (typed size fields, status subresource).
+pub async fn install_longhorn(admin: &Client) -> Result<(), CrdError> {
+    let crd: CustomResourceDefinition =
+        serde_saphyr::from_str(include_str!("../fixtures/crd/volumes.longhorn.io.yaml"))?;
+    serve(admin, &crd, "longhorn.io", "v1beta2", "Volume").await
 }
 
 /// `WeeboSiUser`, `WeeboSiTeam` (cluster-wide) and `ForgejoRepository`.

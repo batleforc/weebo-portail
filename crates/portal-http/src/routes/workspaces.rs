@@ -1,14 +1,16 @@
 //! `/api/v1/me/workspaces`: the viewer's Che workspaces (RFC 0009 §4.4).
 //! **No route takes a namespace**: it is computed from the token's
 //! `preferred_username` (threat T1), and every read goes to the apiserver
-//! with the viewer's token through the two reads of
-//! [`WorkspaceClient`]. Off (`404`) unless `[features.dashboard]` is on.
+//! with the viewer's token through the reads of [`WorkspaceClient`] (and
+//! the catalog index, for the `longhorn` beat). Off (`404`) unless
+//! `[features.dashboard]` is on.
 
 use std::collections::BTreeSet;
 
 use axum::Json;
 use axum::extract::{Path, State};
-use jiff::Timestamp;
+use catalog_api::SOURCE_LONGHORN;
+use jiff::{SignedDuration, Timestamp};
 use k8s_openapi::api::core::v1::Event;
 use kube::ResourceExt;
 use portal_auth::Viewer;
@@ -16,7 +18,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::AppState;
-use crate::dashboard::{Dashboard, DevWorkspace, Workspace, WorkspaceDetail, recent_events};
+use crate::dashboard::{Dashboard, DevWorkspace, Usage, Workspace, WorkspaceDetail, recent_events};
 use crate::error::{ApiError, ErrorBody};
 use crate::relay::WorkspaceClient;
 use crate::routes::api::read_index;
@@ -48,15 +50,32 @@ fn client(state: &AppState, viewer: &Viewer) -> Result<WorkspaceClient, ApiError
     })
 }
 
-/// The workspaces and the 50 most recent events of `namespace`, both read
-/// with the viewer's token. A refused listing reads as « none ».
-async fn read(
-    client: &WorkspaceClient,
-    namespace: &str,
-) -> Result<(Vec<DevWorkspace>, bool, Vec<Event>), ApiError> {
-    let (workspaces, events) = tokio::join!(
+/// Past this age the `longhorn` beat dates nothing: the filling is
+/// « inconnu » (RFC 0009 §4.3).
+const USAGE_MAX_AGE: SignedDuration = SignedDuration::from_hours(1);
+
+/// What one read of a workspace namespace gives.
+struct Read {
+    items: Vec<DevWorkspace>,
+    truncated: bool,
+    events: Vec<Event>,
+    usage: Usage,
+}
+
+/// The workspaces, the 50 most recent events and the `WorkspaceUsage` of
+/// `namespace`, read with the viewer's token, and the catalog index (its
+/// `longhorn` beat), also with the viewer's token. A refused listing reads
+/// as « none ». No `longhorn` beat: the source is off; a beat older than an
+/// hour, an unreadable index, or a refused or absent `WorkspaceUsage`:
+/// « unknown ».
+async fn read(state: &AppState, viewer: &Viewer, namespace: &str) -> Result<Read, ApiError> {
+    let client = client(state, viewer)?;
+    let catalog = crate::routes::projects::client(state, viewer)?;
+    let (workspaces, events, usage, index) = tokio::join!(
         client.list_devworkspaces(namespace),
-        client.list_events(namespace)
+        client.list_events(namespace),
+        client.get_usage(namespace),
+        read_index(&catalog, &state.public_namespace)
     );
     let (items, truncated) = match workspaces {
         Ok(list) => {
@@ -75,7 +94,23 @@ async fn read(
             Vec::new()
         }
     };
-    Ok((items, truncated, events))
+    let usage = match (index, usage) {
+        (Some(i), _) if !i.heartbeat.contains_key(SOURCE_LONGHORN) => Usage::Off,
+        (Some(i), Ok(u)) if i.beat_within(SOURCE_LONGHORN, Timestamp::now(), USAGE_MAX_AGE) => {
+            Usage::Known(u.status.unwrap_or_default())
+        }
+        (_, Err(e)) => {
+            refused_or(&e)?;
+            Usage::Unknown
+        }
+        _ => Usage::Unknown,
+    };
+    Ok(Read {
+        items,
+        truncated,
+        events,
+        usage,
+    })
 }
 
 /// The viewer's workspaces, read in their own namespace with their token
@@ -105,11 +140,13 @@ pub async fn list_workspaces(
             truncated: false,
         }));
     };
-    let (items, truncated, events) = read(&client(&state, &viewer)?, &namespace).await?;
+    let read = read(&state, &viewer, &namespace).await?;
     let now = Timestamp::now();
-    let mut items: Vec<Workspace> = items
+    let truncated = read.truncated;
+    let mut items: Vec<Workspace> = read
+        .items
         .iter()
-        .map(|dw| dash.summary(dw, &namespace, &events, now))
+        .map(|dw| dash.summary(dw, &namespace, &read.events, &read.usage, now))
         .collect();
     items.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(Json(WorkspaceList {
@@ -147,12 +184,19 @@ pub async fn get_workspace(
     let namespace = dash
         .namespace_for(viewer.username.as_deref())
         .ok_or(ApiError::NotFound)?;
-    let (items, _, events) = read(&client(&state, &viewer)?, &namespace).await?;
-    let dw = items
+    let read = read(&state, &viewer, &namespace).await?;
+    let dw = read
+        .items
         .iter()
         .find(|dw| dw.name_any() == name)
         .ok_or(ApiError::NotFound)?;
-    Ok(Json(dash.detail(dw, &namespace, &events, Timestamp::now())))
+    Ok(Json(dash.detail(
+        dw,
+        &namespace,
+        &read.events,
+        &read.usage,
+        Timestamp::now(),
+    )))
 }
 
 /// One failing status on the default branch of a project of the viewer's

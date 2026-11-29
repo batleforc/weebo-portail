@@ -4,6 +4,7 @@
 
 pub mod components;
 pub mod technologies;
+pub mod usage;
 
 use std::collections::BTreeSet;
 use std::future::Future;
@@ -59,6 +60,7 @@ pub struct CatalogPass<A, C> {
     settings: ArgocdSettings,
     index: Option<CatalogIndex>,
     resync_seconds: u64,
+    retired: Vec<String>,
 }
 
 impl<A: ApplicationSource, C: CatalogStore> CatalogPass<A, C> {
@@ -69,7 +71,16 @@ impl<A: ApplicationSource, C: CatalogStore> CatalogPass<A, C> {
             settings,
             index: None,
             resync_seconds,
+            retired: Vec::new(),
         }
+    }
+
+    /// A source switched off: its beat is removed from the index, so its
+    /// readers tell « off » from « late » (RFC 0009 §4.1: `longhorn`).
+    #[must_use]
+    pub fn without_beat(mut self, source: &str) -> Self {
+        self.retired.push(source.to_owned());
+        self
     }
 
     /// One pass: the Applications become bricks, bricks whose Application is
@@ -127,6 +138,9 @@ impl<A: ApplicationSource, C: CatalogStore> CatalogPass<A, C> {
         }
         for beat in beats {
             index.heartbeat.insert(beat.clone(), now);
+        }
+        for source in &self.retired {
+            index.heartbeat.remove(source);
         }
         match self.store.team_namespaces().await {
             Ok(mut teams) => {
@@ -271,6 +285,23 @@ mod tests {
         assert_eq!(index.heartbeat["argocd"], at("2026-11-29T21:10:00Z"));
         assert_eq!(index.team_namespaces, vec!["team-weebo".to_owned()]);
         assert_eq!(index.resync_seconds, 600);
+    }
+
+    /// RFC 0009 §4.1: a source switched off loses its beat.
+    #[tokio::test]
+    async fn a_retired_source_loses_its_beat() {
+        let store = FakeStore::default();
+        let mut index = CatalogIndex::default();
+        index
+            .heartbeat
+            .insert("longhorn".into(), at("2026-11-29T21:00:00Z"));
+        *store.index.lock().unwrap() = Some(index);
+        let apps = Apps(Mutex::new(Ok(vec![])));
+        let mut pass = CatalogPass::new(&apps, &store, settings(), 600).without_beat("longhorn");
+        pass.run(at("2026-11-29T21:10:00Z"), &[]).await;
+        let index = store.index.lock().unwrap().clone().unwrap();
+        assert!(!index.heartbeat.contains_key("longhorn"));
+        assert!(index.heartbeat.contains_key("argocd"));
     }
 
     /// A failing source keeps its old beat (the banner then shows), even

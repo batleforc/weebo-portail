@@ -164,7 +164,9 @@ pub async fn declare(
 /// rights Che and weebo-si's `user-app` give its owner: a `RoleBinding` to
 /// the owner's `labsso:<e-mail>` towards a role as wide as Che's (RFC 0009
 /// [R1]: patch devworkspaces, delete pods, read secrets and logs). The
-/// portal must do less with that token than it allows.
+/// portal must do less with that token than it allows. And, as weebo-si's
+/// `user-app` lays it (RFC 0009 §6.2, decision V1), a `RoleBinding` of the
+/// owner to the chart's `workspace-usage-reader`.
 pub async fn workspaces(cluster: &EnvTestCluster) {
     let admin = cluster.client();
     let ns: Namespace = serde_json::from_value(json!({ "metadata": {
@@ -193,16 +195,24 @@ pub async fn workspaces(cluster: &EnvTestCluster) {
         .await
         .unwrap();
     for (ns, user) in [("dev-ws-max", MAX), ("dev-ws-mobile-test", MOBILE)] {
-        let rb: RoleBinding = serde_json::from_value(json!({
-            "metadata": { "name": "che-devworkspace" },
-            "roleRef": { "apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole",
-                         "name": "che-cheworkspaces-devworkspace-clusterrole" },
-            "subjects": [{ "apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": user }]
-        }))
-        .unwrap();
-        Api::<RoleBinding>::namespaced(admin.clone(), ns)
-            .create(&PostParams::default(), &rb)
-            .await
+        for (name, role) in [
+            (
+                "che-devworkspace",
+                "che-cheworkspaces-devworkspace-clusterrole",
+            ),
+            ("workspace-usage-reader", "workspace-usage-reader"),
+        ] {
+            let rb: RoleBinding = serde_json::from_value(json!({
+                "metadata": { "name": name },
+                "roleRef": { "apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole",
+                             "name": role },
+                "subjects": [{ "apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": user }]
+            }))
             .unwrap();
+            Api::<RoleBinding>::namespaced(admin.clone(), ns)
+                .create(&PostParams::default(), &rb)
+                .await
+                .unwrap();
+        }
     }
 }

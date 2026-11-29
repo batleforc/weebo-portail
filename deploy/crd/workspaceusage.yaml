@@ -1,0 +1,106 @@
+{
+  "apiVersion": "apiextensions.k8s.io/v1",
+  "kind": "CustomResourceDefinition",
+  "metadata": {
+    "name": "workspaceusages.catalog.weebo.io"
+  },
+  "spec": {
+    "group": "catalog.weebo.io",
+    "names": {
+      "kind": "WorkspaceUsage",
+      "plural": "workspaceusages",
+      "singular": "workspaceusage"
+    },
+    "scope": "Namespaced",
+    "versions": [
+      {
+        "name": "v1alpha1",
+        "schema": {
+          "openAPIV3Schema": {
+            "description": "Auto-generated derived type for WorkspaceUsageSpec via `CustomResource`",
+            "properties": {
+              "spec": {
+                "description": "What a workspace namespace's owner cannot read themselves (RFC 0009\n§5.2): the filling of its Longhorn volumes and its quotas. Written by\nthe operator, named `usage`, read with the owner's token through the\n`RoleBinding` weebo-si's `user-app` lays (decision V1). Its reading\ntime is the `longhorn` beat of the index, not a field: it is rewritten\nonly when it changes (V4).",
+                "type": "object"
+              },
+              "status": {
+                "nullable": true,
+                "properties": {
+                  "quota": {
+                    "items": {
+                      "description": "One resource of a `ResourceQuota` of the namespace, its quantities as\nthe apiserver writes them (`20Gi`, `100Gi`).",
+                      "properties": {
+                        "hard": {
+                          "maxLength": 64,
+                          "type": "string"
+                        },
+                        "resource": {
+                          "maxLength": 253,
+                          "type": "string"
+                        },
+                        "used": {
+                          "maxLength": 64,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "hard",
+                        "resource",
+                        "used"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 32,
+                    "type": "array"
+                  },
+                  "volumes": {
+                    "items": {
+                      "description": "One Longhorn volume bound to a PVC of the namespace. Its filling is\nLonghorn's allocated blocks, not the file system's free space: the page\nsays « environ » (RFC 0009 §4.2). Only the rounded percent is kept: the\nallocated bytes move at every write, and would rewrite the object at\nevery pass (V4).",
+                      "properties": {
+                        "percent": {
+                          "description": "Allocated bytes over `size`, rounded to the percent (above 100 with snapshots).",
+                          "format": "uint32",
+                          "minimum": 0.0,
+                          "type": "integer"
+                        },
+                        "pvc": {
+                          "maxLength": 253,
+                          "type": "string"
+                        },
+                        "size": {
+                          "description": "Bytes.",
+                          "format": "uint64",
+                          "minimum": 0.0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "percent",
+                        "pvc",
+                        "size"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 32,
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "spec"
+            ],
+            "title": "WorkspaceUsage",
+            "type": "object"
+          }
+        },
+        "served": true,
+        "storage": true,
+        "subresources": {
+          "status": {}
+        }
+      }
+    ]
+  }
+}

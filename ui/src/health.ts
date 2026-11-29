@@ -117,6 +117,12 @@ function workspacePhrase(check: ProjectCheck): { text: string; gesture?: string 
     case "workspace-contract/Unknown":
     case "workspace-contract/NotWritten":
       return w.contractUnknown;
+    case "workspace-volume/AlmostFull":
+      return w.almostFull;
+    case "workspace-volume/Room":
+      return w.room;
+    case "workspace-volume/NoUsage":
+      return w.noUsage;
   }
   return undefined;
 }

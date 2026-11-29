@@ -8,6 +8,9 @@
 # ForgejoRepository mirrors cluster-wide, write the status of the
 # Components and patch them (the finalizer of a public copy, phase 3: the
 # policy catalog-operator-components refuses any other change); write the
+# WorkspaceUsage of each workspace namespace (RFC 0009, bounded by the
+# policy catalog-operator-workspace-usage) and read the Longhorn volumes and
+# the quotas when workspaceUsage is on; write the
 # catalog in the two catalog namespaces; patch the index ConfigMap by name. RBAC is written only where a team namespace
 # binds catalog-operator-rbac (weebo-si), and every Role or binding it
 # could ever create is bounded by catalog-operator-grants (admission.yaml).
@@ -67,6 +70,25 @@ rules:
   - apiGroups: [hardening.weebo.io]
     resources: [weebosiusers, weebositeams]
     verbs: [get, list, watch]
+  # RFC 0009 §6.2: its own kind, in the workspace namespaces. RBAC cannot
+  # name them; catalog-operator-workspace-usage (admission.yaml) bounds it
+  # to the object `usage` of a labelled workspace namespace. No other write
+  # there, and no Role nor RoleBinding anywhere but the team namespaces
+  # (threat T9). Granted even off: the sweep deletes them.
+  - apiGroups: [catalog.weebo.io]
+    resources: [workspaceusages]
+    verbs: [get, list, watch, create, patch, update, delete]
+  - apiGroups: [catalog.weebo.io]
+    resources: [workspaceusages/status]
+    verbs: [get, patch, update]
+  {{- if .Values.operator.workspaceUsage.enabled }}
+  - apiGroups: [longhorn.io]
+    resources: [volumes]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [resourcequotas]
+    verbs: [get, list, watch]
+  {{- end }}
   {{- if .Values.operator.forgejoCr.enabled }}
   - apiGroups: [forgejo.weebo.io]
     resources: [forgejorepositories]

@@ -113,3 +113,18 @@ subjects:
   - apiGroup: rbac.authorization.k8s.io
     kind: Group
     name: {{ required "catalog.platformOwnerGroup is required" .Values.catalog.platformOwnerGroup | quote }}
+---
+# RFC 0009 §6.2 (decision V1): reading a workspace namespace's
+# WorkspaceUsage. Never bound by this chart nor by the operator: weebo-si's
+# user-app binds it to each user in their own dev-ws-<username>, as it
+# already binds Che's roles. Without that binding nobody reads it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: workspace-usage-reader
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [catalog.weebo.io]
+    resources: [workspaceusages]
+    verbs: [get, list]

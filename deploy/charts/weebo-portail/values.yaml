@@ -75,6 +75,16 @@ operator:
   build:
     enabled: false
     lintContexts: [lint, clippy, eslint, fmt]
+  # RFC 0009 phase 3: one WorkspaceUsage (named usage) per workspace
+  # namespace, the ones labelled hardening.weebo.io/workspace-namespace:
+  # "true": the filling of its Longhorn volumes (longhornNamespace) and its
+  # quotas, which its owner cannot read. The owner reads it with their own
+  # token through the RoleBinding to workspace-usage-reader that weebo-si's
+  # user-app lays (decision V1); the operator grants nothing. No egress
+  # added (the apiserver only). Off: every WorkspaceUsage is swept.
+  workspaceUsage:
+    enabled: false
+    longhornNamespace: longhorn
   logLevel: info
   resources:
     requests: { cpu: 10m, memory: 64Mi }

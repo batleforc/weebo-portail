@@ -11,4 +11,5 @@ Every project keeps its documentation here, either as plain markdown or as a
 - [GitHub, GitLab et le public (lot 5)](forges-et-public.md)
 - [Les technologies (lot 6)](technologies.md)
 - [Build et accès par onglet (lot 7)](build-et-onglets.md)
+- [Volumes et quotas (lot 8)](volumes-et-quotas.md)
 - [Plan d'implémentation](plan-implementation.md), [rapport de nuit](rapport-nuit.md)

@@ -76,6 +76,12 @@ eol_grace = {{ .eolGrace | quote }}
 enabled = true
 lint_contexts = {{ .Values.operator.build.lintContexts | toJson }}
 {{- end }}
+{{- if .Values.operator.workspaceUsage.enabled }}
+
+[features.workspace_usage]
+enabled = true
+longhorn_namespace = {{ .Values.operator.workspaceUsage.longhornNamespace | quote }}
+{{- end }}
 {{- end }}
 
 {{/* The portal's TOML (RFC 0007 §4.1); secrets are files, never values. */}}

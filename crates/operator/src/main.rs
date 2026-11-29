@@ -6,6 +6,8 @@
 //! `[features.technologies]`, the technologies of the projects and their
 //! end of life. RFC 0008 phase 3: with `[features.build]`, the statuses of
 //! the head commits in `CatalogBuild`s, and the Build rights of `tabs`.
+//! RFC 0009 phase 3: with `[features.workspace_usage]`, one
+//! `WorkspaceUsage` per workspace namespace (Longhorn volumes, quotas).
 //! Usage: `catalog-operator [--config <file.toml>]` (default
 //! `/etc/catalog-operator/config.toml`), `catalog-operator --version`.
 
@@ -19,10 +21,12 @@ use catalog_adapters_outbound::eol::EndOfLife;
 use catalog_adapters_outbound::forgejo::{ForgeToken, ForgejoForge};
 use catalog_adapters_outbound::github::{AppKey, GithubForge, api_url};
 use catalog_adapters_outbound::gitlab::GitlabForge;
+use catalog_adapters_outbound::usage::KubeUsage;
 use catalog_adapters_outbound::{AnyForge, ArgoApplications, FIELD_MANAGER, KubeCatalog};
 use catalog_application::CatalogPass;
 use catalog_application::components::{BuildSettings, ComponentPass, ForgeEntry, Mirrors};
 use catalog_application::technologies::{EolSettings, Technologies};
+use catalog_application::usage::UsagePass;
 use catalog_domain::ArgocdSettings;
 use catalog_domain::component::ForgeView;
 use jiff::SignedDuration;
@@ -111,6 +115,46 @@ struct Features {
     forgejo_cr: Option<ForgejoCrFeature>,
     technologies: Option<TechnologiesFeature>,
     build: Option<BuildFeature>,
+    workspace_usage: Option<WorkspaceUsageFeature>,
+}
+
+/// `[features.workspace_usage]` (RFC 0009 §4.1).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkspaceUsageFeature {
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default = "default_longhorn_namespace")]
+    longhorn_namespace: String,
+}
+
+fn default_longhorn_namespace() -> String {
+    "longhorn".into()
+}
+
+/// The Longhorn namespace when the feature is on; `None` off (the pass
+/// then sweeps). Closed at start: a namespace that is no DNS label.
+fn usage_settings(config: &Config) -> anyhow::Result<Option<String>> {
+    let Some(u) = config
+        .features
+        .workspace_usage
+        .as_ref()
+        .filter(|u| u.enabled)
+    else {
+        return Ok(None);
+    };
+    let ns = &u.longhorn_namespace;
+    let label = !ns.is_empty()
+        && ns.len() <= 63
+        && ns
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !ns.starts_with('-')
+        && !ns.ends_with('-');
+    if !label {
+        bail!("features.workspace_usage.longhorn_namespace must be a namespace name");
+    }
+    Ok(Some(ns.clone()))
 }
 
 /// `[features.technologies]` (RFC 0008 §4.1): `eol_url` is the only
@@ -306,6 +350,7 @@ fn parse(text: &str) -> anyhow::Result<(Config, ArgocdSettings)> {
     check_forges(&config)?;
     eol_settings(&config)?;
     build_settings(&config)?;
+    usage_settings(&config)?;
     Ok((config, settings))
 }
 
@@ -362,6 +407,11 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
     });
 
     let components = components(&config, &client)?;
+    let longhorn = usage_settings(&config)?;
+    let usage = UsagePass::new(
+        KubeUsage::new(client.clone(), longhorn.clone().unwrap_or_default()),
+        longhorn.is_some(),
+    );
     let pass = CatalogPass::new(
         ArgoApplications::new(client.clone(), &settings.namespace),
         KubeCatalog::new(
@@ -372,6 +422,13 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
         settings,
         config.catalog.resync_seconds,
     );
+    // Off, the `longhorn` beat leaves the index: the portal then shows no
+    // filling at all, rather than « inconnu » (RFC 0009 §4.1).
+    let pass = if longhorn.is_some() {
+        pass
+    } else {
+        pass.without_beat(catalog_application::usage::BEAT)
+    };
     tracing::info!(
         resync = config.catalog.resync_seconds,
         "catalog operator started"
@@ -379,6 +436,7 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
     catalog_adapters_inbound::run(
         pass,
         components,
+        usage,
         Duration::from_secs(config.catalog.resync_seconds),
         health,
         shutdown,
@@ -621,6 +679,32 @@ lint",
         assert!(build_settings(&parse(&off).unwrap().0).unwrap().is_none());
     }
 
+    /// RFC 0009 §4.1: the documented section parses, the namespace
+    /// defaults to `longhorn`; a namespace that is no DNS label is refused.
+    #[test]
+    fn workspace_usage_is_closed_at_start() {
+        let on = format!("{OK}\n[features.workspace_usage]\nenabled = true\n");
+        assert_eq!(
+            usage_settings(&parse(&on).unwrap().0).unwrap().as_deref(),
+            Some("longhorn")
+        );
+        let named = format!("{on}longhorn_namespace = \"longhorn-system\"\n");
+        assert_eq!(
+            usage_settings(&parse(&named).unwrap().0)
+                .unwrap()
+                .as_deref(),
+            Some("longhorn-system")
+        );
+        for bad in ["", "Longhorn", "a/b", "-x"] {
+            let t = format!("{on}longhorn_namespace = \"{bad}\"\n");
+            assert!(parse(&t).is_err(), "{bad:?}");
+        }
+        assert!(parse(&format!("{on}longhorn = \"x\"\n")).is_err());
+        let off = on.replace("usage]\nenabled = true", "usage]\nenabled = false");
+        assert!(usage_settings(&parse(&off).unwrap().0).unwrap().is_none());
+        assert!(usage_settings(&parse(OK).unwrap().0).unwrap().is_none());
+    }
+
     const GITHUB: &str = r#"
 [[forges]]
 id = "github"
@@ -699,6 +783,7 @@ allowed_owners = ["batleforc"]
             "operator.forgeCaConfigMap=weebo.poc",
             "operator.technologies.enabled=true",
             "operator.build.enabled=true",
+            "operator.workspaceUsage.enabled=true",
             "catalog.platformAppProjects={infra,monitoring}",
         ])
         .unwrap();
@@ -720,5 +805,9 @@ allowed_owners = ["batleforc"]
         let b = build_settings(&config).unwrap().unwrap();
         assert_eq!(b.platform_projects, ["infra", "monitoring"]);
         assert_eq!(b.lint_contexts, ["lint", "clippy", "eslint", "fmt"]);
+        assert_eq!(
+            usage_settings(&config).unwrap().as_deref(),
+            Some("longhorn")
+        );
     }
 }

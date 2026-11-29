@@ -7,7 +7,7 @@
 import { computed } from "vue";
 import type { WorkspaceDetail } from "../client";
 import { diagnosticOf, phraseOf } from "../health";
-import { formatDate, messages } from "../messages";
+import { formatDate, formatGio, formatQuantity, messages, resourceName } from "../messages";
 import CheckList from "./CheckList.vue";
 import WorkspaceState from "./WorkspaceState.vue";
 
@@ -24,6 +24,21 @@ const contractText = computed(() => {
 function keys(list: readonly string[]): string {
   return list.length > 0 ? list.join(", ") : t.nothing;
 }
+
+/** The volumes source is on: the operator's feature (RFC 0009 §4.1). */
+const usageOn = computed(() => props.detail.workspace.checks.some((c) => c.name === "workspace-volume"));
+
+/** `stockage 20 Gio / 100 Gio · pods 0 / 20`, or « aucun quota ». */
+const quotaText = computed(() => {
+  const q = props.detail.quota;
+  if (q === undefined || q === null) {
+    return t.unknown;
+  }
+  if (q.length === 0) {
+    return t.noQuota;
+  }
+  return q.map((l) => `${resourceName(l.resource)} ${formatQuantity(l.used)} / ${formatQuantity(l.hard)}`).join(" · ");
+});
 </script>
 
 <template>
@@ -129,6 +144,19 @@ function keys(list: readonly string[]): string {
         >
           {{ detail.dwocPin ?? t.none }}
         </dd>
+      </div>
+      <div v-if="usageOn">
+        <dt>{{ t.volume }}</dt>
+        <dd v-if="detail.workspace.volume">
+          <span aria-hidden="true">≈</span><span class="visually-hidden">{{ d.approx }}</span> {{ detail.workspace.volume.percent }} % {{ t.volumeOf(formatGio(detail.workspace.volume.size)) }}
+        </dd>
+        <dd v-else>
+          {{ t.unknown }}
+        </dd>
+      </div>
+      <div v-if="usageOn">
+        <dt>{{ t.quota }}</dt>
+        <dd>{{ quotaText }}</dd>
       </div>
       <div>
         <dt>{{ t.requested }}</dt>

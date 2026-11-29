@@ -160,3 +160,42 @@ test("another user's workspace is a 404 panel; a silent cluster says so", async 
   const down = await at("");
   expect(down.get("[role='alert']").text()).toContain("Vos workspaces ne sont pas lisibles pour le moment.");
 });
+
+// RFC 0009 phase 3: the volume's filling, read « environ », and the quotas.
+const volumeCheck = (value: "watch" | "ok" | "unknown", reason: string) => ({ name: "workspace-volume", value, reason, message: "" });
+const full = ws("weebo-dotfiles-che", {
+  checks: [...ws("x").checks, volumeCheck("watch", "AlmostFull")],
+  volume: { pvc: "storage-workspace3c4d", size: 10737418240, percent: 93 },
+});
+
+test("§6.P.4: a volume past the threshold is « à surveiller » before it fails; unknown says so; off shows nothing", async () => {
+  const unknown = ws("weebo-si", { checks: [...ws("x").checks, volumeCheck("unknown", "NoUsage")] });
+  api.fetchWorkspaces.mockResolvedValue(list([full, unknown, ws("off")]));
+  const wrapper = await at("");
+  const rows = wrapper.findAll("li");
+  expect(rows[0]?.text()).toContain("volume ≈environ 93 %");
+  expect(rows[0]?.findAll("[aria-hidden='true']").some((e) => e.text() === "≈")).toBe(true);
+  expect(rows[0]?.text()).toContain("À surveiller : le volume est presque plein");
+  expect(rows[1]?.text()).toContain("volume : inconnu");
+  expect(rows[2]?.text()).not.toContain("volume");
+});
+
+test("the card shows the volume of its size and the namespace's quotas, as text", async () => {
+  api.fetchWorkspace.mockResolvedValue(
+    detail(full, {
+      quota: [
+        { resource: "requests.storage", used: "20Gi", hard: "100Gi" },
+        { resource: "pods", used: "0", hard: "20" },
+        { resource: "<img src=x onerror=alert(1)>", used: "1", hard: "2" },
+      ],
+    }),
+  );
+  const wrapper = await at("#/workspaces/weebo-dotfiles-che");
+  const facts = wrapper.get(".facts").text();
+  expect(facts).toContain("Volume≈environ 93 % de 10 Gio");
+  expect(facts).toContain("stockage 20 Gio / 100 Gio · pods 0 / 20");
+  expect(wrapper.find(".facts img").exists()).toBe(false);
+  api.fetchWorkspace.mockResolvedValue(detail(ws("off")));
+  const off = await at("#/workspaces/off");
+  expect(off.get(".facts").text()).not.toContain("Quotas du namespace");
+});

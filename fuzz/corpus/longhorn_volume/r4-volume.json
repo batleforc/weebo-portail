@@ -1,0 +1,1 @@
+{"apiVersion":"longhorn.io/v1beta2","kind":"Volume","metadata":{"name":"pvc-1","namespace":"longhorn"},"spec":{"size":"10737418240"},"status":{"actualSize":10030194688,"kubernetesStatus":{"namespace":"dev-ws-max","pvcName":"storage-workspace1a2b","pvName":"pvc-1"}}}

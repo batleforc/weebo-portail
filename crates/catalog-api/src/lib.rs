@@ -601,6 +601,66 @@ pub fn safe_link(link: &str) -> Option<&str> {
         .map(|_| link)
 }
 
+/// The one `WorkspaceUsage` of a workspace namespace (RFC 0009 §6.2).
+pub const USAGE_NAME: &str = "usage";
+/// The heartbeat key of the volumes and quotas source (RFC 0009 §4.3).
+pub const SOURCE_LONGHORN: &str = "longhorn";
+/// Most volumes and quota lines kept in a `WorkspaceUsage`.
+pub const MAX_USAGE_LINES: usize = 32;
+
+/// What a workspace namespace's owner cannot read themselves (RFC 0009
+/// §5.2): the filling of its Longhorn volumes and its quotas. Written by
+/// the operator, named `usage`, read with the owner's token through the
+/// `RoleBinding` weebo-si's `user-app` lays (decision V1). Its reading
+/// time is the `longhorn` beat of the index, not a field: it is rewritten
+/// only when it changes (V4).
+#[derive(CustomResource, Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+#[kube(
+    group = "catalog.weebo.io",
+    version = "v1alpha1",
+    kind = "WorkspaceUsage",
+    namespaced,
+    status = "WorkspaceUsageStatus"
+)]
+pub struct WorkspaceUsageSpec {}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq, JsonSchema)]
+pub struct WorkspaceUsageStatus {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 32))]
+    pub volumes: Vec<VolumeUsage>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 32))]
+    pub quota: Vec<QuotaUsage>,
+}
+
+/// One Longhorn volume bound to a PVC of the namespace. Its filling is
+/// Longhorn's allocated blocks, not the file system's free space: the page
+/// says « environ » (RFC 0009 §4.2). Only the rounded percent is kept: the
+/// allocated bytes move at every write, and would rewrite the object at
+/// every pass (V4).
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+pub struct VolumeUsage {
+    #[schemars(length(max = 253))]
+    pub pvc: String,
+    /// Bytes.
+    pub size: u64,
+    /// Allocated bytes over `size`, rounded to the percent (above 100 with snapshots).
+    pub percent: u32,
+}
+
+/// One resource of a `ResourceQuota` of the namespace, its quantities as
+/// the apiserver writes them (`20Gi`, `100Gi`).
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+pub struct QuotaUsage {
+    #[schemars(length(max = 253))]
+    pub resource: String,
+    #[schemars(length(max = 64))]
+    pub used: String,
+    #[schemars(length(max = 64))]
+    pub hard: String,
+}
+
 /// The `catalog-index` ConfigMap (RFC 0007 §5.4): the team namespaces and
 /// the heartbeat, one timestamp per source, written at every pass whether
 /// anything changed or not. It is the only periodic write of the catalog.
@@ -668,10 +728,24 @@ impl CatalogIndex {
         })
     }
 
-    /// The oldest beat: what "updated at" honestly means when one source
-    /// lags. `None` when no source ever beat.
+    /// The oldest beat of the catalog's sources: what "updated at"
+    /// honestly means when one source lags. `None` when no source ever
+    /// beat. The `longhorn` beat dates the `WorkspaceUsage`s, not the
+    /// catalog: a stalled Longhorn says « inconnu » on a volume, it raises
+    /// no banner (RFC 0009 §10.2).
     pub fn updated_at(&self) -> Option<Timestamp> {
-        self.heartbeat.values().min().copied()
+        self.heartbeat
+            .iter()
+            .filter(|(k, _)| k.as_str() != SOURCE_LONGHORN)
+            .map(|(_, at)| *at)
+            .min()
+    }
+
+    /// `source` beat less than `max` ago (RFC 0009 §4.3: `longhorn`, one hour).
+    pub fn beat_within(&self, source: &str, now: Timestamp, max: SignedDuration) -> bool {
+        self.heartbeat
+            .get(source)
+            .is_some_and(|at| now.duration_since(*at) <= max)
     }
 
     /// True when the oldest beat is older than three resyncs, or absent: a
@@ -737,6 +811,20 @@ mod tests {
             ("forgejo", "2026-11-29T21:10:00Z"),
         ]);
         assert_eq!(index.updated_at(), Some(at("2026-11-29T21:10:00Z")));
+    }
+
+    /// RFC 0009 §4.3, §10.2: the `longhorn` beat dates the volumes only.
+    #[test]
+    fn the_longhorn_beat_dates_the_volumes_not_the_catalog() {
+        let index = index(&[
+            ("argocd", "2026-11-29T21:50:00Z"),
+            ("longhorn", "2026-11-29T20:00:00Z"),
+        ]);
+        assert_eq!(index.updated_at(), Some(at("2026-11-29T21:50:00Z")));
+        let hour = SignedDuration::from_hours(1);
+        assert!(index.beat_within("longhorn", at("2026-11-29T21:00:00Z"), hour));
+        assert!(!index.beat_within("longhorn", at("2026-11-29T21:00:01Z"), hour));
+        assert!(!index.beat_within("forgejo", at("2026-11-29T21:00:00Z"), hour));
     }
 
     /// T9: only https links survive.

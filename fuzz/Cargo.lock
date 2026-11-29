@@ -1999,6 +1999,7 @@ dependencies = [
  "catalog-api",
  "catalog-domain",
  "libfuzzer-sys",
+ "serde_json",
 ]
 
 [[package]]

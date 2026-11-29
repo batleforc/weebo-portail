@@ -41,7 +41,7 @@ pub const BUILD_READER: &str = "catalog-build-reader";
 const SOURCE_BUILD: &str = "build";
 
 /// Every object of `api`, page by page.
-async fn list_all<K>(api: &Api<K>, params: ListParams) -> Result<Vec<K>, PortError>
+pub(crate) async fn list_all<K>(api: &Api<K>, params: ListParams) -> Result<Vec<K>, PortError>
 where
     K: Clone + DeserializeOwned + std::fmt::Debug,
 {

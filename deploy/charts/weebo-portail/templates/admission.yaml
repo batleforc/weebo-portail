@@ -101,3 +101,45 @@ metadata:
 spec:
   policyName: catalog-operator-components
   validationActions: [Deny]
+---
+# catalog-operator-workspace-usage (RFC 0009 §6.2, threat T9): in a
+# workspace namespace the operator writes its own kind, and only the one
+# object `usage`, only where the namespace carries
+# hardening.weebo.io/workspace-namespace: "true". It may delete `usage`
+# anywhere (the sweep of a namespace that lost the label). Fails closed.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: catalog-operator-workspace-usage
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [catalog.weebo.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [workspaceusages, workspaceusages/status]
+  matchConditions:
+    - name: catalog-operator-only
+      expression: request.userInfo.username == {{ $operator | squote }}
+  validations:
+    - expression: request.name == 'usage'
+      message: the catalog operator writes one WorkspaceUsage per namespace, named usage
+    - expression: >-
+        request.operation == 'DELETE' ||
+        (has(namespaceObject.metadata.labels) &&
+         'hardening.weebo.io/workspace-namespace' in namespaceObject.metadata.labels &&
+         namespaceObject.metadata.labels['hardening.weebo.io/workspace-namespace'] == 'true')
+      message: the catalog operator writes a WorkspaceUsage in a workspace namespace only
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: catalog-operator-workspace-usage
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+spec:
+  policyName: catalog-operator-workspace-usage
+  validationActions: [Deny]

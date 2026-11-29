@@ -10,6 +10,7 @@ pub mod deploy;
 pub mod descriptor;
 pub mod slug;
 pub mod technologies;
+pub mod usage;
 
 use std::collections::BTreeMap;
 

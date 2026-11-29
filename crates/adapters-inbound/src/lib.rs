@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use catalog_application::components::{ComponentPass, ComponentStore, Forge, MirrorSource};
 use catalog_application::technologies::EolSource;
+use catalog_application::usage::{UsagePass, UsageStore};
 use catalog_application::{ApplicationSource, CatalogPass, CatalogStore};
 use jiff::Timestamp;
 use weebo_kit_runtime::{Health, Shutdown};
@@ -16,11 +17,14 @@ pub const COMPONENT: &str = "catalog-pass";
 
 /// Runs a pass now, then every `every`, until `shutdown`: the projects
 /// first (phase 2, when forges are configured), then the bricks and the
-/// index, with the beats of the projects' sources and forges. Ready after
+/// index, with the beats of the projects' sources and forges, and of
+/// `longhorn` when the `WorkspaceUsage` pass read its sources (RFC 0009
+/// §6.2; off, that pass sweeps every `WorkspaceUsage`). Ready after
 /// the first pass that wrote the index; live while passes keep succeeding.
-pub async fn run<A, C, S, F, M, E>(
+pub async fn run<A, C, S, F, M, E, U>(
     mut pass: CatalogPass<A, C>,
     mut components: Option<ComponentPass<S, F, M, E>>,
+    usage: UsagePass<U>,
     every: Duration,
     health: Arc<Health>,
     shutdown: Shutdown,
@@ -31,6 +35,7 @@ pub async fn run<A, C, S, F, M, E>(
     F: Forge,
     M: MirrorSource,
     E: EolSource,
+    U: UsageStore,
 {
     let mut ticker = tokio::time::interval(every);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -57,6 +62,20 @@ pub async fn run<A, C, S, F, M, E>(
                 "components pass done"
             );
             beats = r.beats;
+        }
+        let u = usage.run().await;
+        for error in &u.errors {
+            tracing::warn!(%error, "workspace usage pass");
+        }
+        if u.writes > 0 || u.deletes > 0 {
+            tracing::info!(
+                writes = u.writes,
+                deletes = u.deletes,
+                "workspace usage pass done"
+            );
+        }
+        if u.beat {
+            beats.push(catalog_application::usage::BEAT.to_owned());
         }
         let report = pass.run_listed(now, &beats, apps).await;
         for error in &report.errors {

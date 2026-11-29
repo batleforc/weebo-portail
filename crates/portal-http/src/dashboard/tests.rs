@@ -112,6 +112,7 @@ fn the_three_checks_for_each_value() {
             })),
             "dev-ws-max",
             &[],
+            &Usage::Off,
             now(),
         )
     };
@@ -179,6 +180,7 @@ fn a_failed_mount_message_is_diagnosed_and_kept_raw() {
         })),
         "dev-ws-max",
         &[],
+        &Usage::Off,
         now(),
     );
     assert_eq!(w.diagnostics.len(), 1);
@@ -215,6 +217,7 @@ fn a_failed_mount_event_of_its_own_pods_is_diagnosed() {
             })),
             "dev-ws-max",
             &events,
+            &Usage::Off,
             now(),
         )
     };
@@ -228,6 +231,7 @@ fn a_failed_mount_event_of_its_own_pods_is_diagnosed() {
         &dw(serde_json::json!({ "metadata": { "name": "x" }, "spec": {}, "status": {} })),
         "dev-ws-max",
         &events,
+        &Usage::Off,
         now(),
     );
     assert!(unknown.diagnostics.is_empty());
@@ -265,6 +269,7 @@ fn a_hostile_message_is_returned_as_text_and_triggers_nothing() {
         })),
         "dev-ws-max",
         &[],
+        &Usage::Off,
         now(),
     );
     assert_eq!(w.message.as_deref(), Some(hostile));
@@ -344,7 +349,7 @@ fn the_detail_shows_what_is_asked_and_what_the_hardening_wrote() {
         } },
         "status": { "phase": "Stopped" }
     }));
-    let detail = dash().detail(&w, "dev-ws-max", &[], now());
+    let detail = dash().detail(&w, "dev-ws-max", &[], &Usage::Off, now());
     assert_eq!(detail.requested.network_profiles, ["dev-registries", "git"]);
     assert_eq!(detail.requested.team_tools.len(), MAX_KEYS);
     assert_eq!(detail.requested.endpoint_access, ["team"]);
@@ -362,6 +367,7 @@ fn the_detail_shows_what_is_asked_and_what_the_hardening_wrote() {
         &dw(serde_json::json!({ "metadata": { "name": "x" }, "spec": { "template": 3 } })),
         "dev-ws-max",
         &[],
+        &Usage::Off,
         now(),
     );
     assert_eq!(empty.requested, Requested::default());
@@ -401,5 +407,74 @@ fn repository_urls_meet_on_host_owner_repo() {
     assert_eq!(
         workspace_repos(&[dw]).into_iter().collect::<Vec<_>>(),
         ["github.com/batleforc/weebodevimage"]
+    );
+}
+
+fn usage(volumes: &[(&str, u32)]) -> WorkspaceUsageStatus {
+    WorkspaceUsageStatus {
+        volumes: volumes
+            .iter()
+            .map(|(pvc, percent)| catalog_api::VolumeUsage {
+                pvc: (*pvc).into(),
+                size: 10_737_418_240,
+                percent: *percent,
+            })
+            .collect(),
+        quota: vec![catalog_api::QuotaUsage {
+            resource: "requests.storage".into(),
+            used: "20Gi".into(),
+            hard: "100Gi".into(),
+        }],
+    }
+}
+
+/// §6.P.4: past `volume_watch` (85 %), `workspace-volume` is « à
+/// surveiller », before anything fails; unknown without a reading; the
+/// workspace's own PVC first, else the namespace's common one.
+#[test]
+fn workspace_volume_watches_past_the_threshold_and_is_unknown_without_reading() {
+    let w = dw(serde_json::json!({
+        "metadata": { "name": "weebo-dotfiles-che" }, "spec": {},
+        "status": { "phase": "Running", "devworkspaceId": "workspace3c4d" }
+    }));
+    let check = |u: Usage| {
+        let s = dash().summary(&w, "dev-ws-max", &[], &u, now());
+        (value_of(&s, "workspace-volume"), s.volume)
+    };
+    let full = usage(&[("storage-workspace3c4d", 93), ("claim-devworkspace", 10)]);
+    let (value, volume) = check(Usage::Known(full.clone()));
+    assert_eq!(value, (CheckState::Watch, "AlmostFull".into()));
+    assert_eq!(volume.unwrap().percent, 93);
+    // 85 % is not « past » 85 %.
+    assert_eq!(
+        check(Usage::Known(usage(&[("storage-workspace3c4d", 85)])))
+            .0
+            .0,
+        CheckState::Ok
+    );
+    // The common PVC when it has no volume of its own.
+    let (value, volume) = check(Usage::Known(usage(&[("claim-devworkspace", 68)])));
+    assert_eq!(value.0, CheckState::Ok);
+    assert_eq!(volume.unwrap().pvc, "claim-devworkspace");
+    // Another workspace's volume is not its own.
+    let (value, volume) = check(Usage::Known(usage(&[("storage-other", 99)])));
+    assert_eq!(value, (CheckState::Unknown, "NoUsage".into()));
+    assert!(volume.is_none());
+    assert_eq!(
+        check(Usage::Unknown).0,
+        (CheckState::Unknown, "NoUsage".into())
+    );
+    // Off (no `longhorn` beat): no filling, and no check at all (§4.1).
+    let off = dash().summary(&w, "dev-ws-max", &[], &Usage::Off, now());
+    assert!(off.volume.is_none());
+    assert!(off.checks.iter().all(|c| c.name != "workspace-volume"));
+    // The quotas, on the detail page only; absent when unknown.
+    let detail = dash().detail(&w, "dev-ws-max", &[], &Usage::Known(full), now());
+    assert_eq!(detail.quota.unwrap()[0].hard, "100Gi");
+    assert!(
+        dash()
+            .detail(&w, "dev-ws-max", &[], &Usage::Unknown, now())
+            .quota
+            .is_none()
     );
 }

@@ -17,12 +17,17 @@
 #     catalogbuilds) exists and is never
 #     bound cluster-wide: the operator writes RBAC only where a team
 #     namespace binds it (§6.2);
+#   - threat T9 (RFC 0009): the operator's cluster-wide ClusterRole has no
+#     rule on roles nor rolebindings; workspace-usage-reader reads
+#     workspaceusages only and the chart never binds it (weebo-si's user-app
+#     does); catalog-operator-workspace-usage exists, fails closed, and is
+#     bound with Deny;
 #   - the portal's CiliumNetworkPolicy lets nothing out to the Internet
 #     (no FQDN, CIDR or world entity, §6.P.11); the operator has one too.
 # Prints one line per violation and exits with their count (0: clean).
 # Usage: assert-render.sh <rendered.yaml>
 #        assert-render.sh --self-test   (the checks can fail: a fixture that
-#        breaks each rule once must give exactly 21 violations)
+#        breaks each rule once must give exactly 26 violations)
 set -euo pipefail
 
 if [ "${1:-}" = --self-test ]; then
@@ -120,6 +125,21 @@ spec:
   egress:
     - toFQDNs: [{ matchName: api.github.com }]
     - toEntities: [world]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: catalog-operator }
+rules:
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: usage-everyone }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: workspace-usage-reader }
+subjects:
+  - { apiGroup: rbac.authorization.k8s.io, kind: Group, name: everyone }
 FIXTURE
   set +e
   "$0" "$fixture" 2>/dev/null
@@ -131,9 +151,11 @@ FIXTURE
   # world egress, operator policy missing, catalog-operator-rbac missing,
   # catalog-operator-rbac bound cluster-wide, catalog-operator-components
   # missing, catalog-operator-components unbound, operator FQDN pattern,
-  # catalog-build-reader missing.
-  [ "$n" = 21 ] || { echo "self-test: $n violations in the fixture, expected 21" >&2; exit 1; }
-  echo "self-test: the 21 violations of the fixture are found"
+  # catalog-build-reader missing, operator RBAC cluster-wide,
+  # workspace-usage-reader missing, workspace-usage-reader bound by the
+  # chart, catalog-operator-workspace-usage missing and unbound.
+  [ "$n" = 26 ] || { echo "self-test: $n violations in the fixture, expected 26" >&2; exit 1; }
+  echo "self-test: the 26 violations of the fixture are found"
   exit 0
 fi
 
@@ -189,6 +211,20 @@ violations=$(yq -o=json -I=0 '.' "$1" | jq -rs '
                and (.apiGroups != ["catalog.weebo.io"] or any(.resources[]; . != "catalogbuilds" and . != "catalogbuilds/status")))
       | "catalog-operator-rbac grants more than roles, rolebindings and catalogbuilds"),
   (kind("ClusterRoleBinding") | select(.roleRef.name == "catalog-operator-rbac") | "catalog-operator-rbac bound cluster-wide"),
+  (named("ClusterRole"; "catalog-operator") | .rules[]
+      | select(any((.resources // [])[]; . == "roles" or . == "rolebindings"))
+      | "catalog-operator writes RBAC cluster-wide"),
+  require("ClusterRole"; "workspace-usage-reader"),
+  (named("ClusterRole"; "workspace-usage-reader") | .rules[]
+      | select(.apiGroups != ["catalog.weebo.io"] or .resources != ["workspaceusages"]
+               or any(.verbs[]; . != "get" and . != "list" and . != "watch"))
+      | "workspace-usage-reader grants more than reading workspaceusages"),
+  ((kind("RoleBinding"), kind("ClusterRoleBinding")) | select(.roleRef.name == "workspace-usage-reader")
+      | "workspace-usage-reader bound by the chart (weebo-si user-app binds it)"),
+  require("ValidatingAdmissionPolicy"; "catalog-operator-workspace-usage"),
+  (named("ValidatingAdmissionPolicy"; "catalog-operator-workspace-usage") | select(.spec.failurePolicy != "Fail") | "catalog-operator-workspace-usage does not fail closed"),
+  (if any($docs[]; .kind == "ValidatingAdmissionPolicyBinding" and .spec.policyName == "catalog-operator-workspace-usage" and (.spec.validationActions | index("Deny")))
+   then empty else "catalog-operator-workspace-usage has no Deny binding" end),
   require("CiliumNetworkPolicy"; "portal"),
   (named("CiliumNetworkPolicy"; "portal") | .spec.egress[]?
       | (select(has("toFQDNs") or has("toCIDR") or has("toCIDRSet")) | "portal egress to an address outside the cluster"),

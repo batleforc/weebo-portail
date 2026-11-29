@@ -10,6 +10,7 @@ pub mod forgejo;
 pub mod github;
 pub mod gitlab;
 mod http;
+pub mod usage;
 
 use catalog_application::components::{FileRead, Forge, ForgeFailure};
 use catalog_domain::build::StatusBody;

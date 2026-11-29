@@ -1591,6 +1591,29 @@
           }
         }
       },
+      "QuotaLine": {
+        "type": "object",
+        "description": "One resource of the namespace's quotas, as the apiserver writes it.",
+        "required": [
+          "resource",
+          "used",
+          "hard"
+        ],
+        "properties": {
+          "hard": {
+            "type": "string",
+            "description": "`100Gi`."
+          },
+          "resource": {
+            "type": "string",
+            "description": "`requests.storage`, `pods`…"
+          },
+          "used": {
+            "type": "string",
+            "description": "`20Gi`."
+          }
+        }
+      },
       "Requested": {
         "type": "object",
         "description": "What the devfile asks for; what was granted is the hardening's to write\n(H4), not the portal's to guess.",
@@ -1704,7 +1727,7 @@
             "items": {
               "$ref": "#/components/schemas/ProjectCheck"
             },
-            "description": "`workspace-failed`, `workspace-dormant`, `workspace-contract`.\nPersonal: in no project's health (§4.2)."
+            "description": "`workspace-failed`, `workspace-dormant`, `workspace-contract`, and\n`workspace-volume` unless the volumes source is off. Personal: in no\nproject's health (§4.2)."
           },
           "diagnostics": {
             "type": "array",
@@ -1741,6 +1764,17 @@
           },
           "state": {
             "$ref": "#/components/schemas/WorkspaceState"
+          },
+          "volume": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceVolume",
+                "description": "Its volume, from the `WorkspaceUsage`; absent when unknown (no\nobject, a `longhorn` beat older than an hour, or no PVC of its own)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -1783,6 +1817,16 @@
           },
           "namespace": {
             "type": "string"
+          },
+          "quota": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/QuotaLine"
+            },
+            "description": "The namespace's quotas; absent when unknown or off."
           },
           "requested": {
             "$ref": "#/components/schemas/Requested"
@@ -1865,6 +1909,32 @@
           "failed",
           "unknown"
         ]
+      },
+      "WorkspaceVolume": {
+        "type": "object",
+        "description": "A workspace's volume (RFC 0009 §6.2): Longhorn's allocated blocks, an\n« environ » of the filling.",
+        "required": [
+          "pvc",
+          "size",
+          "percent"
+        ],
+        "properties": {
+          "percent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Rounded to the percent; above 100 with snapshots.",
+            "minimum": 0
+          },
+          "pvc": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes.",
+            "minimum": 0
+          }
+        }
       }
     },
     "securitySchemes": {
