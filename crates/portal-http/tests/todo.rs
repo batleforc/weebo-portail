@@ -143,10 +143,15 @@ async fn the_todo_page_of_weebo_shows_the_degraded_application() {
     let client = ForgejoForge::new(&forge.url, Some(ForgeToken::new("t".into())), None).unwrap();
     let view = ForgeView {
         id: "forgejo".into(),
+        host: "git.weebo.poc".into(),
         allowed_owners: vec!["batleforc-org".into()],
     };
     let mut pass = ComponentPass::new(
-        KubeComponents::new(operator.clone(), "catalog-unclaimed".into()),
+        KubeComponents::new(
+            operator.clone(),
+            "catalog-public".into(),
+            "catalog-unclaimed".into(),
+        ),
         vec![ForgeEntry::new(
             view,
             client,

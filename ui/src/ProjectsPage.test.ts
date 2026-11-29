@@ -107,6 +107,37 @@ test("a project card shows its locations, an unconfirmed one empty, and https li
   expect(document.title).toBe("weebodevimage — Code · Weebo-SI");
 });
 
+test("§6.P.4: a mirror behind GitHub says so on the card, with the mirror check in Code", async () => {
+  const github = { forge: "github", slug: "batleforc/WeeboDevImage", confirmed: true, visibility: "public", defaultBranch: "main", head: "f0e1d2c3b4a5", url: "https://github.com/batleforc/WeeboDevImage" };
+  const mirror = { ...card.locations[0], confirmed: true, forge: "forgejo", slug: "batleforc-org/WeeboDevImage", mirrorOf: "github:batleforc/WeeboDevImage" };
+  const behind: Project = {
+    ...card,
+    warnings: [],
+    locations: [github, { ...mirror, behind: "github:batleforc/WeeboDevImage" }],
+    checks: [
+      ...card.checks,
+      { name: "mirror", value: "watch", reason: "NotSameCommit", message: "forgejo:batleforc-org/WeeboDevImage is behind github:batleforc/WeeboDevImage" },
+    ],
+  };
+  api.fetchProject.mockResolvedValue({ ok: true, value: behind });
+  let wrapper = await at("#/projets/team-weebo/weebodevimage");
+  let rows = wrapper.findAll("tbody tr");
+  expect(rows[1]?.text()).toContain("miroir · en retard sur github");
+  expect(rows[0]?.text()).not.toContain("miroir");
+  expect(wrapper.text()).toContain("un miroir est en retard");
+  // The argocd check belongs to Déploiement, not to Code.
+  expect(wrapper.text()).not.toContain("une Application Argo CD est dégradée");
+  wrapper.unmount();
+  api.fetchProject.mockResolvedValue({
+    ok: true,
+    value: { ...behind, locations: [github, mirror], checks: [{ name: "mirror", value: "ok", reason: "SameCommit", message: "every location is at the same commit" }] },
+  });
+  wrapper = await at("#/projets/team-weebo/weebodevimage");
+  rows = wrapper.findAll("tbody tr");
+  expect(rows[1]?.text()).toContain("miroir · à jour");
+  expect(wrapper.text()).toContain("tous les emplacements sont au même commit");
+});
+
 test("a refused project's card shows its reason and message, nothing else", async () => {
   api.fetchProject.mockResolvedValue({
     ok: true,

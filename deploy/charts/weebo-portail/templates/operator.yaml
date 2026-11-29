@@ -5,9 +5,10 @@
 # The catalog operator: one pod, one account (RFC 0007 §6.2). Its rights,
 # listed one by one (clusterSecrets: false): read the Argo CD Applications,
 # the namespaces, the catalog, the WeeboSiUser/WeeboSiTeam and the
-# ForgejoRepository mirrors cluster-wide, and write the status of the
-# Components; write the catalog in the two catalog namespaces; patch the
-# index ConfigMap by name. RBAC is written only where a team namespace
+# ForgejoRepository mirrors cluster-wide, write the status of the
+# Components and patch them (the finalizer of a public copy, phase 3: the
+# policy catalog-operator-components refuses any other change); write the
+# catalog in the two catalog namespaces; patch the index ConfigMap by name. RBAC is written only where a team namespace
 # binds catalog-operator-rbac (weebo-si), and every Role or binding it
 # could ever create is bounded by catalog-operator-grants (admission.yaml).
 apiVersion: v1
@@ -52,6 +53,11 @@ rules:
   - apiGroups: [catalog.weebo.io]
     resources: [components/status]
     verbs: [get, patch, update]
+  # The finalizer of a published Component (RFC 0007 §6.2): patch, never
+  # update nor delete; admission.yaml bounds it to the finalizer.
+  - apiGroups: [catalog.weebo.io]
+    resources: [components]
+    verbs: [patch]
   - apiGroups: [hardening.weebo.io]
     resources: [weebosiusers, weebositeams]
     verbs: [get, list, watch]

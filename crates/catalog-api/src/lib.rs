@@ -77,6 +77,13 @@ impl Source {
 /// that carries it is never reconciled as a declaration (RFC 0007 §5.5).
 pub const LABEL_ORIGIN: &str = "catalog.weebo.io/origin";
 pub const ORIGIN_DISCOVERED: &str = "discovered";
+/// The public copy of a `Visibility::Public` project, in `catalog-public`,
+/// named `<namespace>.<name>` and labelled `catalog.weebo.io/source:
+/// <namespace>.<name>` (RFC 0007 §5.5, §6.2).
+pub const ORIGIN_PUBLISHED: &str = "published";
+/// On a published `Component`: its copy is removed before it may go (RFC
+/// 0007 §6.2, correction V4: no owner reference across namespaces).
+pub const FINALIZER: &str = "catalog.weebo.io/public-copy";
 /// `catalog.weebo.io/source` of what the mirrors source writes.
 pub const SOURCE_FORGEJO_CR: &str = "forgejo-cr";
 /// On a namespace: the team it belongs to, and the mark of a team namespace
@@ -109,7 +116,7 @@ pub struct ComponentSpec {
     /// Where the project lives; the first one decides (RFC 0007 §4.2).
     #[schemars(length(min = 1, max = 8))]
     pub locations: Vec<LocationRef>,
-    /// `Team` (default, closed) or `Public` (no effect before phase 3).
+    /// `Team` (default, closed) or `Public`: a copy in `catalog-public`.
     #[serde(default)]
     pub visibility: Visibility,
     /// Teams that may read this object, by its name.
@@ -160,7 +167,8 @@ pub struct ComponentStatus {
     #[schemars(length(max = 32))]
     pub facets: Vec<Facet>,
     /// Judgements of the tabs written in this object (RFC 0008 §4.2):
-    /// Code, Interfaces, Déploiement. Never Build's (threat T1).
+    /// Code (`mirror`), Interfaces, Déploiement (`argocd`). Never Build's
+    /// (threat T1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = 32))]
     pub checks: Vec<Check>,
@@ -306,7 +314,8 @@ pub struct LocationStatus {
     pub forge: String,
     pub slug: String,
     pub confirmed: bool,
-    /// `public` or `private`, as the forge says.
+    /// `public` or `private`, as the forge says (GitLab's `internal` is
+    /// `private`: closed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visibility: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -318,6 +327,15 @@ pub struct LocationStatus {
     /// The repository's page on its forge (`https://` only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// `forge:owner/repo` this location mirrors (a `ForgejoRepository`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 256))]
+    pub mirror_of: Option<String>,
+    /// `forge:owner/repo` whose head commit this one is not at: its mirror
+    /// source, else the first location (RFC 0007 §4.2, check `mirror`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 256))]
+    pub behind: Option<String>,
 }
 
 /// The reasons of RFC 0007 §4.3. Warnings are conditions of their own,

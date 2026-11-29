@@ -7,6 +7,10 @@
 #   - catalog-reader reads catalog.weebo.io only, and is bound to a Group;
 #   - catalog-index-reader gets the catalog-index ConfigMap, by name, only;
 #   - catalog-operator-grants exists, fails closed, and is bound with Deny;
+#   - catalog-operator-components (the operator only touches the finalizer
+#     of a team's Component) exists, fails closed, and is bound with Deny;
+#   - the operator's FQDN egress names only api.github.com, gitlab.com or
+#     a forge's host on 443 (decision Q9), never a pattern;
 #   - catalog-operator-rbac (roles and rolebindings only) exists and is never
 #     bound cluster-wide: the operator writes RBAC only where a team
 #     namespace binds it (§6.2);
@@ -15,7 +19,7 @@
 # Prints one line per violation and exits with their count (0: clean).
 # Usage: assert-render.sh <rendered.yaml>
 #        assert-render.sh --self-test   (the checks can fail: a fixture that
-#        breaks each rule once must give exactly 17 violations)
+#        breaks each rule once must give exactly 20 violations)
 set -euo pipefail
 
 if [ "${1:-}" = --self-test ]; then
@@ -98,6 +102,15 @@ subjects:
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
+metadata: { name: catalog-operator-wide, namespace: portal }
+spec:
+  endpointSelector: { matchLabels: { app.kubernetes.io/name: catalog-operator } }
+  egress:
+    - toFQDNs: [{ matchPattern: "*.github.com" }]
+      toPorts: [{ ports: [{ port: "443", protocol: TCP }] }]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
 metadata: { name: portal, namespace: portal }
 spec:
   endpointSelector: { matchLabels: { app.kubernetes.io/name: portal } }
@@ -113,9 +126,10 @@ FIXTURE
   # pod token, catalog-reader verb, binding to a non-Group, index-reader
   # without resourceNames, policy fails open, policy unbound, FQDN egress,
   # world egress, operator policy missing, catalog-operator-rbac missing,
-  # catalog-operator-rbac bound cluster-wide.
-  [ "$n" = 17 ] || { echo "self-test: $n violations in the fixture, expected 17" >&2; exit 1; }
-  echo "self-test: the 17 violations of the fixture are found"
+  # catalog-operator-rbac bound cluster-wide, catalog-operator-components
+  # missing, catalog-operator-components unbound, operator FQDN pattern.
+  [ "$n" = 20 ] || { echo "self-test: $n violations in the fixture, expected 20" >&2; exit 1; }
+  echo "self-test: the 20 violations of the fixture are found"
   exit 0
 fi
 
@@ -151,6 +165,14 @@ violations=$(yq -o=json -I=0 '.' "$1" | jq -rs '
   (named("ValidatingAdmissionPolicy"; "catalog-operator-grants") | select(.spec.failurePolicy != "Fail") | "catalog-operator-grants does not fail closed"),
   (if any($docs[]; .kind == "ValidatingAdmissionPolicyBinding" and .spec.policyName == "catalog-operator-grants" and (.spec.validationActions | index("Deny")))
    then empty else "catalog-operator-grants has no Deny binding" end),
+  require("ValidatingAdmissionPolicy"; "catalog-operator-components"),
+  (named("ValidatingAdmissionPolicy"; "catalog-operator-components") | select(.spec.failurePolicy != "Fail") | "catalog-operator-components does not fail closed"),
+  (if any($docs[]; .kind == "ValidatingAdmissionPolicyBinding" and .spec.policyName == "catalog-operator-components" and (.spec.validationActions | index("Deny")))
+   then empty else "catalog-operator-components has no Deny binding" end),
+  ($docs[] | select(.kind == "CiliumNetworkPolicy" and .spec.endpointSelector.matchLabels["app.kubernetes.io/name"] == "catalog-operator")
+      | .spec.egress[]? | select(has("toFQDNs"))
+      | ((.toFQDNs[] | select(has("matchName") | not) | "operator egress by FQDN pattern"),
+         (select([.toPorts[]?.ports[]?.port] != ["443"]) | "operator FQDN egress on a port other than 443"))),
   require("ClusterRole"; "catalog-operator-rbac"),
   (named("ClusterRole"; "catalog-operator-rbac") | .rules[]
       | select(.apiGroups != ["rbac.authorization.k8s.io"] or any(.resources[]; . != "roles" and . != "rolebindings"))

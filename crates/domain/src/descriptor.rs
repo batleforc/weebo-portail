@@ -3,8 +3,12 @@
 //! documents, no anchor nor alias, every kept string bounded. Only
 //! `kind: Component` is read; the other documents are counted and ignored.
 
-use catalog_api::{Descriptor, Link, safe_link};
+use std::collections::BTreeMap;
+
+use catalog_api::{Descriptor, Link, LocationRef, safe_link};
 use serde::Deserialize;
+
+use crate::slug::Slug;
 
 pub const MAX_BYTES: usize = 64 * 1024;
 pub const MAX_DOCUMENTS: usize = 16;
@@ -14,6 +18,12 @@ const MAX_WORD: usize = 63;
 const MAX_TAGS: usize = 32;
 const MAX_LINKS: usize = 16;
 const MAX_URL: usize = 2048;
+/// Most locations a descriptor may name (as many as a declaration holds).
+pub const MAX_HINTS: usize = 8;
+/// Backstage's annotation for the GitHub repository of a project [R15].
+pub const ANNOTATION_GITHUB: &str = "github.com/project-slug";
+/// `"<forge>:<owner>/<repo>,…"`: other locations of the project (RFC 0007 §4.2).
+pub const ANNOTATION_LOCATIONS: &str = "catalog.weebo.io/locations";
 
 /// Why a descriptor cannot be read (reason `DescriptorInvalid`). The text
 /// names the rule, never the content.
@@ -42,6 +52,47 @@ pub struct Parsed {
     pub descriptor: Option<Descriptor>,
     /// Documents of another kind, ignored.
     pub ignored: usize,
+    /// Other locations the descriptor names: attached to the project only
+    /// once their own descriptor confirms the team (RFC 0007 §4.2).
+    pub hints: Hints,
+}
+
+/// Locations named by a descriptor's annotations. A malformed entry is
+/// dropped, never followed (threat T8): the slug is a [`Slug`], the forge
+/// an id of the configuration, the host of `github` that of a forge.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Hints {
+    /// `github.com/project-slug`, for the forge whose host is `github.com`.
+    pub github: Option<Slug>,
+    /// `catalog.weebo.io/locations`, 8 at most.
+    pub locations: Vec<LocationRef>,
+}
+
+fn forge_id(s: &str) -> bool {
+    let mut chars = s.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && s.len() <= 63
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+fn hints(annotations: &BTreeMap<String, serde_json::Value>) -> Hints {
+    let text = |k: &str| annotations.get(k).and_then(serde_json::Value::as_str);
+    Hints {
+        github: text(ANNOTATION_GITHUB).and_then(|s| Slug::parse(s.trim()).ok()),
+        locations: text(ANNOTATION_LOCATIONS)
+            .unwrap_or_default()
+            .split(',')
+            .filter_map(|entry| {
+                let (forge, slug) = entry.trim().split_once(':')?;
+                let slug = Slug::parse(slug).ok()?;
+                forge_id(forge).then(|| LocationRef {
+                    forge: forge.to_owned(),
+                    slug: slug.to_string(),
+                })
+            })
+            .take(MAX_HINTS)
+            .collect(),
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -59,6 +110,8 @@ struct Meta {
     description: Option<String>,
     tags: Vec<String>,
     links: Vec<RawLink>,
+    /// Values of any shape: only two string keys are read.
+    annotations: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Deserialize, Default)]
@@ -122,6 +175,7 @@ pub fn parse(bytes: &[u8]) -> Result<Parsed, DescriptorError> {
             owner: None,
             descriptor: None,
             ignored,
+            hints: Hints::default(),
         });
     };
     let doc: Doc =
@@ -155,7 +209,9 @@ pub fn parse(bytes: &[u8]) -> Result<Parsed, DescriptorError> {
         }
     }
     let owner = bounded(doc.spec.owner, MAX_TITLE, "spec.owner")?;
+    let hints = hints(&doc.metadata.annotations);
     Ok(Parsed {
+        hints,
         owner,
         descriptor: Some(Descriptor {
             title,
@@ -209,6 +265,37 @@ mod tests {
         assert_eq!(d.links.len(), 2);
         let p = parse(WEEBO4.as_bytes()).unwrap();
         assert_eq!(p.descriptor.unwrap().links.len(), 6);
+    }
+
+    /// RFC 0007 §4.2: the two annotations name other locations; anything
+    /// that is not a forge id and a slug is dropped (T8), 8 at most.
+    #[test]
+    fn annotations_name_locations_and_nothing_else() {
+        let yaml = "kind: Component\nmetadata:\n  name: a\n  annotations:\n    github.com/project-slug: batleforc/WeeboDevImage\n    catalog.weebo.io/locations: 'gitlab:batleforc/weebo, forgejo:../x, GitLab:a/b, gitlab:a/b?x, x, forgejo:batleforc-org/WeeboDevImage'\n    other: {nested: 1}\nspec: {owner: weebo}\n";
+        let h = parse(yaml.as_bytes()).unwrap().hints;
+        assert_eq!(h.github.unwrap().to_string(), "batleforc/WeeboDevImage");
+        let got: Vec<String> = h
+            .locations
+            .iter()
+            .map(|l| format!("{}:{}", l.forge, l.slug))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                "gitlab:batleforc/weebo",
+                "forgejo:batleforc-org/WeeboDevImage"
+            ]
+        );
+        let many = format!(
+            "kind: Component\nmetadata:\n  annotations:\n    catalog.weebo.io/locations: '{}'\n",
+            vec!["gitlab:a/b"; 20].join(",")
+        );
+        assert_eq!(
+            parse(many.as_bytes()).unwrap().hints.locations.len(),
+            MAX_HINTS
+        );
+        let bad = "kind: Component\nmetadata:\n  annotations:\n    github.com/project-slug: https://evil/x\n";
+        assert_eq!(parse(bad.as_bytes()).unwrap().hints, Hints::default());
     }
 
     #[test]

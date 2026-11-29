@@ -5,10 +5,18 @@ use catalog_api::Visibility;
 use super::*;
 
 fn forges() -> Vec<ForgeView> {
-    vec![ForgeView {
-        id: "forgejo".into(),
-        allowed_owners: vec!["batleforc-org".into(), "weebo-si-operator".into()],
-    }]
+    vec![
+        ForgeView {
+            id: "forgejo".into(),
+            host: "git.weebo.poc".into(),
+            allowed_owners: vec!["batleforc-org".into(), "weebo-si-operator".into()],
+        },
+        ForgeView {
+            id: "github".into(),
+            host: "github.com".into(),
+            allowed_owners: vec!["batleforc".into()],
+        },
+    ]
 }
 
 fn loc(forge: &str, slug: &str) -> LocationRef {
@@ -47,6 +55,7 @@ fn confirmed(title: &str) -> LocationRead {
         },
         meta: meta(),
         head: Some("a1b2c3d".into()),
+        hints: Hints::default(),
     }
 }
 
@@ -253,7 +262,7 @@ fn confirmation_reads_the_owner() {
     let yaml = include_bytes!("../../tests/fixtures/weebodevimage.catalog-info.yaml");
     assert!(matches!(
         confirm(Some(yaml), "weebo", "f:a/b"),
-        Confirmation::Confirmed(_)
+        Confirmation::Confirmed(..)
     ));
     match confirm(Some(yaml), "mobile", "forgejo:a/b") {
         Confirmation::NotConfirmed(m) => {
@@ -342,14 +351,17 @@ fn undeclared_mirrors_are_discovered() {
         MirrorView {
             owner: "batleforc-org".into(),
             name: "WeeboDevImage".into(),
+            clone_addr: None,
         },
         MirrorView {
             owner: "batleforc-org".into(),
             name: "weebo_os".into(),
+            clone_addr: None,
         },
         MirrorView {
             owner: "x".into(),
             name: "../y".into(),
+            clone_addr: None,
         },
     ];
     let declared: BTreeSet<(String, String)> = [(
@@ -361,4 +373,225 @@ fn undeclared_mirrors_are_discovered() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].0, "forgejo.batleforc-org.weebo-os");
     assert_eq!(found[0].1.locations[0].slug, "batleforc-org/weebo_os");
+}
+
+fn located_at(forge: &str, slug: &str, head: &str) -> LocationStatus {
+    LocationStatus {
+        forge: forge.into(),
+        slug: slug.into(),
+        confirmed: true,
+        head: Some(head.into()),
+        ..LocationStatus::default()
+    }
+}
+
+fn image_links() -> Vec<MirrorLink> {
+    mirror_links(
+        "forgejo",
+        &[MirrorView {
+            owner: "batleforc-org".into(),
+            name: "WeeboDevImage".into(),
+            clone_addr: Some("https://github.com/batleforc/WeeboDevImage.git".into()),
+        }],
+        &forges(),
+    )
+}
+
+/// A clone URL becomes a location only on a configured forge's host, with
+/// a slug (T8): no other host, no path that is not `owner/repo`.
+#[test]
+fn a_clone_url_is_a_location_of_a_configured_forge_only() {
+    assert_eq!(
+        location_of_url("https://github.com/batleforc/WeeboDevImage.git", &forges()),
+        Some(loc("github", "batleforc/weebodevimage"))
+    );
+    for bad in [
+        "https://evil.com/batleforc/x",
+        "https://github.com/a/b/c",
+        "https://github.com/../x",
+        "file:///etc/passwd",
+    ] {
+        assert_eq!(location_of_url(bad, &forges()), None, "{bad}");
+    }
+    assert_eq!(image_links().len(), 1);
+}
+
+/// RFC 0007 §4.2: both sides of a mirror, the descriptor's annotations;
+/// never outside `allowed_owners`, never twice, never a declared one.
+#[test]
+fn candidates_come_from_mirrors_and_annotations_and_are_allowed() {
+    let hints = Hints {
+        github: Slug::parse("batleforc/WeeboDevImage").ok(),
+        locations: vec![
+            loc("github", "torvalds/linux"),
+            loc("gitlab", "batleforc/x"),
+            loc("github", "batleforc/dev-cli"),
+        ],
+    };
+    let got = candidates(&[loc("forgejo", IMAGE)], &hints, &image_links(), &forges());
+    assert_eq!(
+        got,
+        [
+            loc("github", "batleforc/weebodevimage"),
+            loc("github", "batleforc/dev-cli")
+        ]
+    );
+    // The other way round: a declared GitHub repository gains its mirror.
+    let got = candidates(
+        &[loc("github", "batleforc/WeeboDevImage")],
+        &Hints::default(),
+        &image_links(),
+        &forges(),
+    );
+    assert_eq!(got, [loc("forgejo", IMAGE)]);
+}
+
+/// T5: an attached location that does not confirm the team is not listed,
+/// and nothing of it is kept; a confirmed one is.
+#[test]
+fn an_attached_location_is_listed_only_once_confirmed() {
+    let mut status = evaluate(
+        &spec(vec![loc("forgejo", IMAGE)], &[]),
+        Some("weebo"),
+        &forges(),
+        &teams(),
+        |_| Some(confirmed("image")),
+        None,
+    );
+    let other = loc("github", "batleforc/other");
+    let mine = loc("github", "batleforc/weebodevimage");
+    attach(
+        &mut status,
+        &[other.clone(), mine.clone()],
+        |l| {
+            Some(if *l == other {
+                LocationRead::NotConfirmed("names mobile".into())
+            } else {
+                confirmed("x")
+            })
+        },
+        None,
+    );
+    let listed: Vec<&str> = status.locations.iter().map(|l| l.slug.as_str()).collect();
+    assert_eq!(listed, [IMAGE, "batleforc/weebodevimage"]);
+    assert!(
+        !status
+            .conditions
+            .iter()
+            .any(|c| c.type_ == reason::LOCATION_NOT_CONFIRMED)
+    );
+    // Attaching again to a kept status does not list it twice.
+    attach(&mut status, &[mine], |_| None, None);
+    assert_eq!(status.locations.len(), 2);
+}
+
+/// §6.P.4 (equivalent): a commit on GitHub before the mirror's pass → the
+/// mirror is behind github, the check « à surveiller »; after it, « bon ».
+#[test]
+fn the_mirror_check_follows_the_heads() {
+    let mut status = ComponentStatus {
+        locations: vec![
+            located_at("github", "batleforc/weebodevimage", "new"),
+            located_at("forgejo", IMAGE, "old"),
+        ],
+        ..ComponentStatus::default()
+    };
+    let check = mirror_check(&mut status, &image_links()).unwrap();
+    assert_eq!(
+        (check.value, check.reason.as_str()),
+        (CheckValue::Watch, "NotSameCommit")
+    );
+    assert_eq!(
+        check.message,
+        "forgejo:batleforc-org/WeeboDevImage is behind github:batleforc/weebodevimage"
+    );
+    assert_eq!(
+        status.locations[1].mirror_of.as_deref(),
+        Some("github:batleforc/weebodevimage")
+    );
+    assert_eq!(
+        status.locations[1].behind.as_deref(),
+        Some("github:batleforc/weebodevimage")
+    );
+    assert_eq!(status.locations[0].behind, None);
+
+    status.locations[1].head = Some("new".into());
+    let check = mirror_check(&mut status, &image_links()).unwrap();
+    assert_eq!(check.value, CheckValue::Ok);
+    assert_eq!(status.locations[1].behind, None);
+
+    // Two plain locations: compared with the first; one location, no check.
+    let mut two = ComponentStatus {
+        locations: vec![
+            located_at("github", "batleforc/a", "1"),
+            located_at("forgejo", IMAGE, "2"),
+        ],
+        ..ComponentStatus::default()
+    };
+    let check = mirror_check(&mut two, &[]).unwrap();
+    assert!(
+        check
+            .message
+            .contains("is not at the commit of github:batleforc/a")
+    );
+    two.locations.truncate(1);
+    assert_eq!(mirror_check(&mut two, &[]), None);
+    // An unconfirmed location never counts.
+    let mut hidden = ComponentStatus {
+        locations: vec![
+            located_at("github", "batleforc/a", "1"),
+            LocationStatus {
+                head: Some("2".into()),
+                ..unconfirmed(&loc("forgejo", IMAGE))
+            },
+        ],
+        ..ComponentStatus::default()
+    };
+    assert_eq!(mirror_check(&mut hidden, &[]), None);
+}
+
+/// §6.P.14 / V11: two teams, one name, two copies; too long, none; only a
+/// confirmed public declaration is published.
+#[test]
+fn copies_are_named_per_namespace_and_only_for_confirmed_public_projects() {
+    assert_eq!(
+        copy_name("team-weebo", "app").as_deref(),
+        Some("team-weebo.app")
+    );
+    assert_ne!(
+        copy_name("team-weebo", "app"),
+        copy_name("team-mobile", "app")
+    );
+    assert_eq!(copy_name("team-weebo", &"a".repeat(250)), None);
+    let mut public = spec(vec![loc("forgejo", IMAGE)], &[]);
+    public.visibility = Visibility::Public;
+    let ok = evaluate(
+        &public,
+        Some("weebo"),
+        &forges(),
+        &teams(),
+        |_| Some(confirmed("x")),
+        None,
+    );
+    assert!(published(&public, &ok));
+    assert!(!published(&spec(vec![loc("forgejo", IMAGE)], &[]), &ok));
+    let refused = evaluate(
+        &public,
+        Some("weebo"),
+        &forges(),
+        &teams(),
+        |_| Some(LocationRead::NotConfirmed("no".into())),
+        Some(&ok),
+    );
+    assert!(!published(&public, &refused));
+    // The forge does not answer: the last state, and the copy, are kept.
+    let kept = evaluate(
+        &public,
+        Some("weebo"),
+        &forges(),
+        &teams(),
+        |_| Some(LocationRead::Unreachable("HTTP 404".into())),
+        Some(&ok),
+    );
+    assert!(published(&public, &kept));
 }

@@ -1,7 +1,8 @@
 //! `catalog-operator` (RFC 0007 §6.2). Phase 1: the `argocd` source writes
 //! the platform bricks, and every pass beats in `catalog-index`. Phase 2:
 //! with `[[forges]]`, the declared projects, their rights, and the mirrors
-//! of `[features.forgejo-cr]`.
+//! of `[features.forgejo-cr]`. Phase 3: the `github` (GitHub App) and
+//! `gitlab` forges, and the public copies.
 //! Usage: `catalog-operator [--config <file.toml>]` (default
 //! `/etc/catalog-operator/config.toml`), `catalog-operator --version`.
 
@@ -12,7 +13,9 @@ use std::time::Duration;
 use anyhow::{Context, bail};
 use catalog_adapters_outbound::components::{ForgejoMirrors, KubeComponents};
 use catalog_adapters_outbound::forgejo::{ForgeToken, ForgejoForge};
-use catalog_adapters_outbound::{ArgoApplications, FIELD_MANAGER, KubeCatalog};
+use catalog_adapters_outbound::github::{AppKey, GithubForge, api_url};
+use catalog_adapters_outbound::gitlab::GitlabForge;
+use catalog_adapters_outbound::{AnyForge, ArgoApplications, FIELD_MANAGER, KubeCatalog};
 use catalog_application::CatalogPass;
 use catalog_application::components::{ComponentPass, ForgeEntry, Mirrors};
 use catalog_domain::ArgocdSettings;
@@ -55,9 +58,9 @@ struct Features {
     forgejo_cr: Option<ForgejoCrFeature>,
 }
 
-/// `[[forges]]` (RFC 0007 §4.1, §4.3). Phase 2 knows `kind = "forgejo"`
-/// only; `github` and `gitlab` arrive with phase 3 and are refused until
-/// then. No secret here: the token is a file.
+/// `[[forges]]` (RFC 0007 §4.1, §4.3): `forgejo` and `gitlab` with a read
+/// token, `github` with a GitHub App (`app_id`, `app_private_key_file`).
+/// No secret here: the token and the key are files.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ForgeConfig {
@@ -65,6 +68,9 @@ struct ForgeConfig {
     kind: String,
     base_url: String,
     token_file: Option<String>,
+    /// `github` only: the App's id and its private key (PEM).
+    app_id: Option<u64>,
+    app_private_key_file: Option<String>,
     /// PEM roots for a forge behind the internal CA (git.weebo.poc).
     ca_file: Option<String>,
     allowed_owners: Vec<String>,
@@ -86,17 +92,36 @@ fn default_poll() -> u64 {
 }
 
 /// Closed at start (RFC 0007 §4.3): `allowed_owners` empty, `base_url` not
-/// `https://`, two forges on one host, an unknown kind, a duplicate id.
+/// `https://`, two forges on one host, an unknown kind, a duplicate id, an
+/// App without its key or a token where an App is due.
 fn check_forges(config: &Config) -> anyhow::Result<()> {
     let mut hosts = std::collections::BTreeSet::new();
     let mut ids = std::collections::BTreeSet::new();
     for f in &config.forges {
-        if f.kind != "forgejo" {
-            bail!(
-                "forge {}: kind {:?} is not supported (phase 2: forgejo)",
-                f.id,
-                f.kind
-            );
+        match f.kind.as_str() {
+            "github" => {
+                if f.app_id.is_none() || f.app_private_key_file.is_none() {
+                    bail!(
+                        "forge {}: a github forge needs app_id and app_private_key_file",
+                        f.id
+                    );
+                }
+                if f.token_file.is_some() {
+                    bail!(
+                        "forge {}: a github forge reads as its App, not with a token",
+                        f.id
+                    );
+                }
+            }
+            "forgejo" | "gitlab" => {
+                if f.app_id.is_some() || f.app_private_key_file.is_some() {
+                    bail!("forge {}: app_id is for a github forge only", f.id);
+                }
+            }
+            other => bail!(
+                "forge {}: kind {other:?} is not supported (forgejo, github, gitlab)",
+                f.id
+            ),
         }
         if f.allowed_owners.is_empty() || f.allowed_owners.iter().any(|o| o.trim().is_empty()) {
             bail!("forge {}: allowed_owners must be non-empty", f.id);
@@ -243,7 +268,49 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
     Ok(())
 }
 
-type Components = ComponentPass<KubeComponents, ForgejoForge, ForgejoMirrors>;
+type Components = ComponentPass<KubeComponents, AnyForge, ForgejoMirrors>;
+
+/// The lower-case host of an `https://` base URL (checked by `check_forges`).
+fn host_of(base_url: &str) -> String {
+    base_url
+        .strip_prefix("https://")
+        .and_then(|r| r.split('/').next())
+        .unwrap_or_default()
+        .to_lowercase()
+}
+
+/// The client of one forge. A token, key or CA file that cannot be read,
+/// or a key that is not RSA, stops the start (RFC 0007 §4.3).
+fn forge_client(f: &ForgeConfig) -> anyhow::Result<AnyForge> {
+    let read = |path: &Option<String>, what: &str| -> anyhow::Result<Option<Vec<u8>>> {
+        path.as_ref()
+            .map(|p| std::fs::read(p).with_context(|| format!("forge {}: {what}", f.id)))
+            .transpose()
+    };
+    let token = read(&f.token_file, "token_file")?
+        .map(|b| String::from_utf8(b).map(ForgeToken::new))
+        .transpose()
+        .with_context(|| format!("forge {}: token_file is not UTF-8", f.id))?;
+    let ca = read(&f.ca_file, "ca_file")?;
+    Ok(match f.kind.as_str() {
+        "github" => {
+            let pem = read(&f.app_private_key_file, "app_private_key_file")?
+                .with_context(|| format!("forge {}: app_private_key_file", f.id))?;
+            let key = AppKey::from_pem(&pem).with_context(|| format!("forge {}", f.id))?;
+            let app_id = f
+                .app_id
+                .with_context(|| format!("forge {}: app_id", f.id))?;
+            AnyForge::Github(GithubForge::new(
+                &api_url(&f.base_url),
+                app_id,
+                key,
+                ca.as_deref(),
+            )?)
+        }
+        "gitlab" => AnyForge::Gitlab(GitlabForge::new(&f.base_url, token, ca.as_deref())?),
+        _ => AnyForge::Forgejo(ForgejoForge::new(&f.base_url, token, ca.as_deref())?),
+    })
+}
 
 /// The projects pass, when forges are configured. A token or CA file that
 /// cannot be read stops the start: never fall back to anonymous silently.
@@ -253,23 +320,11 @@ fn components(config: &Config, client: &Client) -> anyhow::Result<Option<Compone
     }
     let mut entries = Vec::new();
     for f in &config.forges {
-        let token = match &f.token_file {
-            Some(path) => Some(ForgeToken::new(
-                std::fs::read_to_string(path)
-                    .with_context(|| format!("forge {}: token_file", f.id))?,
-            )),
-            None => None,
-        };
-        let ca = match &f.ca_file {
-            Some(path) => {
-                Some(std::fs::read(path).with_context(|| format!("forge {}: ca_file", f.id))?)
-            }
-            None => None,
-        };
-        let client = ForgejoForge::new(&f.base_url, token, ca.as_deref())?;
+        let client = forge_client(f)?;
         let poll = SignedDuration::from_secs(i64::try_from(f.poll_seconds)?);
         let view = ForgeView {
             id: f.id.clone(),
+            host: host_of(&f.base_url),
             allowed_owners: f.allowed_owners.clone(),
         };
         entries.push(ForgeEntry::new(view, client, poll));
@@ -284,7 +339,11 @@ fn components(config: &Config, client: &Client) -> anyhow::Result<Option<Compone
             forge: c.forge.clone(),
         });
     Ok(Some(ComponentPass::new(
-        KubeComponents::new(client.clone(), config.catalog.unclaimed_namespace.clone()),
+        KubeComponents::new(
+            client.clone(),
+            config.catalog.public_namespace.clone(),
+            config.catalog.unclaimed_namespace.clone(),
+        ),
         entries,
         mirrors,
     )))
@@ -352,6 +411,8 @@ forge = "forgejo"
             ),
             ("https://git.weebo.poc", "http://git.weebo.poc"),
             (r#"kind = "forgejo""#, r#"kind = "github""#),
+            (r#"kind = "forgejo""#, r#"kind = "gitea""#),
+            ("poll_seconds = 900", "poll_seconds = 900\napp_id = 1"),
             (r#"forge = "forgejo""#, r#"forge = "ghost""#),
             ("poll_seconds = 900", "poll_seconds = 1"),
             ("token_file", "token_fil"),
@@ -367,5 +428,98 @@ forge = "forgejo"
             parse(&format!("{OK}{twice}{second}")).is_err(),
             "same host twice"
         );
+    }
+
+    const GITHUB: &str = r#"
+[[forges]]
+id = "github"
+kind = "github"
+base_url = "https://github.com"
+app_id = 123456
+app_private_key_file = "/run/secrets/forges/github"
+allowed_owners = ["batleforc"]
+
+[[forges]]
+id = "gitlab"
+kind = "gitlab"
+base_url = "https://gitlab.com"
+allowed_owners = ["batleforc"]
+"#;
+
+    /// Phase 3: a GitHub App and a GitLab forge parse; an App without its
+    /// key, with a token, or a key that is not RSA, is refused.
+    #[test]
+    fn github_and_gitlab_forges_are_closed_at_start() {
+        let (config, _) = parse(&format!("{OK}{GITHUB}")).unwrap();
+        assert_eq!(config.forges[0].app_id, Some(123_456));
+        assert_eq!(host_of(&config.forges[1].base_url), "gitlab.com");
+        for (from, to) in [
+            ("app_id = 123456\n", ""),
+            (
+                "app_private_key_file",
+                "token_file = \"/t\"\napp_private_key_fil",
+            ),
+            (
+                "app_private_key_file = \"/run/secrets/forges/github\"",
+                "app_private_key_file = \"/k\"\ntoken_file = \"/t\"",
+            ),
+        ] {
+            assert!(
+                parse(&format!("{OK}{}", GITHUB.replace(from, to))).is_err(),
+                "{to}"
+            );
+        }
+        let dir = std::env::temp_dir().join(format!("catalog-op-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let key = dir.join("github.pem");
+        std::fs::write(
+            &key,
+            "-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\n",
+        )
+        .unwrap();
+        let text =
+            format!("{OK}{GITHUB}").replace("/run/secrets/forges/github", key.to_str().unwrap());
+        let (config, _) = parse(&text).unwrap();
+        let err = forge_client(&config.forges[0]).err().unwrap();
+        assert!(
+            format!("{err:#}").contains("not a readable RSA key"),
+            "{err:#}"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The TOML the chart renders for the three forges parses, and gives a
+    /// github forge its App, not a token.
+    #[test]
+    fn the_chart_renders_a_config_that_parses() {
+        let objects = testkit::chart::render(&[
+            "operator.forges[0].id=forgejo",
+            "operator.forges[0].baseUrl=https://git.weebo.poc",
+            "operator.forges[0].allowedOwners={batleforc-org}",
+            "operator.forges[1].id=github",
+            "operator.forges[1].kind=github",
+            "operator.forges[1].baseUrl=https://github.com",
+            "operator.forges[1].appId=123456",
+            "operator.forges[1].allowedOwners={batleforc}",
+            "operator.forges[2].id=gitlab",
+            "operator.forges[2].kind=gitlab",
+            "operator.forges[2].baseUrl=https://gitlab.com",
+            "operator.forges[2].allowedOwners={batleforc}",
+            "operator.forgeCaConfigMap=weebo.poc",
+        ])
+        .unwrap();
+        let toml = objects
+            .iter()
+            .find(|o| o.metadata.name.as_deref() == Some("catalog-operator-config"))
+            .and_then(|o| o.data.pointer("/data/config.toml"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap()
+            .to_owned();
+        let (config, _) = parse(&toml).unwrap();
+        let kinds: Vec<&str> = config.forges.iter().map(|f| f.kind.as_str()).collect();
+        assert_eq!(kinds, ["forgejo", "github", "gitlab"]);
+        assert_eq!(config.forges[1].app_id, Some(123_456));
+        assert!(config.forges[1].token_file.is_none() && config.forges[1].ca_file.is_none());
+        assert!(config.forges[0].ca_file.is_some());
     }
 }

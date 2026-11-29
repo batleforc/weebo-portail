@@ -11,6 +11,9 @@ struct Store {
     grants: Mutex<BTreeMap<String, NamespaceGrants>>,
     writes: Mutex<usize>,
     unclaimed: Mutex<BTreeSet<String>>,
+    /// The copies of `catalog-public`, and how often one was written.
+    copies: Mutex<BTreeMap<String, ComponentView>>,
+    copy_writes: Mutex<usize>,
 }
 
 impl ComponentStore for &Store {
@@ -64,6 +67,45 @@ impl ComponentStore for &Store {
         self.unclaimed.lock().unwrap().remove(name);
         Ok(())
     }
+    async fn published(&self) -> Result<Vec<ComponentView>, PortError> {
+        Ok(self.copies.lock().unwrap().values().cloned().collect())
+    }
+    async fn apply_published(
+        &self,
+        name: &str,
+        source: &str,
+        spec: &ComponentSpec,
+        status: &ComponentStatus,
+    ) -> Result<(), PortError> {
+        let mut w = self.copy_writes.lock().unwrap();
+        *w = w.saturating_add(1);
+        drop(w);
+        let mut copy = component("catalog-public", name, &[], &[]);
+        copy.labels = [
+            (LABEL_ORIGIN.to_owned(), "published".to_owned()),
+            ("catalog.weebo.io/source".to_owned(), source.to_owned()),
+        ]
+        .into();
+        copy.spec = spec.clone();
+        copy.status = Some(status.clone());
+        self.copies.lock().unwrap().insert(name.into(), copy);
+        Ok(())
+    }
+    async fn delete_published(&self, name: &str) -> Result<(), PortError> {
+        self.copies.lock().unwrap().remove(name);
+        Ok(())
+    }
+    async fn set_finalizer(&self, c: &ComponentView, on: bool) -> Result<(), PortError> {
+        let mut all = self.components.lock().unwrap();
+        // The apiserver lets a deleting object go once its finalizer is off.
+        all.retain(|o| !(o.namespace == c.namespace && o.name == c.name && o.deleting && !on));
+        for o in all.iter_mut() {
+            if o.namespace == c.namespace && o.name == c.name {
+                o.finalized = on;
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Recorded answers per repository, and every call made.
@@ -72,6 +114,8 @@ struct FakeForge {
     repo: Mutex<BTreeMap<String, Result<RepoMeta, ForgeFailure>>>,
     files: BTreeMap<String, FileRead>,
     calls: Mutex<Vec<String>>,
+    /// Head commit per repository (default `a1b2c3d`).
+    heads: Mutex<BTreeMap<String, String>>,
 }
 
 impl Forge for &FakeForge {
@@ -94,7 +138,13 @@ impl Forge for &FakeForge {
     }
     async fn head(&self, slug: &Slug, _: &str) -> Result<String, ForgeFailure> {
         self.calls.lock().unwrap().push(format!("head {slug}"));
-        Ok("a1b2c3d".into())
+        Ok(self
+            .heads
+            .lock()
+            .unwrap()
+            .get(&slug.to_string())
+            .cloned()
+            .unwrap_or_else(|| "a1b2c3d".into()))
     }
 }
 
@@ -105,6 +155,7 @@ impl MirrorSource for NoMirrors {
         Ok(vec![MirrorView {
             owner: "batleforc-org".into(),
             name: "weebo-si".into(),
+            clone_addr: None,
         }])
     }
 }
@@ -142,6 +193,7 @@ fn forge() -> FakeForge {
         ]
         .into(),
         calls: Mutex::default(),
+        heads: Mutex::default(),
     }
 }
 
@@ -161,6 +213,8 @@ fn component(namespace: &str, name: &str, slugs: &[&str], shared: &[&str]) -> Co
         name: name.into(),
         uid: format!("uid-{name}"),
         labels: BTreeMap::new(),
+        deleting: false,
+        finalized: false,
         spec: ComponentSpec {
             locations: slugs
                 .iter()
@@ -206,6 +260,8 @@ fn store(components: Vec<ComponentView>) -> Store {
         grants: Mutex::default(),
         writes: Mutex::default(),
         unclaimed: Mutex::default(),
+        copies: Mutex::default(),
+        copy_writes: Mutex::default(),
     }
 }
 
@@ -213,6 +269,7 @@ fn entry(f: &FakeForge) -> ForgeEntry<&FakeForge> {
     ForgeEntry::new(
         ForgeView {
             id: "forgejo".into(),
+            host: "git.weebo.poc".into(),
             allowed_owners: vec!["batleforc-org".into(), "weebo-si-operator".into()],
         },
         f,
@@ -503,4 +560,220 @@ async fn a_status_is_bounded_and_written_once_for_two_identical_passes() {
     pass.run_with(at("2026-11-29T21:05:00Z"), Some((&apps, &settings)))
         .await;
     assert_eq!(*s.writes.lock().unwrap(), 1, "same picture, no write");
+}
+
+fn public(mut c: ComponentView) -> ComponentView {
+    c.spec.visibility = Visibility::Public;
+    c
+}
+
+/// §6.P.14 (equivalent) / T6: a `Public` project gets its finalizer, then
+/// its copy `<namespace>.<name>`, written once; two teams, two copies;
+/// back to `Team` → swept, finalizer off; deleted → copy gone first, then
+/// the object; an orphan copy is swept.
+#[tokio::test]
+async fn public_copies_follow_the_declarations_and_their_deletion() {
+    let mut f = forge();
+    f.files.insert(FORGEJO_OP.to_owned(), owner("weebo"));
+    let mut mobile = public(component("team-mobile", "app", &[FORGEJO_OP], &[]));
+    mobile.spec.locations[0].slug = FORGEJO_OP.into();
+    let s = store(vec![
+        public(component("team-weebo", "app", &[IMAGE], &[])),
+        component("team-weebo", "private", &[IMAGE], &[]),
+    ]);
+    let mut orphan = component("catalog-public", "team-gone.x", &[], &[]);
+    orphan
+        .labels
+        .insert(LABEL_ORIGIN.into(), "published".into());
+    s.copies
+        .lock()
+        .unwrap()
+        .insert("team-gone.x".into(), orphan);
+    // mobile's descriptor names weebo: refused, never published.
+    s.components.lock().unwrap().push(mobile);
+    let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>);
+    pass.run(at("2026-11-29T21:00:00Z")).await;
+    let copies: Vec<String> = s.copies.lock().unwrap().keys().cloned().collect();
+    assert_eq!(copies, ["team-weebo.app"]);
+    let copy = s.copies.lock().unwrap()["team-weebo.app"].clone();
+    assert_eq!(copy.labels["catalog.weebo.io/source"], "team-weebo.app");
+    assert_eq!(copy.status, status_of(&s, "app").into());
+    assert!(
+        s.components
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.name == "app" && c.finalized)
+    );
+    assert!(
+        !s.components
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.name == "private" && c.finalized)
+    );
+    // Unchanged: not written again.
+    pass.run(at("2026-11-29T21:01:00Z")).await;
+    assert_eq!(*s.copy_writes.lock().unwrap(), 1);
+
+    // Back to Team: swept, finalizer off.
+    for c in s.components.lock().unwrap().iter_mut() {
+        if c.name == "app" && c.namespace == "team-weebo" {
+            c.spec.visibility = Visibility::Team;
+        }
+    }
+    pass.run(at("2026-11-29T21:02:00Z")).await;
+    assert!(s.copies.lock().unwrap().is_empty());
+    assert!(!s.components.lock().unwrap().iter().any(|c| c.finalized));
+
+    // Public again, then deleted from Git: the copy goes with it.
+    for c in s.components.lock().unwrap().iter_mut() {
+        if c.name == "app" && c.namespace == "team-weebo" {
+            c.spec.visibility = Visibility::Public;
+        }
+    }
+    pass.run(at("2026-11-29T21:03:00Z")).await;
+    assert_eq!(s.copies.lock().unwrap().len(), 1);
+    for c in s.components.lock().unwrap().iter_mut() {
+        if c.name == "app" && c.namespace == "team-weebo" {
+            c.deleting = true;
+        }
+    }
+    pass.run(at("2026-11-29T21:04:00Z")).await;
+    assert!(s.copies.lock().unwrap().is_empty());
+    assert!(
+        !s.components
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.name == "app" && c.namespace == "team-weebo")
+    );
+}
+
+/// Two teams, a public project of the same name: two distinct copies.
+#[tokio::test]
+async fn two_teams_one_name_two_copies() {
+    let mut f = forge();
+    f.files.insert(FORGEJO_OP.to_owned(), owner("mobile"));
+    let s = store(vec![
+        public(component("team-weebo", "app", &[IMAGE], &[])),
+        public(component("team-mobile", "app", &[FORGEJO_OP], &[])),
+    ]);
+    let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>);
+    pass.run(at("2026-11-29T21:00:00Z")).await;
+    let copies: Vec<String> = s.copies.lock().unwrap().keys().cloned().collect();
+    assert_eq!(copies, ["team-mobile.app", "team-weebo.app"]);
+}
+
+struct ImageMirror;
+
+impl MirrorSource for ImageMirror {
+    async fn list(&self) -> Result<Vec<MirrorView>, PortError> {
+        Ok(vec![MirrorView {
+            owner: "batleforc-org".into(),
+            name: "WeeboDevImage".into(),
+            clone_addr: Some("https://github.com/batleforc/WeeboDevImage.git".into()),
+        }])
+    }
+}
+
+/// §6.P.4 (equivalent): a project declared on GitHub gains its Forgejo
+/// mirror; a commit pushed on GitHub before the mirror's pass → the mirror
+/// is behind github and `mirror` is « à surveiller »; after it, « bon ».
+/// T5: a location named by the descriptor that does not confirm the team
+/// is not listed and gets no head call.
+#[tokio::test]
+async fn the_mirror_gap_follows_the_heads_of_both_forges() {
+    let forgejo = forge();
+    let github = FakeForge {
+        repo: Mutex::new(
+            [
+                ("batleforc/WeeboDevImage".to_owned(), Ok(meta())),
+                ("batleforc/other".to_owned(), Ok(meta())),
+            ]
+            .into(),
+        ),
+        files: [
+            (
+                "batleforc/WeeboDevImage".to_owned(),
+                FileRead::Found(b"kind: Component\nmetadata:\n  name: x\n  annotations:\n    catalog.weebo.io/locations: github:batleforc/other\nspec: {owner: weebo}\n".to_vec()),
+            ),
+            ("batleforc/other".to_owned(), owner("mobile")),
+        ]
+        .into(),
+        heads: Mutex::new([("batleforc/WeeboDevImage".to_owned(), "new".to_owned())].into()),
+        ..FakeForge::default()
+    };
+    forgejo
+        .heads
+        .lock()
+        .unwrap()
+        .insert(IMAGE.into(), "old".into());
+    let mut c = component("team-weebo", "weebodevimage", &[], &[]);
+    c.spec.locations = vec![LocationRef {
+        forge: "github".into(),
+        slug: "batleforc/WeeboDevImage".into(),
+    }];
+    let s = store(vec![c]);
+    let gh = ForgeEntry::new(
+        ForgeView {
+            id: "github".into(),
+            host: "github.com".into(),
+            allowed_owners: vec!["batleforc".into()],
+        },
+        &github,
+        SignedDuration::from_mins(15),
+    );
+    let mirrors = Mirrors {
+        source: ImageMirror,
+        forge: "forgejo".into(),
+    };
+    let mut pass = ComponentPass::new(&s, vec![entry(&forgejo), gh], Some(mirrors));
+    pass.run(at("2026-11-29T21:00:00Z")).await;
+    let st = status_of(&s, "weebodevimage");
+    let listed: Vec<String> = st
+        .locations
+        .iter()
+        .map(|l| format!("{}:{}", l.forge, l.slug))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            "github:batleforc/WeeboDevImage",
+            "forgejo:batleforc-org/WeeboDevImage"
+        ]
+    );
+    assert_eq!(
+        st.locations[1].behind.as_deref(),
+        Some("github:batleforc/WeeboDevImage")
+    );
+    assert_eq!(
+        st.locations[1].mirror_of.as_deref(),
+        Some("github:batleforc/WeeboDevImage")
+    );
+    let mirror = st.checks.iter().find(|k| k.name == "mirror").unwrap();
+    assert_eq!(mirror.value, catalog_api::CheckValue::Watch);
+    assert!(
+        !github
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c == "head batleforc/other")
+    );
+    // The mirror's pass, then the next poll: « à jour ».
+    forgejo
+        .heads
+        .lock()
+        .unwrap()
+        .insert(IMAGE.into(), "new".into());
+    pass.run(at("2026-11-29T21:16:00Z")).await;
+    let st = status_of(&s, "weebodevimage");
+    assert_eq!(st.locations[1].behind, None);
+    assert_eq!(
+        st.checks.iter().find(|k| k.name == "mirror").unwrap().value,
+        catalog_api::CheckValue::Ok
+    );
+    // The mirror is a location of a declared project: not unclaimed.
+    assert!(s.unclaimed.lock().unwrap().is_empty());
 }

@@ -40,10 +40,15 @@ fn pass(operator: &Client, forge: &RecordedForgejo) -> Pass {
     let client = ForgejoForge::new(&forge.url, Some(ForgeToken::new("t".into())), None).unwrap();
     let view = ForgeView {
         id: "forgejo".into(),
+        host: "git.weebo.poc".into(),
         allowed_owners: vec!["batleforc-org".into(), "weebo-si-operator".into()],
     };
     ComponentPass::new(
-        KubeComponents::new(operator.clone(), "catalog-unclaimed".into()),
+        KubeComponents::new(
+            operator.clone(),
+            "catalog-public".into(),
+            "catalog-unclaimed".into(),
+        ),
         vec![ForgeEntry::new(
             view,
             client,

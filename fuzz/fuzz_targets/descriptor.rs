@@ -11,6 +11,8 @@ fuzz_target!(|data: &[u8]| {
     match descriptor::parse(data) {
         Ok(p) => {
             assert!(data.len() <= MAX_BYTES);
+            assert!(p.hints.locations.len() <= descriptor::MAX_HINTS);
+            assert!(p.hints.locations.iter().all(|l| Slug::parse(&l.slug).is_ok()));
             if let Some(d) = p.descriptor {
                 assert!(d.title.chars().count() <= 253);
                 assert!(d.tags.len() <= 32);

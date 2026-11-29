@@ -1,0 +1,96 @@
+//! The `gitlab` client against recorded answers (written from GitLab's
+//! `/api/v4` documentation, nothing real called): the table of answers,
+//! the project id kept in one segment (T8), redirects not followed (T8),
+//! the token in the header only (T10), `GET` only (T11).
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "integration test helpers: a panic is a failed test"
+)]
+
+use catalog_adapters_outbound::forgejo::ForgeToken;
+use catalog_adapters_outbound::gitlab::GitlabForge;
+use catalog_application::components::{FileRead, Forge, ForgeFailure};
+use catalog_domain::slug::Slug;
+use testkit::gitlab::RecordedGitlab;
+
+fn slug(s: &str) -> Slug {
+    Slug::parse(s).unwrap()
+}
+
+#[tokio::test]
+async fn every_answer_of_the_table_reads_as_the_rfc_says() {
+    let recorded = RecordedGitlab::start().await;
+    let forge = GitlabForge::new(
+        &recorded.url,
+        Some(ForgeToken::new("glpat-s3cr3t\n".into())),
+        None,
+    )
+    .unwrap();
+    let test = slug("batleforc/weebo-test");
+    let meta = forge.repo(&test).await.unwrap();
+    assert_eq!(meta.default_branch, "main");
+    assert!(!meta.private && !meta.archived);
+    assert_eq!(
+        meta.url.as_deref(),
+        Some("https://gitlab.com/batleforc/weebo-test")
+    );
+    assert!(
+        matches!(forge.descriptor(&test, "main").await.unwrap(), FileRead::Found(b) if b.starts_with(b"apiVersion"))
+    );
+    assert_eq!(
+        forge.head(&test, "main").await.unwrap(),
+        "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
+    );
+    assert!(forge.head(&test, "release/1.0").await.is_ok());
+    assert_eq!(
+        forge
+            .descriptor(&slug("batleforc/weebo-test"), "dev")
+            .await
+            .unwrap(),
+        FileRead::Absent
+    );
+    // `internal` is closed: private.
+    let internal = forge.repo(&slug("batleforc/internal")).await.unwrap();
+    assert!(internal.private && internal.archived);
+    // An empty project has no branch to read.
+    assert!(forge.repo(&slug("batleforc/empty")).await.is_err());
+    for (s, code) in [
+        ("x/gone", "HTTP 404"),
+        ("x/broken", "HTTP 502"),
+        ("x/moved", "HTTP 302"),
+    ] {
+        assert_eq!(
+            forge.repo(&slug(s)).await.unwrap_err(),
+            ForgeFailure::Unreachable(code.into()),
+            "{s}"
+        );
+    }
+    assert_eq!(
+        forge.repo(&slug("x/quota")).await.unwrap_err(),
+        ForgeFailure::Quota {
+            retry_after_secs: Some(30)
+        }
+    );
+    let seen = recorded.seen();
+    assert!(seen.iter().all(|l| l.starts_with("GET ")), "{seen:?}");
+    assert!(
+        seen.iter().all(|l| l.ends_with("[Bearer glpat-s3cr3t]")),
+        "{seen:?}"
+    );
+    assert!(
+        !seen.iter().any(|l| l.contains("evil")),
+        "redirect followed"
+    );
+    let err = format!("{:?}", forge.repo(&slug("x/broken")).await.unwrap_err());
+    assert!(!err.contains("s3cr3t"));
+}
+
+/// A public test repository needs no token (decision Q11).
+#[tokio::test]
+async fn a_public_project_reads_without_a_token() {
+    let recorded = RecordedGitlab::start().await;
+    let forge = GitlabForge::new(&recorded.url, None, None).unwrap();
+    forge.repo(&slug("batleforc/weebo-test")).await.unwrap();
+    assert!(recorded.seen().iter().all(|l| l.ends_with("[]")));
+}

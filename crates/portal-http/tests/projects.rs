@@ -44,10 +44,15 @@ fn operator_pass(operator: &Client, forge: &RecordedForgejo) -> Pass {
     let client = ForgejoForge::new(&forge.url, Some(ForgeToken::new("t".into())), None).unwrap();
     let view = ForgeView {
         id: "forgejo".into(),
+        host: "git.weebo.poc".into(),
         allowed_owners: vec!["batleforc-org".into()],
     };
     ComponentPass::new(
-        KubeComponents::new(operator.clone(), "catalog-unclaimed".into()),
+        KubeComponents::new(
+            operator.clone(),
+            "catalog-public".into(),
+            "catalog-unclaimed".into(),
+        ),
         vec![ForgeEntry::new(
             view,
             client,
@@ -247,4 +252,34 @@ async fn each_viewer_sees_what_the_apiserver_grants_them() {
     assert_eq!(res.status(), 404);
     let page = json(portal.get("/api/v1/components", Some(&mobile)).await).await;
     assert_eq!(listed(&page), ["team-mobile/stolen"]);
+
+    // §6.P.14 (portal side): Public → every user reads it through its copy,
+    // listed once under its team; the team sees it once too.
+    Api::<Component>::namespaced(admin.clone(), "team-weebo")
+        .patch(
+            "weebodevimage",
+            &PatchParams::default(),
+            &Patch::Merge(serde_json::json!({ "spec": { "visibility": "Public" } })),
+        )
+        .await
+        .unwrap();
+    pass.run(jiff::Timestamp::now()).await;
+    let page = json(portal.get("/api/v1/components", Some(&mobile)).await).await;
+    assert_eq!(
+        listed(&page),
+        ["team-mobile/stolen", "team-weebo/weebodevimage"]
+    );
+    assert_eq!(page["items"][1]["shared"], false);
+    let card = json(
+        portal
+            .get("/api/v1/components/team-weebo/weebodevimage", Some(&mobile))
+            .await,
+    )
+    .await;
+    assert_eq!(
+        (card["namespace"].as_str(), card["visibility"].as_str()),
+        (Some("team-weebo"), Some("public"))
+    );
+    let page = json(portal.get("/api/v1/components", Some(&max)).await).await;
+    assert_eq!(listed(&page), ["team-weebo/weebodevimage"]);
 }

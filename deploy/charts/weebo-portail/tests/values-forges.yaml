@@ -1,11 +1,23 @@
-# Phase 2 render checked by `task chart:test`: one forge, the mirrors source,
-# the internal CA (same shape as weebo-si's 2.argo/helm/portal values).
+# Phase 2 and 3 render checked by `task chart:test`: the three forges, the
+# mirrors source, the internal CA (same shape as weebo-si's
+# 2.argo/helm/portal values).
 operator:
   forges:
     - id: forgejo
       kind: forgejo
       baseUrl: https://git.weebo.poc
       allowedOwners: [batleforc-org, weebo-si-operator, batlehub]
+      pollSeconds: 900
+    - id: github
+      kind: github
+      baseUrl: https://github.com
+      appId: 123456
+      allowedOwners: [batleforc, weebo-si-operator, batlehub]
+      pollSeconds: 900
+    - id: gitlab
+      kind: gitlab
+      baseUrl: https://gitlab.com
+      allowedOwners: [batleforc]
       pollSeconds: 900
   forgeCaConfigMap: weebo.poc
   forgeCaKey: main-ca.crt

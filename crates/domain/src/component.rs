@@ -5,17 +5,21 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use catalog_api::{
-    ComponentSpec, ComponentStatus, Condition, Descriptor, LABEL_TEAM_NAMESPACE,
-    LABEL_WORKSPACE_NAMESPACE, LocationRef, LocationStatus, READY, reason, safe_link,
+    Check, CheckValue, ComponentSpec, ComponentStatus, Condition, Descriptor, LABEL_TEAM_NAMESPACE,
+    LABEL_WORKSPACE_NAMESPACE, LocationRef, LocationStatus, READY, Visibility, reason, safe_link,
 };
 
-use crate::descriptor::{self, names_team};
+use crate::deploy::repo_key;
+use crate::descriptor::{self, Hints, names_team};
 use crate::slug::Slug;
 
 /// A forge of the configuration, as the core needs it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForgeView {
     pub id: String,
+    /// The host of its `base_url`, lower case: where a clone URL or a
+    /// `github.com/project-slug` annotation points.
+    pub host: String,
     /// Owners the operator may read on this forge; nothing else is asked.
     pub allowed_owners: Vec<String>,
 }
@@ -47,13 +51,19 @@ pub enum LocationRead {
         descriptor: Descriptor,
         meta: RepoMeta,
         head: Option<String>,
+        /// Other locations its descriptor names (read from the first only).
+        hints: Hints,
     },
 }
 
 /// What a descriptor (or its absence) means for `team`.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "built once per location read and moved into LocationRead: a Box would buy nothing"
+)]
 pub enum Confirmation {
-    Confirmed(Descriptor),
+    Confirmed(Descriptor, Hints),
     NotConfirmed(String),
     Invalid(String),
 }
@@ -66,7 +76,9 @@ pub fn confirm(file: Option<&[u8]>, team: &str, label: &str) -> Confirmation {
     match descriptor::parse(bytes) {
         Err(e) => Confirmation::Invalid(format!("catalog-info.yaml of {label}: {e}")),
         Ok(p) => match (p.owner, p.descriptor) {
-            (Some(owner), Some(d)) if names_team(&owner, team) => Confirmation::Confirmed(d),
+            (Some(owner), Some(d)) if names_team(&owner, team) => {
+                Confirmation::Confirmed(d, p.hints)
+            }
             (Some(owner), Some(_)) => Confirmation::NotConfirmed(format!(
                 "catalog-info.yaml of {label} names \"{owner}\" as owner, not \"{team}\"."
             )),
@@ -137,6 +149,7 @@ fn located(loc: &LocationRef, meta: &RepoMeta, head: Option<&String>) -> Locatio
         head: head.cloned(),
         archived: Some(meta.archived),
         url: meta.url.as_deref().and_then(safe_link).map(str::to_owned),
+        ..LocationStatus::default()
     }
 }
 
@@ -186,6 +199,7 @@ pub fn evaluate(
             descriptor,
             meta,
             head,
+            ..
         }) => (descriptor, located(first, &meta, head.as_ref())),
         Some(LocationRead::NotConfirmed(m)) => {
             return refused(Some(team), reason::OWNER_NOT_CONFIRMED, m);
@@ -355,6 +369,8 @@ pub fn grants(
 pub struct MirrorView {
     pub owner: String,
     pub name: String,
+    /// `spec.migrate.cloneAddr`: the repository it mirrors.
+    pub clone_addr: Option<String>,
 }
 
 /// The `Component` names and specs to keep in `catalog-unclaimed`: the
@@ -400,6 +416,241 @@ pub fn discovered(
         );
     }
     out.into_iter().collect()
+}
+
+/// `forge:owner/repo`, the label of a location in messages and status.
+pub fn label(loc: &LocationRef) -> String {
+    format!("{}:{}", loc.forge, loc.slug)
+}
+
+fn same(a: &LocationRef, b: &LocationRef) -> bool {
+    a.forge == b.forge && a.slug.eq_ignore_ascii_case(&b.slug)
+}
+
+/// A mirror (a `ForgejoRepository` on forge `mirror.forge`) and the
+/// repository it clones, when that one is on a configured forge.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MirrorLink {
+    pub mirror: LocationRef,
+    pub source: LocationRef,
+}
+
+/// The location a clone URL points to: its host must be a configured
+/// forge's, its path a [`Slug`]. Anything else is no location (T8).
+pub fn location_of_url(url: &str, forges: &[ForgeView]) -> Option<LocationRef> {
+    let key = repo_key(url)?;
+    let (host, path) = key.split_once('/')?;
+    let forge = forges.iter().find(|f| f.host == host)?;
+    let slug = Slug::parse(path).ok()?;
+    Some(LocationRef {
+        forge: forge.id.clone(),
+        slug: slug.to_string(),
+    })
+}
+
+/// The mirror relations of the `forgejo-cr` source on forge `forge`.
+pub fn mirror_links(forge: &str, mirrors: &[MirrorView], forges: &[ForgeView]) -> Vec<MirrorLink> {
+    mirrors
+        .iter()
+        .filter_map(|m| {
+            let mirror = Slug::parse(&format!("{}/{}", m.owner, m.name)).ok()?;
+            let source = location_of_url(m.clone_addr.as_deref()?, forges)?;
+            Some(MirrorLink {
+                mirror: LocationRef {
+                    forge: forge.to_owned(),
+                    slug: mirror.to_string(),
+                },
+                source,
+            })
+        })
+        .collect()
+}
+
+/// Most locations a project gains beyond its declaration.
+pub const MAX_ATTACHED: usize = 8;
+
+/// The locations a project may gain beyond what the team declared (RFC
+/// 0007 §4.2, « Un dépôt sur plusieurs forges »): the other side of a
+/// mirror relation of a declared location, and what the first location's
+/// descriptor names (`hints`). Only allowed ones (an undeclared location
+/// outside `allowed_owners` is dropped, never asked), none declared, 8 at
+/// most. Each is attached only once its own descriptor confirms the team.
+pub fn candidates(
+    declared: &[LocationRef],
+    hints: &Hints,
+    links: &[MirrorLink],
+    forges: &[ForgeView],
+) -> Vec<LocationRef> {
+    let github = hints.github.as_ref().and_then(|slug| {
+        forges
+            .iter()
+            .find(|f| f.host == "github.com")
+            .map(|f| LocationRef {
+                forge: f.id.clone(),
+                slug: slug.to_string(),
+            })
+    });
+    let mirrored = links.iter().filter_map(|l| {
+        if declared.iter().any(|d| same(d, &l.mirror)) {
+            Some(l.source.clone())
+        } else if declared.iter().any(|d| same(d, &l.source)) {
+            Some(l.mirror.clone())
+        } else {
+            None
+        }
+    });
+    let mut out: Vec<LocationRef> = Vec::new();
+    for loc in mirrored
+        .chain(github)
+        .chain(hints.locations.iter().cloned())
+    {
+        if out.len() >= MAX_ATTACHED {
+            break;
+        }
+        if allowed(&loc, forges).is_ok()
+            && !declared.iter().chain(out.iter()).any(|d| same(d, &loc))
+        {
+            out.push(loc);
+        }
+    }
+    out
+}
+
+/// Appends the attached locations that are confirmed to a confirmed
+/// project's status. One that is not confirmed is not listed at all: the
+/// team did not declare it (threat T5). One whose forge does not answer
+/// keeps what `previous` held of it.
+pub fn attach(
+    status: &mut ComponentStatus,
+    attached: &[LocationRef],
+    read: impl Fn(&LocationRef) -> Option<LocationRead>,
+    previous: Option<&ComponentStatus>,
+) {
+    if status.descriptor.is_none() {
+        return;
+    }
+    for loc in attached {
+        // A kept status (first location unreachable) already holds them.
+        if status
+            .locations
+            .iter()
+            .any(|l| l.forge == loc.forge && l.slug == loc.slug)
+        {
+            continue;
+        }
+        let entry = match read(loc) {
+            Some(LocationRead::Confirmed { meta, head, .. }) => {
+                Some(located(loc, &meta, head.as_ref()))
+            }
+            Some(LocationRead::Unreachable(_)) | None => previous
+                .and_then(|p| {
+                    p.locations
+                        .iter()
+                        .find(|l| l.forge == loc.forge && l.slug == loc.slug)
+                })
+                .filter(|l| l.confirmed)
+                .cloned(),
+            Some(LocationRead::NotConfirmed(_) | LocationRead::Invalid(_)) => None,
+        };
+        status.locations.extend(entry);
+    }
+}
+
+/// The `mirror` check (RFC 0008 §4.2, onglet Code): « à surveiller » when
+/// two confirmed locations are not at the same commit. Each location is
+/// compared with its mirror source when that one is confirmed, else with
+/// the first location; `behind` names the one it differs from. No check
+/// below two locations with a head.
+pub fn mirror_check(status: &mut ComponentStatus, links: &[MirrorLink]) -> Option<Check> {
+    let heads: Vec<(LocationRef, String)> = status
+        .locations
+        .iter()
+        .filter(|l| l.confirmed)
+        .filter_map(|l| {
+            l.head.clone().map(|h| {
+                (
+                    LocationRef {
+                        forge: l.forge.clone(),
+                        slug: l.slug.clone(),
+                    },
+                    h,
+                )
+            })
+        })
+        .collect();
+    let first = heads.first().cloned();
+    let mut behind = Vec::new();
+    for l in status.locations.iter_mut() {
+        let me = LocationRef {
+            forge: l.forge.clone(),
+            slug: l.slug.clone(),
+        };
+        // As the status spells it, when the source is one of its locations.
+        let source = links.iter().find(|k| same(&k.mirror, &me)).map(|k| {
+            heads
+                .iter()
+                .find(|(r, _)| same(r, &k.source))
+                .map_or_else(|| k.source.clone(), |(r, _)| r.clone())
+        });
+        l.mirror_of = source.as_ref().map(label);
+        l.behind = None;
+        let Some(head) = l.head.as_ref().filter(|_| l.confirmed) else {
+            continue;
+        };
+        let reference = source
+            .and_then(|s| heads.iter().find(|(r, _)| same(r, &s)).cloned())
+            .or_else(|| first.clone())
+            .filter(|(r, _)| !same(r, &me));
+        if let Some((r, h)) = reference
+            && h != *head
+        {
+            let verb = if l.mirror_of.is_some() {
+                "is behind"
+            } else {
+                "is not at the commit of"
+            };
+            behind.push(format!("{} {verb} {}", label(&me), label(&r)));
+            l.behind = Some(label(&r));
+        }
+    }
+    if heads.len() < 2 {
+        return None;
+    }
+    let message = if behind.is_empty() {
+        "every location is at the same commit".to_owned()
+    } else {
+        behind.join("; ").chars().take(1024).collect()
+    };
+    Some(Check {
+        name: "mirror".into(),
+        value: if behind.is_empty() {
+            CheckValue::Ok
+        } else {
+            CheckValue::Watch
+        },
+        reason: if behind.is_empty() {
+            "SameCommit"
+        } else {
+            "NotSameCommit"
+        }
+        .into(),
+        message,
+    })
+}
+
+/// The name of the public copy of `namespace/name` in `catalog-public`:
+/// `<namespace>.<name>`, so two teams never share one (correction V11).
+/// `None` past 253 characters: such a project is not published.
+pub fn copy_name(namespace: &str, name: &str) -> Option<String> {
+    let n = format!("{namespace}.{name}");
+    (n.len() <= 253).then_some(n)
+}
+
+/// Published while `Public`, in a team namespace, with a confirmed
+/// descriptor (kept while its forge does not answer, like every right);
+/// refused or emptied: no copy (RFC 0007 §10.2, closed).
+pub fn published(spec: &ComponentSpec, status: &ComponentStatus) -> bool {
+    spec.visibility == Visibility::Public && status.team.is_some() && status.descriptor.is_some()
 }
 
 #[cfg(test)]

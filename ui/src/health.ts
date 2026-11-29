@@ -36,8 +36,19 @@ export function phraseOf(check: ProjectCheck): { text: string; gesture?: string 
         return a.ok;
     }
   }
+  if (check.name === "mirror") {
+    switch (check.reason) {
+      case "NotSameCommit":
+        return messages.checks.mirror.behind;
+      case "SameCommit":
+        return messages.checks.mirror.ok;
+    }
+  }
   return workspacePhrase(check) ?? { text: check.reason };
 }
+
+/** Checks of the Code tab (RFC 0008 §4.2); the others are Déploiement's. */
+export const CODE_CHECKS: readonly string[] = ["mirror"];
 
 /** The personal checks of a workspace (RFC 0009 §4.2). */
 function workspacePhrase(check: ProjectCheck): { text: string; gesture?: string } | undefined {

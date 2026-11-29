@@ -1,0 +1,165 @@
+//! The `github` client (GitHub App) against recorded answers, written from
+//! GitHub's REST documentation (no App is created, nothing real called):
+//! the App's JWT and its read-only installation token, each line of RFC
+//! 0007 §4.3's table, an uninstalled App (§4.3: unreachable, not a refusal),
+//! redirects (T8), the key and tokens never in a failure (T10), `GET` only
+//! but for the token creation, itself restricted to reading (T11), and the
+//! App installed on chosen repositories (T7).
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "integration test helpers: a panic is a failed test"
+)]
+
+use catalog_adapters_outbound::github::{AppKey, GithubForge};
+use catalog_application::components::{FileRead, Forge, ForgeFailure};
+use catalog_domain::slug::Slug;
+use testkit::github::{APP_ID, INSTALLATION_TOKEN, RecordedGithub, app_key};
+
+const DESCRIPTOR: &str = include_str!("../../testkit/fixtures/forgejo/catalog-info.yaml");
+
+fn slug(s: &str) -> Slug {
+    Slug::parse(s).unwrap()
+}
+
+#[tokio::test]
+async fn every_answer_of_the_table_reads_as_the_rfc_says() {
+    let (pem, public) = app_key();
+    let recorded = RecordedGithub::start(public).await;
+    let forge = GithubForge::new(
+        &recorded.url,
+        APP_ID,
+        AppKey::from_pem(pem.as_bytes()).unwrap(),
+        None,
+    )
+    .unwrap();
+    let image = slug("batleforc/WeeboDevImage");
+
+    let meta = forge.repo(&image).await.unwrap();
+    assert_eq!(meta.default_branch, "main");
+    assert!(!meta.private && !meta.archived);
+    assert_eq!(
+        meta.url.as_deref(),
+        Some("https://github.com/batleforc/WeeboDevImage")
+    );
+    match forge.descriptor(&image, "main").await.unwrap() {
+        FileRead::Found(b) => assert_eq!(b, DESCRIPTOR.as_bytes()),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        forge.head(&image, "main").await.unwrap(),
+        "f0e1d2c3b4a5968778695a4b3c2d1e0f12345678"
+    );
+    // 304: the conditional request reuses the cached answer.
+    assert_eq!(forge.repo(&image).await.unwrap(), meta);
+    assert_eq!(
+        forge.descriptor(&slug("x/nofile"), "main").await.unwrap(),
+        FileRead::Absent
+    );
+    assert_eq!(
+        forge.descriptor(&slug("x/big"), "main").await.unwrap(),
+        FileRead::TooLarge
+    );
+    for (s, code) in [
+        ("x/gone", "HTTP 404"),
+        ("x/broken", "HTTP 502"),
+        ("x/moved", "HTTP 301"),
+    ] {
+        assert_eq!(
+            forge.repo(&slug(s)).await.unwrap_err(),
+            ForgeFailure::Unreachable(code.into()),
+            "{s}"
+        );
+    }
+    assert_eq!(
+        forge.repo(&slug("x/busy")).await.unwrap_err(),
+        ForgeFailure::Quota {
+            retry_after_secs: Some(60)
+        }
+    );
+    assert_eq!(
+        forge.repo(&slug("x/quota")).await.unwrap_err(),
+        ForgeFailure::Quota {
+            retry_after_secs: Some(120)
+        }
+    );
+    // §4.3: the App uninstalled (or not on this account) answers 404: the
+    // access's doing, the last state is kept, nothing is emptied.
+    assert_eq!(
+        forge.repo(&slug("gone/repo")).await.unwrap_err(),
+        ForgeFailure::Unreachable("HTTP 404".into())
+    );
+
+    let seen = recorded.seen();
+    // One installation per owner, one token for the hour: two owners known
+    // (`batleforc`, `x`), one installation, one token.
+    let tokens = recorded.token_requests();
+    assert_eq!(tokens.len(), 1, "{seen:?}");
+    // T11: the token asks for reading only, whatever the App holds.
+    assert_eq!(
+        tokens[0],
+        serde_json::json!({ "permissions": { "contents": "read", "metadata": "read" } })
+    );
+    // T11: GET only, but for the token creation.
+    for line in &seen {
+        assert!(
+            line.starts_with("GET ")
+                || line.starts_with("POST /app/installations/77/access_tokens?"),
+            "{line}"
+        );
+    }
+    // The repository calls carry the installation token; the App calls its JWT.
+    assert!(
+        seen.iter()
+            .filter(|l| l.contains("/installation?"))
+            .all(|l| l.ends_with("[app-jwt]"))
+    );
+    assert!(
+        seen.iter()
+            .filter(|l| l.starts_with("GET /repos/") && !l.contains("/installation?"))
+            .all(|l| l.ends_with(&format!("[Bearer {INSTALLATION_TOKEN}]"))),
+        "{seen:?}"
+    );
+    assert!(
+        seen.iter()
+            .any(|l| l.contains("contents/catalog-info.yaml?ref=main"))
+    );
+    // T8: the redirect is not followed.
+    assert!(
+        !seen.iter().any(|l| l.contains("evil")),
+        "redirect followed"
+    );
+}
+
+/// T10: a failure is a code: neither the key, nor the JWT, nor the token.
+#[tokio::test]
+async fn a_failure_never_carries_a_credential() {
+    let (pem, public) = app_key();
+    let recorded = RecordedGithub::start(public).await;
+    let forge = GithubForge::new(
+        &recorded.url,
+        APP_ID,
+        AppKey::from_pem(pem.as_bytes()).unwrap(),
+        None,
+    )
+    .unwrap();
+    forge.repo(&slug("batleforc/WeeboDevImage")).await.unwrap();
+    let err = format!("{:?}", forge.repo(&slug("x/broken")).await.unwrap_err());
+    assert!(!err.contains(INSTALLATION_TOKEN) && !err.contains("BEGIN") && !err.contains("ey"));
+    // A JWT signed by another key is refused by GitHub: unreachable, no more.
+    let (other, _) = app_key();
+    let stranger = GithubForge::new(
+        &recorded.url,
+        APP_ID,
+        AppKey::from_pem(other.as_bytes()).unwrap(),
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        stranger
+            .repo(&slug("batleforc/WeeboDevImage"))
+            .await
+            .unwrap_err(),
+        ForgeFailure::Unreachable("HTTP 401".into())
+    );
+}

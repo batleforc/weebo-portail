@@ -1,10 +1,52 @@
 //! Operator outbound adapters (phase 1): the Argo CD Applications read with
 //! the operator's account, and the catalog written in the apiserver.
 //! Phase 2: the projects and their rights (`components`), the `forgejo`
-//! forge (`forgejo`).
+//! forge (`forgejo`). Phase 3: the `github` (GitHub App) and `gitlab`
+//! forges, behind one [`AnyForge`], and the public copies (`components`).
 
 pub mod components;
 pub mod forgejo;
+pub mod github;
+pub mod gitlab;
+mod http;
+
+use catalog_application::components::{FileRead, Forge, ForgeFailure};
+use catalog_domain::component::RepoMeta;
+use catalog_domain::slug::Slug;
+
+/// One configured forge, whatever its `kind`: the projects pass holds one
+/// list of them.
+pub enum AnyForge {
+    Forgejo(forgejo::ForgejoForge),
+    Github(github::GithubForge),
+    Gitlab(gitlab::GitlabForge),
+}
+
+impl Forge for AnyForge {
+    async fn repo(&self, slug: &Slug) -> Result<RepoMeta, ForgeFailure> {
+        match self {
+            Self::Forgejo(f) => f.repo(slug).await,
+            Self::Github(f) => f.repo(slug).await,
+            Self::Gitlab(f) => f.repo(slug).await,
+        }
+    }
+
+    async fn descriptor(&self, slug: &Slug, branch: &str) -> Result<FileRead, ForgeFailure> {
+        match self {
+            Self::Forgejo(f) => f.descriptor(slug, branch).await,
+            Self::Github(f) => f.descriptor(slug, branch).await,
+            Self::Gitlab(f) => f.descriptor(slug, branch).await,
+        }
+    }
+
+    async fn head(&self, slug: &Slug, branch: &str) -> Result<String, ForgeFailure> {
+        match self {
+            Self::Forgejo(f) => f.head(slug, branch).await,
+            Self::Github(f) => f.head(slug, branch).await,
+            Self::Gitlab(f) => f.head(slug, branch).await,
+        }
+    }
+}
 
 use std::collections::BTreeMap;
 

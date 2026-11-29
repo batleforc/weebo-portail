@@ -25,6 +25,8 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
 | 1 — Briques | vert | `f23bcc0` | 7,1 Gio |
 | 2 — Projets | vert | `53b599c` | 12 Gio (+1,8 Gio `fuzz/target`) |
 | 3 — Santé de base | vert, **non signé** | `b9fefa8` | 13 Gio |
+| 4 — Mes workspaces | vert, **non signé** | `37088e4` | 14 Gio |
+| 5 — GitHub, GitLab, public | vert, **non signé** | voir ci-dessous | 8 Gio après `cargo clean` (+1,8 Gio `fuzz/target`) |
 
 ### Lot 0 — Socle
 
@@ -101,6 +103,43 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
 - Rien hors dépôt.
 - Détail : `docs/sante.md`.
 
+### Lot 4 — Mes workspaces
+
+- Barrière rejouée : verte du premier coup (38 suites Rust, 33 vitest).
+- Lecture des `DevWorkspace` avec le jeton de l'utilisateur seulement,
+  namespace tiré de `preferred_username` ; contrôles `workspace-*` côté
+  portail (RFC 0009 §4.2, §7.2), opérateur non touché ; tableau de bord
+  éteint par défaut dans le chart.
+- Écarts : **deux lectures sur cinq** (`get_usage` au lot 8,
+  `list_workspace_pods` et `tail_init_log` au lot 9) ; pas de nouvelle
+  crate (domaine dans `portal-http/src/dashboard.rs`) ; pas de
+  `/me/dashboard` ; la fiche relit la liste (au-delà du 100e workspace :
+  404) ; motif en sous-chaîne ; CRD DevWorkspace réduite pour envtest ;
+  fixture `FailedMount` reconstruite depuis la citation de la RFC [R3] ;
+  hypothèse : Dex envoie `preferred_username` avec le scope `profile`.
+- Rien hors dépôt.
+- Détail : `docs/workspaces.md`.
+
+### Lot 5 — GitHub, GitLab et le public
+
+- Barrière rejouée : verte du premier coup (41 suites Rust, 34 vitest) ;
+  fuzz `descriptor` 60 s : 318 441 exécutions, aucun plantage. `cargo clean`
+  fait en début de lot (14 Gio).
+- GitHub App en RS256 sur `jsonwebtoken`/aws-lc-rs sans nouvelle
+  dépendance (clé PKCS#1 seulement), jeton d'installation en lecture seule ;
+  forge `gitlab` ; jusqu'à 8 emplacements confirmés chacun par son
+  descripteur ; contrôle `mirror` ; copie publique avec finalizer et
+  balayage. L'opérateur gagne `patch` sur `components`, borné par une
+  nouvelle politique d'admission `catalog-operator-components` (non nommée
+  par la RFC).
+- Écarts : un miroir se confirme par son descripteur (la RFC le dit
+  confirmé par construction) ; emplacement hors `allowed_owners` ignoré
+  plutôt que `LocationNotAllowed` ; sans contrôleur, une suppression attend
+  le `resync` (10 min) ; cache ETag borné en nombre, pas en octets.
+- weebo-si (non commité) : forges `github`/`gitlab` **en commentaire** dans
+  `2.argo/helm/portal/values.yaml` ; ExternalSecret à une clé par forge.
+- Détail : `docs/forges-et-public.md`.
+
 ## Gestes du réveil
 
 1. `task image:build TARGET=portal` et `TARGET=operator`, puis
@@ -128,4 +167,13 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
    qui déploient un projet depuis GitHub (un `repoURL` GitHub ne correspond
    pas à l'emplacement Forgejo confirmé avant le lot 5) ; voir
    `#/teams/weebo/a-faire`.
-6. Si un commit est noté non signé : `git rebase --signoff -S main`.
+6. Lot 4 : `portal.dashboard.enabled: true` dans `weebo-si/2.argo/helm/portal`
+   et vérifier `cheUrl` ; vérifier que le jeton Dex du client `portal` porte
+   `preferred_username` ; observations 1, 2, 5, 6, 7 de la RFC 0009 §6.P ;
+   confirmer le préfixe `/dashboard/` de Che.
+7. Lot 5 : créer la GitHub App, l'installer sur des dépôts choisis, sa clé
+   dans Vault `mv/portal/forges/github` (`private_key`) et son `appId` ;
+   dépôt de test gitlab.com et jeton dans `mv/portal/forges/gitlab`
+   (`token`) ; décommenter les deux forges **après** les écritures Vault ;
+   vérifier le proxy DNS de Cilium ; observations 4 et 14 du §6.P.
+8. Si un commit est noté non signé : `git rebase --signoff -S main`.

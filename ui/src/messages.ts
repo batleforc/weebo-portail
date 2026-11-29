@@ -92,6 +92,11 @@ export const messages = {
     unconfirmed: "non confirmé : rien n'en est lu",
     repoLabel: (slug: string, forge: string) => `${slug} sur ${forge} (nouvel onglet)`,
     archived: "archivé",
+    // RFC 0007 §4.5: « miroir · en retard sur github ».
+    mirror: "miroir",
+    behind: (forge: string) => `en retard sur ${forge}`,
+    inSync: "à jour",
+    notSame: (forge: string) => `pas au même commit que ${forge}`,
     links: "Liens",
     linkLabel: (title: string) => `${title} (nouvel onglet)`,
     warnings: "Avertissements",
@@ -111,6 +116,13 @@ export const messages = {
       outOfSync: { text: "une Application Argo CD n'est pas synchronisée", gesture: "synchroniser l'Application" },
       noAnswer: { text: "Argo CD ne dit pas encore l'état d'une Application" },
       ok: { text: "les Applications Argo CD sont synchronisées et saines" },
+    },
+    mirror: {
+      behind: {
+        text: "deux emplacements ne sont pas au même commit, un miroir est en retard",
+        gesture: "attendre la prochaine passe du miroir, ou la lancer dans Forgejo",
+      },
+      ok: { text: "tous les emplacements sont au même commit" },
     },
     workspace: {
       failed: { text: "le workspace est en échec", gesture: "lire le message du cluster, puis le relancer dans Che" },

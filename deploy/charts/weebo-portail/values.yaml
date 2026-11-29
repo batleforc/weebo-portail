@@ -27,11 +27,14 @@ operator:
     namespace: argocd
     # Base of the "Argo CD" link of a brick (https only).
     url: https://argo.weebo.poc
-  # Phase 2 (RFC 0007 §4.1): the forges the operator reads, with a read
-  # token each. Empty: no project is read (« on commence sans forge »).
-  # Each entry: { id, kind: forgejo, baseUrl: https://..., allowedOwners: [..],
-  # pollSeconds: 900 }. The tokens are the keys `<id>` of the Secret
-  # `forgeSecret`, mounted under /run/secrets/forges.
+  # Phase 2 and 3 (RFC 0007 §4.1): the forges the operator reads. Empty: no
+  # project is read (« on commence sans forge »). Each entry:
+  # { id, kind: forgejo|gitlab|github, baseUrl: https://..., allowedOwners: [..],
+  #   pollSeconds: 900, appId: <github only> }.
+  # The key `<id>` of the Secret `forgeSecret`, mounted under
+  # /run/secrets/forges, is a read token (forgejo, gitlab) or the GitHub
+  # App's private key (PEM). github and gitlab are reached by FQDN
+  # (api.github.com, the gitlab host), forgejo through Traefik.
   forges: []
   forgeSecret: catalog-operator-forges
   # Roots of the internal CA that signed the forges (git.weebo.poc), from a

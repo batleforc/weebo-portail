@@ -1,13 +1,14 @@
 //! Phase 2 in the apiserver, with the operator's account: the `Component`s
 //! and their status, the `WeeboSiUser`/`WeeboSiTeam` of the hardening, the
 //! read rights of the team namespaces, the discovered projects of
-//! `catalog-unclaimed`, and the `ForgejoRepository` mirrors.
+//! `catalog-unclaimed`, and the `ForgejoRepository` mirrors. Phase 3: the
+//! public copies of `catalog-public` and the finalizer of a declaration.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use catalog_api::{
-    Component, ComponentSpec, ComponentStatus, LABEL_MANAGED_BY, LABEL_ORIGIN, LABEL_SOURCE,
-    MANAGED_BY, ORIGIN_DISCOVERED, SOURCE_FORGEJO_CR,
+    Component, ComponentSpec, ComponentStatus, FINALIZER, LABEL_MANAGED_BY, LABEL_ORIGIN,
+    LABEL_SOURCE, MANAGED_BY, ORIGIN_DISCOVERED, ORIGIN_PUBLISHED, SOURCE_FORGEJO_CR,
 };
 use catalog_application::PortError;
 use catalog_application::components::{ComponentStore, ComponentView, MirrorSource, NamespaceView};
@@ -63,13 +64,15 @@ fn managed() -> BTreeMap<String, String> {
 
 pub struct KubeComponents {
     client: Client,
+    public_namespace: String,
     unclaimed_namespace: String,
 }
 
 impl KubeComponents {
-    pub fn new(client: Client, unclaimed_namespace: String) -> Self {
+    pub fn new(client: Client, public_namespace: String, unclaimed_namespace: String) -> Self {
         Self {
             client,
+            public_namespace,
             unclaimed_namespace,
         }
     }
@@ -77,6 +80,43 @@ impl KubeComponents {
     fn unclaimed(&self) -> Api<Component> {
         Api::namespaced(self.client.clone(), &self.unclaimed_namespace)
     }
+
+    fn public(&self) -> Api<Component> {
+        Api::namespaced(self.client.clone(), &self.public_namespace)
+    }
+}
+
+fn view(c: Component) -> ComponentView {
+    ComponentView {
+        namespace: c.namespace().unwrap_or_default(),
+        name: c.name_any(),
+        uid: c.uid().unwrap_or_default(),
+        labels: c.labels().clone(),
+        deleting: c.metadata.deletion_timestamp.is_some(),
+        finalized: c.finalizers().iter().any(|f| f == FINALIZER),
+        spec: c.spec,
+        status: c.status,
+    }
+}
+
+async fn write_status(
+    api: &Api<Component>,
+    name: &str,
+    status: &ComponentStatus,
+) -> Result<(), PortError> {
+    let body = serde_json::json!({
+        "apiVersion": Component::api_version(&()),
+        "kind": Component::kind(&()),
+        "status": status,
+    });
+    api.patch_status(
+        name,
+        &PatchParams::apply(FIELD_MANAGER).force(),
+        &Patch::Apply(&body),
+    )
+    .await
+    .map(drop)
+    .map_err(port)
 }
 
 fn user(o: &DynamicObject) -> UserView {
@@ -186,14 +226,7 @@ impl ComponentStore for KubeComponents {
         Ok(list_all(&api, ListParams::default())
             .await?
             .into_iter()
-            .map(|c| ComponentView {
-                namespace: c.namespace().unwrap_or_default(),
-                name: c.name_any(),
-                uid: c.uid().unwrap_or_default(),
-                labels: c.labels().clone(),
-                spec: c.spec,
-                status: c.status,
-            })
+            .map(view)
             .collect())
     }
 
@@ -205,19 +238,7 @@ impl ComponentStore for KubeComponents {
         status: &ComponentStatus,
     ) -> Result<(), PortError> {
         let api: Api<Component> = Api::namespaced(self.client.clone(), &c.namespace);
-        let body = serde_json::json!({
-            "apiVersion": Component::api_version(&()),
-            "kind": Component::kind(&()),
-            "status": status,
-        });
-        api.patch_status(
-            &c.name,
-            &PatchParams::apply(FIELD_MANAGER).force(),
-            &Patch::Apply(&body),
-        )
-        .await
-        .map(drop)
-        .map_err(port)
+        write_status(&api, &c.name, status).await
     }
 
     async fn users(&self) -> Result<Vec<UserView>, PortError> {
@@ -341,7 +362,77 @@ impl ComponentStore for KubeComponents {
     async fn delete_discovered(&self, name: &str) -> Result<(), PortError> {
         delete(&self.unclaimed(), name).await
     }
+
+    async fn published(&self) -> Result<Vec<ComponentView>, PortError> {
+        let selector = format!("{LABEL_MANAGED_BY}={MANAGED_BY},{LABEL_ORIGIN}={ORIGIN_PUBLISHED}");
+        Ok(
+            list_all(&self.public(), ListParams::default().labels(&selector))
+                .await?
+                .into_iter()
+                .map(view)
+                .collect(),
+        )
+    }
+
+    async fn apply_published(
+        &self,
+        name: &str,
+        source: &str,
+        spec: &ComponentSpec,
+        status: &ComponentStatus,
+    ) -> Result<(), PortError> {
+        let mut labels = managed();
+        labels.insert(LABEL_ORIGIN.to_owned(), ORIGIN_PUBLISHED.to_owned());
+        labels.insert(LABEL_SOURCE.to_owned(), source.to_owned());
+        let object = Component {
+            metadata: ObjectMeta {
+                name: Some(name.to_owned()),
+                labels: Some(labels),
+                ..ObjectMeta::default()
+            },
+            spec: spec.clone(),
+            status: None,
+        };
+        let api = self.public();
+        apply(&api, name, &object).await?;
+        write_status(&api, name, status).await
+    }
+
+    async fn delete_published(&self, name: &str) -> Result<(), PortError> {
+        delete(&self.public(), name).await
+    }
+
+    /// Server-side apply of the finalizer alone, under its own field
+    /// manager: `metadata.finalizers` is a set, the entries of Argo CD or
+    /// of anyone else stay. Applying an empty list withdraws ours. The
+    /// policy `catalog-operator-components` refuses this account any other
+    /// change to a declaration (chart, `admission.yaml`).
+    async fn set_finalizer(&self, c: &ComponentView, on: bool) -> Result<(), PortError> {
+        let api: Api<Component> = Api::namespaced(self.client.clone(), &c.namespace);
+        let finalizers: Vec<&str> = if on { vec![FINALIZER] } else { Vec::new() };
+        let body = serde_json::json!({
+            "apiVersion": Component::api_version(&()),
+            "kind": Component::kind(&()),
+            "metadata": { "name": c.name, "finalizers": finalizers },
+        });
+        match api
+            .patch(
+                &c.name,
+                &PatchParams::apply(FINALIZER_MANAGER).force(),
+                &Patch::Apply(&body),
+            )
+            .await
+        {
+            Ok(_) => Ok(()),
+            // Already gone: nothing holds it any more.
+            Err(kube::Error::Api(s)) if s.code == 404 => Ok(()),
+            Err(e) => Err(port(e)),
+        }
+    }
 }
+
+/// Field manager of the finalizer, apart from the status's.
+const FINALIZER_MANAGER: &str = "catalog-operator-finalizer";
 
 /// `forgejorepositories.forgejo.weebo.io` in every namespace (the mirrors
 /// are written by the admins today, RFC 0007 §4.2).
@@ -371,6 +462,11 @@ fn mirror(o: &DynamicObject) -> Option<MirrorView> {
     Some(MirrorView {
         owner: owner.to_owned(),
         name: name.to_owned(),
+        clone_addr: spec
+            .get("migrate")
+            .and_then(|m| m.get("cloneAddr"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
     })
 }
 

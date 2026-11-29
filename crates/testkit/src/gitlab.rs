@@ -1,0 +1,105 @@
+//! A GitLab standing in for `gitlab.com`: recorded answers of its `/api/v4`,
+//! written from GitLab's REST documentation (nothing real is called).
+//! Every request is recorded (`method path?query [authorization]`).
+//!
+//! | Project | Answer |
+//! | --- | --- |
+//! | `batleforc%2Fweebo-test` | 200 (public), descriptor `owner: weebo`, branch `main` |
+//! | `batleforc%2Finternal` | 200, `visibility: internal` |
+//! | `batleforc%2Fempty` | 200, `default_branch: null` |
+//! | `x%2Fquota` 429 + `ratelimit-remaining: 0` · `x%2Fbroken` 502 · `x%2Fmoved` 302 · anything else 404 |
+#![expect(
+    clippy::unwrap_used,
+    reason = "test harness: a panic is a failed test, at its call site"
+)]
+
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::extract::{Request, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+
+const PROJECT: &str = include_str!("../fixtures/gitlab/project.json");
+const BRANCH: &str = include_str!("../fixtures/gitlab/branch.json");
+const DESCRIPTOR: &str = include_str!("../fixtures/gitlab/catalog-info.yaml");
+const NOT_FOUND: &str = include_str!("../fixtures/gitlab/not-found.json");
+
+#[derive(Clone)]
+pub struct RecordedGitlab {
+    pub url: String,
+    seen: Arc<Mutex<Vec<String>>>,
+}
+
+impl RecordedGitlab {
+    pub async fn start() -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let gl = Self {
+            url: format!("http://{}", listener.local_addr().unwrap()),
+            seen: Arc::default(),
+        };
+        let app = Router::new().fallback(recorded).with_state(gl.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        gl
+    }
+
+    pub fn seen(&self) -> Vec<String> {
+        self.seen.lock().unwrap().clone()
+    }
+}
+
+fn json(status: StatusCode, body: &'static str) -> Response {
+    (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
+}
+
+async fn recorded(State(gl): State<RecordedGitlab>, req: Request) -> Response {
+    let auth = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .map(|v| v.to_str().unwrap().to_owned())
+        .unwrap_or_default();
+    let path = req
+        .uri()
+        .path()
+        .trim_start_matches("/api/v4/projects/")
+        .to_owned();
+    let query = req.uri().query().unwrap_or_default().to_owned();
+    gl.seen
+        .lock()
+        .unwrap()
+        .push(format!("{} {path}?{query} [{auth}]", req.method()));
+    match path.as_str() {
+        "batleforc%2Fweebo-test" => json(StatusCode::OK, PROJECT),
+        "batleforc%2Finternal" => json(
+            StatusCode::OK,
+            r#"{"visibility":"internal","archived":true,"default_branch":"main","web_url":"https://gitlab.com/batleforc/internal"}"#,
+        ),
+        "batleforc%2Fempty" => json(
+            StatusCode::OK,
+            r#"{"visibility":"public","archived":false,"default_branch":null}"#,
+        ),
+        "batleforc%2Fweebo-test/repository/files/catalog-info.yaml/raw" if query == "ref=main" => {
+            DESCRIPTOR.into_response()
+        }
+        "batleforc%2Fweebo-test/repository/branches/main"
+        | "batleforc%2Fweebo-test/repository/branches/release%2F1.0" => {
+            json(StatusCode::OK, BRANCH)
+        }
+        "x%2Fquota" => (
+            StatusCode::TOO_MANY_REQUESTS,
+            [("ratelimit-remaining", "0"), ("retry-after", "30")],
+            "Retry later",
+        )
+            .into_response(),
+        "x%2Fbroken" => (StatusCode::BAD_GATEWAY, "").into_response(),
+        "x%2Fmoved" => (
+            StatusCode::FOUND,
+            [(
+                header::LOCATION,
+                "http://127.0.0.1:9/api/v4/projects/evil%2Fx",
+            )],
+        )
+            .into_response(),
+        _ => json(StatusCode::NOT_FOUND, NOT_FOUND),
+    }
+}

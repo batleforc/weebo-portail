@@ -95,7 +95,7 @@
                   },
                   "visibility": {
                     "default": "Team",
-                    "description": "`Team` (default, closed) or `Public` (no effect before phase 3).",
+                    "description": "`Team` (default, closed) or `Public`: a copy in `catalog-public`.",
                     "enum": [
                       "Team",
                       "Public"
@@ -113,7 +113,7 @@
                 "nullable": true,
                 "properties": {
                   "checks": {
-                    "description": "Judgements of the tabs written in this object (RFC 0008 §4.2):\nCode, Interfaces, Déploiement. Never Build's (threat T1).",
+                    "description": "Judgements of the tabs written in this object (RFC 0008 §4.2):\nCode (`mirror`), Interfaces, Déploiement (`argocd`). Never Build's\n(threat T1).",
                     "items": {
                       "description": "A named judgement: the operator writes the name, the value and the\nreason; the sentence and the gesture are the portal's (RFC 0008 §4.2).",
                       "properties": {
@@ -293,6 +293,12 @@
                           "nullable": true,
                           "type": "boolean"
                         },
+                        "behind": {
+                          "description": "`forge:owner/repo` whose head commit this one is not at: its mirror\nsource, else the first location (RFC 0007 §4.2, check `mirror`).",
+                          "maxLength": 256,
+                          "nullable": true,
+                          "type": "string"
+                        },
                         "confirmed": {
                           "type": "boolean"
                         },
@@ -307,6 +313,12 @@
                           "nullable": true,
                           "type": "string"
                         },
+                        "mirrorOf": {
+                          "description": "`forge:owner/repo` this location mirrors (a `ForgejoRepository`).",
+                          "maxLength": 256,
+                          "nullable": true,
+                          "type": "string"
+                        },
                         "slug": {
                           "type": "string"
                         },
@@ -316,7 +328,7 @@
                           "type": "string"
                         },
                         "visibility": {
-                          "description": "`public` or `private`, as the forge says.",
+                          "description": "`public` or `private`, as the forge says (GitLab's `internal` is\n`private`: closed).",
                           "nullable": true,
                           "type": "string"
                         }

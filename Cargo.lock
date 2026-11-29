@@ -571,10 +571,12 @@ name = "catalog-adapters-outbound"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "catalog-api",
  "catalog-application",
  "catalog-domain",
  "jiff",
+ "jsonwebtoken",
  "k8s-openapi",
  "kube",
  "reqwest",
@@ -2353,6 +2355,8 @@ dependencies = [
  "jiff",
  "kube",
  "serde",
+ "serde_json",
+ "testkit",
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "tracing",

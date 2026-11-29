@@ -3,6 +3,10 @@
 //! read rights, and the mirrors no team declared land in
 //! `catalog-unclaimed`.
 //!
+//! Phase 3: the locations a project gains beyond its declaration (mirrors,
+//! descriptor annotations), the `mirror` check, and the public copy of a
+//! `Public` project in `catalog-public`, with its finalizer and sweep.
+//!
 //! A forge is read at its own cadence (`poll`), never more: between two
 //! polls the answers come from a cache. A location first seen between two
 //! polls (a new declaration) is read once, then waits for the next poll.
@@ -16,9 +20,11 @@ use catalog_api::{
 };
 use catalog_domain::component::{
     Confirmation, ForgeView, LocationRead, MirrorView, NamespaceGrants, RepoMeta, UserView,
-    allowed, confirm, discovered, evaluate, grants, team_of,
+    allowed, attach, candidates, confirm, copy_name, discovered, evaluate, grants, mirror_check,
+    mirror_links, published, team_of,
 };
 use catalog_domain::deploy::{argocd_check, argocd_facets};
+use catalog_domain::descriptor::Hints;
 use catalog_domain::slug::Slug;
 use catalog_domain::{ApplicationView, ArgocdSettings};
 use jiff::{SignedDuration, Timestamp};
@@ -39,6 +45,10 @@ pub struct ComponentView {
     pub labels: BTreeMap<String, String>,
     pub spec: ComponentSpec,
     pub status: Option<ComponentStatus>,
+    /// `metadata.deletionTimestamp` is set: it waits for its finalizers.
+    pub deleting: bool,
+    /// It carries `catalog.weebo.io/public-copy` (the operator's finalizer).
+    pub finalized: bool,
 }
 
 /// The catalog's projects and rights in the apiserver.
@@ -69,6 +79,24 @@ pub trait ComponentStore {
         spec: &ComponentSpec,
     ) -> impl Future<Output = Result<(), PortError>> + Send;
     fn delete_discovered(&self, name: &str) -> impl Future<Output = Result<(), PortError>> + Send;
+    /// The public copies of `catalog-public` (label `origin: published`).
+    fn published(&self) -> impl Future<Output = Result<Vec<ComponentView>, PortError>> + Send;
+    /// Writes the copy `name` of `source` (`<namespace>.<name>`): its spec
+    /// and status only, no annotation, no owner reference (RFC 0007 §5.5).
+    fn apply_published(
+        &self,
+        name: &str,
+        source: &str,
+        spec: &ComponentSpec,
+        status: &ComponentStatus,
+    ) -> impl Future<Output = Result<(), PortError>> + Send;
+    fn delete_published(&self, name: &str) -> impl Future<Output = Result<(), PortError>> + Send;
+    /// Adds (`on`) or removes the operator's finalizer on a declaration.
+    fn set_finalizer(
+        &self,
+        component: &ComponentView,
+        on: bool,
+    ) -> impl Future<Output = Result<(), PortError>> + Send;
 }
 
 /// Why a forge gave no useful answer. Never carries a credential: an HTTP
@@ -89,7 +117,8 @@ pub enum FileRead {
     TooLarge,
 }
 
-/// One forge, read only (threat T11): three `GET`s, nothing else.
+/// One forge, read only (threat T11): three `GET`s, nothing else (and,
+/// for a GitHub App, the creation of its read-only installation token).
 pub trait Forge {
     fn repo(&self, slug: &Slug) -> impl Future<Output = Result<RepoMeta, ForgeFailure>> + Send;
     fn descriptor(
@@ -142,6 +171,17 @@ pub struct Mirrors<M> {
     pub source: M,
     pub forge: String,
 }
+
+/// What the forges of one pass have done: which were due, which repository
+/// each read for which team, which failed.
+struct Poll {
+    due: Vec<bool>,
+    used: Vec<BTreeSet<(String, String)>>,
+    failed: Vec<bool>,
+}
+
+/// A copy to keep: its source (`<namespace>.<name>`), spec and status.
+type Wanted = BTreeMap<String, (String, ComponentSpec, ComponentStatus)>;
 
 #[derive(Debug, Default)]
 pub struct ComponentReport {
@@ -202,13 +242,15 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource> ComponentPass<S, F, M> {
         deployments: Option<(&[ApplicationView], &ArgocdSettings)>,
     ) -> ComponentReport {
         let mut report = ComponentReport::default();
-        let due: Vec<bool> = self
-            .forges
-            .iter()
-            .map(|f| f.last_poll.is_none_or(|t| now.duration_since(t) >= f.poll))
-            .collect();
-        let mut used: Vec<BTreeSet<(String, String)>> = vec![BTreeSet::new(); self.forges.len()];
-        let mut failed = vec![false; self.forges.len()];
+        let mut poll = Poll {
+            due: self
+                .forges
+                .iter()
+                .map(|f| f.last_poll.is_none_or(|t| now.duration_since(t) >= f.poll))
+                .collect(),
+            used: vec![BTreeSet::new(); self.forges.len()],
+            failed: vec![false; self.forges.len()],
+        };
 
         let namespaces = match self.store.namespaces().await {
             Ok(n) => n,
@@ -238,14 +280,46 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource> ComponentPass<S, F, M> {
             }
         };
         let views: Vec<ForgeView> = self.forges.iter().map(|f| f.view.clone()).collect();
+        // Listed once: the mirror relations (phase 3) and the discovered
+        // projects both come from it.
+        let mirrors = match &self.mirrors {
+            Some(m) => Some(m.source.list().await),
+            None => None,
+        };
+        let links = match (&self.mirrors, &mirrors) {
+            (Some(m), Some(Ok(list))) => mirror_links(&m.forge, list, &views),
+            _ => Vec::new(),
+        };
 
         let mut ready: BTreeMap<String, Vec<(String, Vec<String>)>> = BTreeMap::new();
         let mut uids: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
         let mut declared: BTreeSet<(String, String)> = BTreeSet::new();
+        let mut wanted: Wanted = BTreeMap::new();
+        let mut unpublish: Vec<(&ComponentView, Option<String>)> = Vec::new();
         for c in components
             .iter()
             .filter(|c| !c.labels.contains_key(LABEL_ORIGIN))
         {
+            // Being deleted: its copy goes first, then the finalizer lets
+            // it go (RFC 0007 §6.2). Nothing else is done for it.
+            if c.deleting {
+                if c.finalized {
+                    let gone = match copy_name(&c.namespace, &c.name) {
+                        Some(name) => self.store.delete_published(&name).await,
+                        None => Ok(()),
+                    };
+                    let done = match gone {
+                        Ok(()) => self.store.set_finalizer(c, false).await,
+                        Err(e) => Err(e),
+                    };
+                    if let Err(e) = done {
+                        report
+                            .errors
+                            .push(format!("finalizer of {}/{}: {e}", c.namespace, c.name));
+                    }
+                }
+                continue;
+            }
             let team = labels.get(c.namespace.as_str()).and_then(|l| team_of(l));
             let mut reads: BTreeMap<LocationRef, LocationRead> = BTreeMap::new();
             if let Some(team) = team {
@@ -263,33 +337,10 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource> ComponentPass<S, F, M> {
                     .map(|l| allowed(l, &views).ok())
                     .collect();
                 if let Some(slugs) = slugs {
-                    for (loc, slug) in c.spec.locations.iter().zip(slugs) {
-                        let Some(i) = self.forges.iter().position(|f| f.view.id == loc.forge)
-                        else {
-                            continue;
-                        };
-                        let key = (slug.to_string(), team.to_owned());
-                        // Read once per poll: a second declaration of the
-                        // same repository in this pass reuses the answer.
-                        let first_use = used.get_mut(i).is_some_and(|set| set.insert(key.clone()));
-                        let fresh = first_use && due.get(i).copied().unwrap_or(true);
-                        let Some(entry) = self.forges.get_mut(i) else {
-                            continue;
-                        };
-                        let read = match entry.cache.get(&key) {
-                            Some(r) if !fresh => Some(r.clone()),
-                            _ => read_location(entry, &slug, team, now, &mut report).await,
-                        };
-                        if let Some(r) = read {
-                            if matches!(r, LocationRead::Unreachable(_))
-                                && let Some(f) = failed.get_mut(i)
-                            {
-                                *f = true;
-                            }
-                            entry.cache.insert(key, r.clone());
-                            reads.insert(loc.clone(), r);
-                        }
-                    }
+                    let pairs: Vec<(LocationRef, Slug)> =
+                        c.spec.locations.iter().cloned().zip(slugs).collect();
+                    self.read_all(&pairs, team, now, &mut poll, &mut report, &mut reads)
+                        .await;
                 }
             }
             let mut status = evaluate(
@@ -302,7 +353,32 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource> ComponentPass<S, F, M> {
             );
             // Only a confirmed project has facets and checks (RFC 0008 §4.2).
             if status.descriptor.is_some() {
-                match deployments {
+                let hints = match c.spec.locations.first().and_then(|l| reads.get(l)) {
+                    Some(LocationRead::Confirmed { hints, .. }) => hints.clone(),
+                    _ => Hints::default(),
+                };
+                let extra = candidates(&c.spec.locations, &hints, &links, &views);
+                if let Some(team) = team {
+                    let pairs: Vec<(LocationRef, Slug)> = extra
+                        .iter()
+                        .filter_map(|l| Slug::parse(&l.slug).ok().map(|s| (l.clone(), s)))
+                        .collect();
+                    self.read_all(&pairs, team, now, &mut poll, &mut report, &mut reads)
+                        .await;
+                }
+                attach(
+                    &mut status,
+                    &extra,
+                    |l| reads.get(l).cloned(),
+                    c.status.as_ref(),
+                );
+                declared.extend(
+                    status
+                        .locations
+                        .iter()
+                        .map(|l| (l.forge.clone(), l.slug.to_lowercase())),
+                );
+                let argocd = match deployments {
                     Some((apps, settings)) => {
                         status.facets = argocd_facets(
                             &c.namespace,
@@ -319,14 +395,16 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource> ComponentPass<S, F, M> {
                                 _ => false,
                             },
                         );
-                        status.checks = argocd_check(&status.facets).into_iter().collect();
+                        argocd_check(&status.facets)
                     }
                     None => {
                         let old = c.status.clone().unwrap_or_default();
                         status.facets = old.facets;
-                        status.checks = old.checks;
+                        old.checks.into_iter().find(|k| k.name == "argocd")
                     }
-                }
+                };
+                let mirror = mirror_check(&mut status, &links);
+                status.checks = mirror.into_iter().chain(argocd).collect();
                 status.summary = CheckSummary::of(&status.checks);
             }
             carry_times(&mut status, c.status.as_ref(), now);
@@ -336,6 +414,31 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource> ComponentPass<S, F, M> {
                 report
                     .errors
                     .push(format!("status of {}/{}: {e}", c.namespace, c.name));
+            }
+            let copy = copy_name(&c.namespace, &c.name);
+            match copy.clone().filter(|_| published(&c.spec, &status)) {
+                // The finalizer comes before the copy: no copy without it.
+                Some(name) => match if c.finalized {
+                    Ok(())
+                } else {
+                    self.store.set_finalizer(c, true).await
+                } {
+                    Ok(()) => {
+                        wanted.insert(
+                            name,
+                            (
+                                format!("{}.{}", c.namespace, c.name),
+                                c.spec.clone(),
+                                status.clone(),
+                            ),
+                        );
+                    }
+                    Err(e) => report
+                        .errors
+                        .push(format!("finalizer of {}/{}: {e}", c.namespace, c.name)),
+                },
+                None if c.finalized => unpublish.push((c, copy)),
+                None => {}
             }
             if status.ready().is_some_and(|r| r.status == "True") {
                 ready
@@ -347,6 +450,8 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource> ComponentPass<S, F, M> {
                     .insert(c.name.clone(), c.uid.clone());
             }
         }
+
+        self.publish(&wanted, &unpublish, &mut report).await;
 
         // Rights change only on a complete picture: a failed listing of the
         // users or the teams must not empty them.
@@ -374,8 +479,8 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource> ComponentPass<S, F, M> {
             (_, Err(_)) => report.errors.push("rights left unchanged (teams)".into()),
         }
 
-        if let Some(m) = &self.mirrors {
-            match m.source.list().await {
+        if let (Some(m), Some(listed)) = (&self.mirrors, mirrors) {
+            match listed {
                 Ok(mirrors) => {
                     let wanted = discovered(&m.forge, &mirrors, &declared);
                     let mut ok = true;
@@ -411,10 +516,10 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource> ComponentPass<S, F, M> {
         }
 
         for (i, f) in self.forges.iter_mut().enumerate() {
-            let set = used.get(i).cloned().unwrap_or_default();
+            let set = poll.used.get(i).cloned().unwrap_or_default();
             f.cache.retain(|k, _| set.contains(k));
-            let had_failure = failed.get(i).copied().unwrap_or(false);
-            if due.get(i).copied().unwrap_or(false) {
+            let had_failure = poll.failed.get(i).copied().unwrap_or(false);
+            if poll.due.get(i).copied().unwrap_or(false) {
                 f.last_poll = Some(now);
                 f.healthy = !had_failure;
             } else if had_failure {
@@ -425,6 +530,94 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource> ComponentPass<S, F, M> {
             }
         }
         report
+    }
+
+    /// The copies of `catalog-public` become exactly `wanted` (written only
+    /// when they changed); every other copy is swept, whatever left it
+    /// behind (RFC 0007 §6.2). A declaration no longer published loses its
+    /// finalizer once its copy is gone.
+    async fn publish(
+        &self,
+        wanted: &Wanted,
+        unpublish: &[(&ComponentView, Option<String>)],
+        report: &mut ComponentReport,
+    ) {
+        let existing = match self.store.published().await {
+            Ok(e) => e,
+            Err(e) => {
+                report.errors.push(format!("public copies: {e}"));
+                return;
+            }
+        };
+        let by_name: BTreeMap<&str, &ComponentView> =
+            existing.iter().map(|e| (e.name.as_str(), e)).collect();
+        for (name, (source, spec, status)) in wanted {
+            let same = by_name
+                .get(name.as_str())
+                .is_some_and(|e| e.spec == *spec && e.status.as_ref() == Some(status));
+            if !same && let Err(e) = self.store.apply_published(name, source, spec, status).await {
+                report.errors.push(format!("public copy {name}: {e}"));
+            }
+        }
+        let mut gone_failed = BTreeSet::new();
+        for e in existing.iter().filter(|e| !wanted.contains_key(&e.name)) {
+            if let Err(err) = self.store.delete_published(&e.name).await {
+                report.errors.push(format!("sweeping {}: {err}", e.name));
+                gone_failed.insert(e.name.clone());
+            }
+        }
+        for (c, copy) in unpublish {
+            if copy.as_ref().is_some_and(|n| gone_failed.contains(n)) {
+                continue;
+            }
+            if let Err(e) = self.store.set_finalizer(c, false).await {
+                report
+                    .errors
+                    .push(format!("finalizer of {}/{}: {e}", c.namespace, c.name));
+            }
+        }
+    }
+
+    /// Reads `locations` for `team`, once per poll and forge, from the
+    /// cache between two polls; the answers land in `reads`.
+    async fn read_all(
+        &mut self,
+        locations: &[(LocationRef, Slug)],
+        team: &str,
+        now: Timestamp,
+        poll: &mut Poll,
+        report: &mut ComponentReport,
+        reads: &mut BTreeMap<LocationRef, LocationRead>,
+    ) {
+        for (loc, slug) in locations {
+            let Some(i) = self.forges.iter().position(|f| f.view.id == loc.forge) else {
+                continue;
+            };
+            let key = (slug.to_string(), team.to_owned());
+            // Read once per poll: a second declaration of the same
+            // repository in this pass reuses the answer.
+            let first_use = poll
+                .used
+                .get_mut(i)
+                .is_some_and(|set| set.insert(key.clone()));
+            let fresh = first_use && poll.due.get(i).copied().unwrap_or(true);
+            let Some(entry) = self.forges.get_mut(i) else {
+                continue;
+            };
+            let read = match entry.cache.get(&key) {
+                Some(r) if !fresh => Some(r.clone()),
+                _ => read_location(entry, slug, team, now, report).await,
+            };
+            if let Some(r) = read {
+                if matches!(r, LocationRead::Unreachable(_))
+                    && let Some(f) = poll.failed.get_mut(i)
+                {
+                    *f = true;
+                }
+                entry.cache.insert(key, r.clone());
+                reads.insert(loc.clone(), r);
+            }
+        }
     }
 }
 
@@ -478,7 +671,7 @@ async fn read_location<F: Forge>(
     Some(match confirm(file.as_deref(), team, &label) {
         Confirmation::NotConfirmed(m) => LocationRead::NotConfirmed(m),
         Confirmation::Invalid(m) => LocationRead::Invalid(m),
-        Confirmation::Confirmed(descriptor) => {
+        Confirmation::Confirmed(descriptor, hints) => {
             report.forge_calls = report.forge_calls.saturating_add(1);
             let head = match entry.client.head(slug, &meta.default_branch).await {
                 Ok(h) => Some(h),
@@ -488,6 +681,7 @@ async fn read_location<F: Forge>(
                 descriptor,
                 meta,
                 head,
+                hints,
             }
         }
     })

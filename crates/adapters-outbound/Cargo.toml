@@ -16,11 +16,14 @@ serde_json = { workspace = true }
 serde = { workspace = true }
 reqwest = { workspace = true }
 thiserror = { workspace = true }
+# GitHub App: the JWT (RS256, aws-lc-rs backend, no `rsa`) and the token's expiry.
+jsonwebtoken = { workspace = true }
+jiff = { workspace = true }
+base64 = { workspace = true }
 
 [dev-dependencies]
 testkit = { workspace = true }
 tokio = { workspace = true }
-jiff = { workspace = true }
 axum = { workspace = true }
 
 [lints]

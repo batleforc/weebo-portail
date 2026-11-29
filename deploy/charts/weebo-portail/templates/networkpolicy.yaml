@@ -3,9 +3,11 @@
 {{- $traefik = merge $traefik .Values.networkPolicy.traefik.labels }}
 # RFC 0007 §6.4: the portal reaches the apiserver and Dex (through
 # Traefik), nothing on the Internet (§6.P.11); the operator the apiserver,
-# and Traefik when it reads a forge (git.weebo.poc, threat T7: the pod that
-# reads YAML from the Internet can reach Traefik). Both resolve names
-# through kube-dns.
+# and Traefik when it reads a forgejo forge (git.weebo.poc, threat T7: the
+# pod that reads YAML from the Internet can reach Traefik), and by FQDN the
+# API host of each github and gitlab forge (decision Q9: api.github.com,
+# gitlab.com), 443 only. Both resolve names through kube-dns; the
+# operator's DNS goes through Cilium's proxy when an FQDN rule exists.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -33,6 +35,17 @@ spec:
       toPorts:
         - ports: [{ port: {{ .Values.networkPolicy.traefik.port | quote }}, protocol: TCP }]
 ---
+{{- $fqdns := list }}
+{{- $forgejo := false }}
+{{- range .Values.operator.forges }}
+{{- $kind := .kind | default "forgejo" }}
+{{- if eq $kind "forgejo" }}{{ $forgejo = true }}{{ end }}
+{{- if eq $kind "github" }}
+{{- $host := (urlParse .baseUrl).host }}
+{{- $fqdns = append $fqdns (ternary "api.github.com" $host (eq $host "github.com")) }}
+{{- end }}
+{{- if eq $kind "gitlab" }}{{ $fqdns = append $fqdns (urlParse .baseUrl).host }}{{ end }}
+{{- end }}
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -53,7 +66,22 @@ spec:
         - matchLabels: { "k8s:io.kubernetes.pod.namespace": kube-system, k8s-app: kube-dns }
       toPorts:
         - ports: [{ port: "53", protocol: UDP }, { port: "53", protocol: TCP }]
-    {{- if .Values.operator.forges }}
+          {{- if $fqdns }}
+          # Every name resolves (git.weebo.poc, the apiserver); the proxy only
+          # learns the IPs the toFQDNs rule below may reach.
+          rules:
+            dns:
+              - matchPattern: "*"
+          {{- end }}
+    {{- if $fqdns }}
+    - toFQDNs:
+        {{- range $fqdns }}
+        - matchName: {{ . | quote }}
+        {{- end }}
+      toPorts:
+        - ports: [{ port: "443", protocol: TCP }]
+    {{- end }}
+    {{- if $forgejo }}
     - toEndpoints:
         - matchLabels: {{ toJson $traefik }}
       toPorts:

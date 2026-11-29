@@ -39,8 +39,13 @@ url = {{ .Values.operator.argocd.url | quote }}
 id = {{ required "operator.forges[].id is required" .id | quote }}
 kind = {{ .kind | default "forgejo" | quote }}
 base_url = {{ required "operator.forges[].baseUrl is required" .baseUrl | quote }}
+{{- if eq (.kind | default "forgejo") "github" }}
+app_id = {{ required "operator.forges[].appId is required for a github forge" .appId | int64 }}
+app_private_key_file = {{ printf "/run/secrets/forges/%s" .id | quote }}
+{{- else }}
 token_file = {{ printf "/run/secrets/forges/%s" .id | quote }}
-{{- if $.Values.operator.forgeCaConfigMap }}
+{{- end }}
+{{- if and $.Values.operator.forgeCaConfigMap (eq (.kind | default "forgejo") "forgejo") }}
 ca_file = "/run/forge-ca/ca.crt"
 {{- end }}
 allowed_owners = {{ required "operator.forges[].allowedOwners is required" .allowedOwners | toJson }}

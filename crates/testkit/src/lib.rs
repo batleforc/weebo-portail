@@ -7,5 +7,7 @@ pub mod chart;
 pub mod crds;
 pub mod envtest;
 pub mod forgejo;
+pub mod github;
+pub mod gitlab;
 pub mod oidc;
 pub mod world;

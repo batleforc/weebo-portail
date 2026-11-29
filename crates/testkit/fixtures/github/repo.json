@@ -1,0 +1,22 @@
+{
+  "id": 640000001,
+  "node_id": "R_kgDOJ1a2bQ",
+  "name": "WeeboDevImage",
+  "full_name": "batleforc/WeeboDevImage",
+  "private": false,
+  "owner": { "login": "batleforc", "id": 18120000, "type": "User", "site_admin": false },
+  "html_url": "https://github.com/batleforc/WeeboDevImage",
+  "description": "WeeboDevImage is an ensemble of tools for developing Weebo applications",
+  "fork": false,
+  "url": "https://api.github.com/repos/batleforc/WeeboDevImage",
+  "created_at": "2023-05-01T10:00:00Z",
+  "updated_at": "2026-11-29T20:00:00Z",
+  "pushed_at": "2026-11-29T20:00:00Z",
+  "size": 2048,
+  "language": "Go",
+  "archived": false,
+  "disabled": false,
+  "visibility": "public",
+  "default_branch": "main",
+  "permissions": { "admin": false, "maintain": false, "push": false, "triage": false, "pull": true }
+}

@@ -11,7 +11,10 @@ use std::collections::BTreeSet;
 
 use axum::Json;
 use axum::extract::{Path, State};
-use catalog_api::{Check, CheckValue, Component, Visibility, safe_link};
+use catalog_api::{
+    Check, CheckValue, Component, LABEL_ORIGIN, LABEL_SOURCE, ORIGIN_PUBLISHED, Visibility,
+    safe_link,
+};
 use jiff::Timestamp;
 use kube::ResourceExt;
 use portal_auth::Viewer;
@@ -81,6 +84,10 @@ pub struct ProjectLocation {
     pub archived: Option<bool>,
     /// The repository on its forge, `https://` only.
     pub url: Option<String>,
+    /// `forge:owner/repo` this location mirrors.
+    pub mirror_of: Option<String>,
+    /// `forge:owner/repo` whose commit this one is not at (check `mirror`).
+    pub behind: Option<String>,
 }
 
 /// One project. A project that is not ready shows its reason and its
@@ -178,12 +185,29 @@ fn ready_of(c: &Component) -> (Option<bool>, Option<String>, Option<String>) {
     }
 }
 
+/// Where a project was declared: a public copy (`catalog-public/<ns>.<name>`,
+/// RFC 0007 §5.5) stands for its source, so the page shows it once, under
+/// its team's namespace, and its link leads back to the copy if needed.
+fn origin(c: &Component) -> (String, String) {
+    let labels = c.labels();
+    labels
+        .get(LABEL_ORIGIN)
+        .filter(|o| *o == ORIGIN_PUBLISHED)
+        .and_then(|_| labels.get(LABEL_SOURCE))
+        .and_then(|s| s.split_once('.'))
+        .map_or_else(
+            || (c.namespace().unwrap_or_default(), c.name_any()),
+            |(ns, name)| (ns.to_owned(), name.to_owned()),
+        )
+}
+
 fn summary(c: &Component, shared: bool) -> ProjectSummary {
     let (ready, reason, _) = ready_of(c);
     let status = c.status.as_ref().filter(|_| ready == Some(true));
+    let (namespace, name) = origin(c);
     ProjectSummary {
-        namespace: c.namespace().unwrap_or_default(),
-        name: c.name_any(),
+        namespace,
+        name,
         team: c.status.as_ref().and_then(|s| s.team.clone()),
         title: status
             .and_then(|s| s.descriptor.as_ref())
@@ -208,9 +232,10 @@ fn summary(c: &Component, shared: bool) -> ProjectSummary {
 impl From<&Component> for Project {
     fn from(c: &Component) -> Self {
         let (ready, reason, message) = ready_of(c);
+        let (namespace, name) = origin(c);
         let mut p = Self {
-            namespace: c.namespace().unwrap_or_default(),
-            name: c.name_any(),
+            namespace,
+            name,
             team: c.status.as_ref().and_then(|s| s.team.clone()),
             ready,
             reason,
@@ -273,6 +298,8 @@ impl From<&Component> for Project {
                 head: l.head.clone(),
                 archived: l.archived,
                 url: l.url.as_deref().and_then(safe_link).map(str::to_owned),
+                mirror_of: l.mirror_of.clone(),
+                behind: l.behind.clone(),
             })
             .collect();
         p.deployments = status
@@ -401,7 +428,10 @@ pub async fn list_components(
             }
         }
     }
-    items.sort_by(|a, b| (&a.namespace, &a.name).cmp(&(&b.namespace, &b.name)));
+    // A public copy and its declaration, both readable: shown once, the
+    // one not read through a share first (`false < true`).
+    items.sort_by(|a, b| (&a.namespace, &a.name, a.shared).cmp(&(&b.namespace, &b.name, b.shared)));
+    items.dedup_by(|a, b| a.namespace == b.namespace && a.name == b.name);
     Ok(Json(ProjectPage {
         items,
         truncated,
@@ -555,6 +585,33 @@ mod tests {
         assert_eq!(p.checks[0].value, CheckState::Todo);
         assert_eq!(p.title.as_deref(), Some("<b>x</b>"));
         assert_eq!(summary(&component(true), true).forges, ["forgejo"]);
+    }
+
+    /// RFC 0007 §5.5: a public copy stands for its declaration; a copy
+    /// label on an object that is not a copy changes nothing.
+    #[test]
+    fn a_public_copy_shows_as_its_declaration() {
+        let mut copy = component(true);
+        copy.metadata.namespace = Some("catalog-public".into());
+        copy.metadata.name = Some("team-weebo.weebodevimage".into());
+        copy.metadata.labels = Some(
+            [
+                (LABEL_ORIGIN.to_owned(), ORIGIN_PUBLISHED.to_owned()),
+                (
+                    LABEL_SOURCE.to_owned(),
+                    "team-weebo.weebodevimage".to_owned(),
+                ),
+            ]
+            .into(),
+        );
+        let s = summary(&copy, false);
+        assert_eq!(
+            (s.namespace.as_str(), s.name.as_str()),
+            ("team-weebo", "weebodevimage")
+        );
+        assert_eq!(Project::from(&copy).namespace, "team-weebo");
+        copy.metadata.labels = Some([(LABEL_SOURCE.to_owned(), "team-x.y".to_owned())].into());
+        assert_eq!(summary(&copy, false).namespace, "catalog-public");
     }
 
     /// RFC 0007 §7.3: namespace and name are DNS names before any relay.

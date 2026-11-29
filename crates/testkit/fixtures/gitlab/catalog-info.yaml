@@ -1,0 +1,9 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: weebo-test
+  description: Public test repository of the Weebo catalog on gitlab.com.
+spec:
+  type: service
+  lifecycle: experimental
+  owner: weebo

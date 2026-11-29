@@ -964,6 +964,13 @@
               "null"
             ]
           },
+          "behind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`forge:owner/repo` whose commit this one is not at (check `mirror`)."
+          },
           "confirmed": {
             "type": "boolean"
           },
@@ -981,6 +988,13 @@
               "string",
               "null"
             ]
+          },
+          "mirrorOf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`forge:owner/repo` this location mirrors."
           },
           "slug": {
             "type": "string"

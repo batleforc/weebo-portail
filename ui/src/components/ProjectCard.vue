@@ -6,9 +6,9 @@
 // Déploiement in phase 1, both read with the project.
 import type { Project } from "../client";
 import { safeHref } from "../bricks";
-import { countChecks } from "../health";
+import { CODE_CHECKS, countChecks } from "../health";
 import { messages } from "../messages";
-import { shortCommit } from "../projects";
+import { mirrorNote, shortCommit } from "../projects";
 import { projectHref, todoHref, type Tab } from "../route";
 import CheckList from "./CheckList.vue";
 import StateMatrix from "./StateMatrix.vue";
@@ -16,6 +16,14 @@ import StateMatrix from "./StateMatrix.vue";
 defineProps<{ project: Project; tab: Tab }>();
 const t = messages.project;
 const tabs: Tab[] = ["code", "deploiement"];
+
+function codeChecks(p: Project): Project["checks"] {
+  return p.checks.filter((c) => CODE_CHECKS.includes(c.name));
+}
+
+function deployChecks(p: Project): Project["checks"] {
+  return p.checks.filter((c) => !CODE_CHECKS.includes(c.name));
+}
 
 /** `1 à faire · 0 à surveiller · 2 bons`, unknown apart; what was read. */
 function healthLine(p: Project): string {
@@ -177,13 +185,13 @@ function kindLine(p: Project): string {
         </table>
       </div>
       <section
-        v-if="project.checks.length > 0"
+        v-if="deployChecks(project).length > 0"
         aria-labelledby="checks-title"
       >
-        <h3 id="checks-title">
+        <h4 id="checks-title">
           {{ messages.deploy.checks }}
-        </h3>
-        <CheckList :checks="project.checks" />
+        </h4>
+        <CheckList :checks="deployChecks(project)" />
       </section>
     </section>
 
@@ -243,12 +251,30 @@ function kindLine(p: Project): string {
                   {{ l.archived === true ? `${l.visibility ?? ""} · ${t.archived}` : l.visibility }}
                 </td>
                 <td>{{ l.defaultBranch }}</td>
-                <td><code>{{ shortCommit(l.head) }}</code></td>
+                <td>
+                  <code>{{ shortCommit(l.head) }}</code>
+                  <!-- The head is what lags: the note sits with it, not in the row header. -->
+                  <span
+                    v-if="mirrorNote(l)"
+                    class="mirror"
+                    :class="{ behind: l.behind }"
+                  >{{ mirrorNote(l) }}</span>
+                </td>
               </template>
             </tr>
           </tbody>
         </table>
       </div>
+
+      <section
+        v-if="codeChecks(project).length > 0"
+        aria-labelledby="code-checks-title"
+      >
+        <h3 id="code-checks-title">
+          {{ messages.deploy.checks }}
+        </h3>
+        <CheckList :checks="codeChecks(project)" />
+      </section>
 
       <section
         v-if="project.warnings.length > 0"
@@ -302,7 +328,7 @@ function kindLine(p: Project): string {
 .back { margin: 0 0 var(--s4); }
 .name { font-size: var(--t-px-md); font-weight: 700; margin: 0 0 var(--s3); overflow-wrap: anywhere; }
 .description { max-width: 72ch; margin: 0 0 var(--s4); }
-h3 {
+h3, h4 {
   font-size: var(--t-meta);
   font-weight: 400;
   letter-spacing: 0.14em;
@@ -366,6 +392,8 @@ tbody th, tbody td {
 }
 .slug { overflow-wrap: anywhere; }
 .unconfirmed { color: var(--copper); }
+.mirror { display: block; font-size: var(--t-meta); color: var(--ink-dim); }
+.mirror.behind { color: var(--copper); }
 .warnings li { color: var(--copper); }
 ul { margin: 0; padding-left: var(--s5); }
 </style>

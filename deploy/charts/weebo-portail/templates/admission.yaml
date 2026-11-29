@@ -51,3 +51,51 @@ metadata:
 spec:
   policyName: catalog-operator-grants
   validationActions: [Deny]
+---
+# catalog-operator-components (RFC 0007 §6.2, phase 3): the operator may
+# patch a declaration only to add or withdraw its finalizer
+# (catalog.weebo.io/public-copy). Its spec, labels, annotations and the
+# other finalizers stay as the team wrote them. In the two catalog
+# namespaces it writes its own copies and discovered projects. Fails closed.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: catalog-operator-components
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [catalog.weebo.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [components]
+  matchConditions:
+    - name: catalog-operator-only
+      expression: request.userInfo.username == {{ $operator | squote }}
+    - name: outside-the-catalog-namespaces
+      expression: >-
+        !(request.namespace in [{{ .Values.catalog.publicNamespace | squote }}, {{ .Values.catalog.unclaimedNamespace | squote }}])
+  validations:
+    - expression: request.operation == 'UPDATE'
+      message: the catalog operator never creates nor deletes a team's Component
+    - expression: >-
+        object.spec == oldObject.spec &&
+        (has(object.metadata.labels) ? object.metadata.labels : {}) ==
+          (has(oldObject.metadata.labels) ? oldObject.metadata.labels : {}) &&
+        (has(object.metadata.annotations) ? object.metadata.annotations : {}) ==
+          (has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}) &&
+        (has(object.metadata.finalizers) ? object.metadata.finalizers : []).filter(f, f != 'catalog.weebo.io/public-copy') ==
+          (has(oldObject.metadata.finalizers) ? oldObject.metadata.finalizers : []).filter(f, f != 'catalog.weebo.io/public-copy')
+      message: the catalog operator only adds or withdraws its finalizer on a team's Component
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: catalog-operator-components
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+spec:
+  policyName: catalog-operator-components
+  validationActions: [Deny]
