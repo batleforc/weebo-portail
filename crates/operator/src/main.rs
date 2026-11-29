@@ -514,7 +514,15 @@ fn parse(text: &str) -> anyhow::Result<(Config, ArgocdSettings)> {
     Ok((config, settings))
 }
 
+/// kube links rustls's `ring` provider and reqwest `aws-lc-rs`; with both,
+/// rustls refuses to choose and the first TLS client panics. Called first.
+fn install_tls_provider() {
+    // Err means a provider is already installed: nothing to do.
+    drop(rustls::crypto::aws_lc_rs::default_provider().install_default());
+}
+
 fn main() -> anyhow::Result<()> {
+    install_tls_provider();
     weebo_kit_runtime::runtime::build()?.block_on(operator())
 }
 
@@ -754,6 +762,18 @@ fn components(config: &Config, client: &Client) -> anyhow::Result<Option<Compone
 
 #[cfg(test)]
 mod tests {
+
+    // Without the provider this panics (two rustls providers are linked).
+    #[test]
+    fn a_tls_kube_client_builds_once_the_provider_is_installed() {
+        super::install_tls_provider();
+        let config = kube::Config::new("https://127.0.0.1:6443".parse().unwrap());
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async { kube::Client::try_from(config).unwrap() });
+    }
     use super::*;
 
     const OK: &str = r#"

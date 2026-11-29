@@ -20,7 +20,15 @@ const DEFAULT_CONFIG: &str = "/etc/portal/config.toml";
 const KEYS_REFRESH: Duration = Duration::from_secs(600);
 const DISCOVERY_RETRY: Duration = Duration::from_secs(5);
 
+/// kube links rustls's `ring` provider and reqwest `aws-lc-rs`; with both,
+/// rustls refuses to choose and the first TLS client panics. Called first.
+fn install_tls_provider() {
+    // Err means a provider is already installed: nothing to do.
+    drop(rustls::crypto::aws_lc_rs::default_provider().install_default());
+}
+
 fn main() -> ExitCode {
+    install_tls_provider();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let config_path = match args
         .iter()
@@ -243,5 +251,20 @@ async fn terminated() {
             tracing::warn!("no signal handler: the portal stops only when killed");
             std::future::pending::<()>().await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Without the provider this panics (two rustls providers are linked).
+    #[test]
+    fn a_tls_kube_client_builds_once_the_provider_is_installed() {
+        super::install_tls_provider();
+        let config = kube::Config::new("https://127.0.0.1:6443".parse().unwrap());
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async { kube::Client::try_from(config).unwrap() });
     }
 }

@@ -25,6 +25,7 @@ futures = { version = "0.3", default-features = false, features = ["std"] }
 jiff = { workspace = true }
 k8s-openapi = { workspace = true }
 kube = { workspace = true }
+rustls = { workspace = true }
 portal-auth = { workspace = true }
 # RFC 0010 phase 2: the Forgejo write client (portal-auth already links it).
 reqwest = { workspace = true }

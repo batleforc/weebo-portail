@@ -70,6 +70,9 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 # Dex (portal). rustls only, no redirect followed (set in code).
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
+# kube brings rustls's `ring` provider and reqwest `aws-lc-rs`: with both
+# linked rustls picks none, so each binary installs one at start.
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std"] }
 # ID token verification (RS256 from Dex's JWKS). aws-lc-rs backend: the
 # rust_crypto one pulls `rsa`, under RUSTSEC-2023-0071 with no fix, as does
 # `openidconnect` (RFC 0007 §8 named it; see docs/briques.md).
