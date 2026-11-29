@@ -32,6 +32,7 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
 | 8 — Volumes et quotas | vert, **non signé** | `3829c34` | 13 Gio (+2,4 Gio `fuzz/target`) |
 | 9 — Vérifier le clone | vert, **non signé** | `836f8b6` | 5,4 Gio après `cargo clean` à 16 Gio (+2,4 Gio `fuzz/target`) |
 | 10 — Autres briques | vert, **non signé** | `cfdf3d4` | 6,6 Gio (+2,5 Gio `fuzz/target`) |
+| 11 — Interfaces et Exploitation | vert, **non signé** | `6ae83e7` | 8,3 Gio (+2,8 Gio `fuzz/target`) |
 
 ### Lot 0 — Socle
 
@@ -254,6 +255,44 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
   `meta.json`.
 - Détail : `docs/autres-briques.md`.
 
+### Lot 11 — Interfaces et Exploitation
+
+- Barrière rejouée : verte du premier coup. Fuzz 60 s, aucun plantage :
+  `repo_path` 13 471 991, `api_spec` 110 230, `ingress_route` 4 554 448.
+- Kind `API` → `Component.status.interfaces` ; `$text` relatif par
+  `RepoPath::parse` (refuse `..`, absolu, schéma, `%`, hors
+  `[A-Za-z0-9._-/]`, 200 octets) et `Forge::repo_file` (1 Mio) ; URL
+  gardées en lien, jamais téléchargées ; hôtes d'`IngressRoute` par motif
+  strict, label seul ; `api-spec`, `api-exposure` ; `CatalogOperations`,
+  rôle `catalog-operations-reader`, lien ClickStack construit sans appel.
+- Écarts : CRD `IngressRoute` réduite ; « lisible » défini par hypothèse
+  pour `asyncapi`/`graphql`/`grpc` ; Exploitation d'une brique seulement à
+  côté de son Build ; pas de battement pour `IngressRoute` ; chemin non
+  ASCII refusé ; format `/search?service=<nom>` de ClickStack non vérifié.
+- weebo-si (non commité) : `operator.interfaces` et `operator.operations`
+  éteints dans `2.argo/helm/portal/values.yaml`.
+- Détail : `docs/interfaces-et-exploitation.md`.
+
+## Fin de nuit
+
+- Les douze lots sont verts et commités ; aucun n'a eu besoin d'une
+  relance pour rouge. Le lot 7 a été coupé par la limite d'usage et repris.
+- `cargo clean` fait dans `target/` et `fuzz/target/` ; `ui/node_modules`
+  (451 Mio) gardé. 275 Gio libres sur `/var/mnt/data`.
+- **Trou d'audit à corriger** : le scanner de mauvaises configurations de
+  trivy ne lit pas plusieurs CRD générées (`catalogbuild.yaml`,
+  `component.yaml`, `workspaceusage.yaml`, …) : schemars écrit
+  `minimum: 0.0` pour les entiers non signés et trivy attend un entier. La
+  commande reste verte, mais ces fichiers ne sont pas analysés. Correctif
+  probable : que `crdgen` écrive `minimum: 0`.
+- **Statut des RFC** : aucune n'est passée en `Implemented` et leurs §18
+  ne sont pas écrites. Le code des trois est complet, mais leurs
+  observations §6.P n'ont pas été jouées sur le cluster ; le statut et la
+  révision face à l'arbre viennent après.
+- Non fait sur toute la nuit : aucune image construite (DNS de Docker Hub
+  dans podman), aucun test en navigateur ni lecteur d'écran, aucune
+  connexion à un vrai Dex, à une vraie forge ou au cluster.
+
 ## Gestes du réveil
 
 1. `task image:build TARGET=portal` et `TARGET=operator`, puis
@@ -309,4 +348,10 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
 12. Lot 10 : poser `catalogComponent: team-<team>.<projet>` sur les CR d'un
     projet déclaré ; allumer `operator.angos`, `operator.batlehub`,
     `operator.authentik` ; publier la page « Décrire son projet ».
-13. Si un commit est noté non signé : `git rebase --signoff -S main`.
+13. Lot 11 : allumer `operator.interfaces` et `operator.operations`,
+    labelliser l'`IngressRoute` d'un projet déclaré ; observations 9 et 10
+    de la RFC 0008 §6.P ; vérifier le format de lien de ClickStack.
+14. Corriger le `minimum: 0.0` des CRD pour que trivy les analyse.
+15. Une fois les observations vues : §18 et statut `Implemented` des RFC.
+16. Signer les commits : `git rebase --signoff -S main` (lots 3 à 11 et ce
+    rapport sont non signés). : `git rebase --signoff -S main`.
