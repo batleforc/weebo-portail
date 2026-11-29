@@ -1,0 +1,23 @@
+# Container images (Containerfile, two targets). Flattened, prefixed `image:`.
+version: "3"
+
+vars:
+  ENGINE: '{{.ENGINE | default "podman"}}'
+
+tasks:
+  image:build:
+    desc: "Build one image, tagged weebo-portail-<TARGET>:scan (usage: task image:build TARGET=portal|operator [ENGINE=podman|docker])"
+    requires:
+      vars: [TARGET]
+    cmds:
+      - "{{.ENGINE}} build --target {{.TARGET}} -t weebo-portail-{{.TARGET}}:scan -f Containerfile ."
+
+  audit:image:
+    desc: "Trivy gate on a built image, fixable HIGH/CRITICAL (usage: task audit:image IMAGE=weebo-portail-portal:scan); skipped, loudly, without IMAGE"
+    cmds:
+      - |
+        if [ -z "{{.IMAGE}}" ]; then
+          echo "SKIPPED: audit:image — IMAGE unset; the ci.yml image job gates it" >&2
+          exit 0
+        fi
+        mise exec -- trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "{{.IMAGE}}"

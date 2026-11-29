@@ -1,0 +1,42 @@
+# The portal has no Kubernetes identity of its own (RFC 0007 §5.1, §6.3):
+# no token is mounted, and no Role or binding names this account
+# (tests/assert-render.sh).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: portal
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+    app.kubernetes.io/name: portal
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: portal
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+    app.kubernetes.io/name: portal
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: portal
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: portal
+    spec:
+      serviceAccountName: portal
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "weebo-portail.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: portal
+          image: "{{ .Values.portal.image.repository }}:{{ .Values.portal.image.tag | default .Chart.AppVersion }}"
+          securityContext:
+            {{- include "weebo-portail.containerSecurityContext" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.portal.resources | nindent 12 }}

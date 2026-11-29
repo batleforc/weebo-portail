@@ -1,7 +1,7 @@
 [tools]
 cocogitto = "latest"
-node = "lts"
-rust = "latest"
+node = "24"
+rust = { version = "latest", components = ["rustfmt", "clippy"], profile = "default" }
 task = "latest"
 gitleaks = "latest"
 jq = "latest"
@@ -14,3 +14,22 @@ uv = "latest"
 "pipx:graphifyy" = "latest"
 "github:batleforc/weebo-skillsagent" = "0.17.0"
 cargo-binstall = "latest"
+pipx = "latest"
+# UI (weebo-api-contract): node above, pnpm for ui/
+pnpm = "latest"
+# `task audit` (weebo-security)
+"aqua:rustsec/rustsec/cargo-audit" = "latest"
+"aqua:EmbarkStudios/cargo-deny" = "latest"
+# Fuzz targets (weebo-testing; `cargo +nightly fuzz`, nightly stays out of mise)
+"cargo:cargo-fuzz" = "latest"
+# envtest (crates/testkit): Go for its build-time bindings, and the control
+# plane it starts. Same pins as weebo-forgejo (Kubernetes 1.37, k8s-openapi v1_37).
+go = "latest"
+etcd = "3.7.4"
+"aqua:kubernetes/kubernetes/kube-apiserver" = "1.37.3"
+# Chart and CI checks (`task chart:test`, `task lint`)
+helm = "latest"
+kubeconform = "latest"
+yq = "latest"
+hadolint = "latest"
+actionlint = "latest"

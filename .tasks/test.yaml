@@ -1,0 +1,23 @@
+# Tests. Flattened: `task test` is the fixed name.
+version: "3"
+
+tasks:
+  test:
+    desc: "Every test: Rust workspace (envtest included) and front unit tests"
+    cmds:
+      - task: test:rust
+      - task: ui:test
+
+  test:rust:
+    desc: "cargo test on the workspace, envtest control plane included (KUBEBUILDER_ASSETS from mise's etcd and kube-apiserver)"
+    deps: [test:envtest-assets]
+    cmds:
+      # --no-fail-fast: one failing crate must not hide the others.
+      - mise exec -- cargo test --workspace --no-fail-fast
+
+  test:envtest-assets:
+    desc: "Link mise's etcd and kube-apiserver into target/envtest-assets, the KUBEBUILDER_ASSETS dir the kit reads (no download)"
+    cmds:
+      - mkdir -p target/envtest-assets
+      - ln -sf "$(mise which etcd)" target/envtest-assets/etcd
+      - ln -sf "$(mise which kube-apiserver)" target/envtest-assets/kube-apiserver

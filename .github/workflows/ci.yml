@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Daily: a CVE disclosed after the last commit fails the next morning.
+  schedule:
+    - cron: "30 5 * * *"
 
 permissions:
   contents: read
@@ -15,6 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
       # Only the PR commits: `cog check` fails without a tag, and GitHub's template "Initial commit" is not conventional.
       - name: Conventional commits
@@ -25,6 +29,40 @@ jobs:
           for c in $(git rev-list --no-merges "$BASE..HEAD"); do
             cog verify "$(git log -1 --format=%B "$c")"
           done
+      # The envtest crate (crates/testkit) needs libclang for its bindings.
+      - name: Install libclang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev
+          LIBCLANG_SO="$(find /usr/lib -iname 'libclang.so*' 2>/dev/null | head -n1)"
+          if [ -z "$LIBCLANG_SO" ]; then
+            echo "::error::libclang.so not found after installing libclang-dev" >&2
+            exit 1
+          fi
+          {
+            echo "LIBCLANG_PATH=$(dirname "$LIBCLANG_SO")"
+            echo "BINDGEN_EXTRA_CLANG_ARGS="
+          } >> "$GITHUB_ENV"
       - run: gitleaks git --redact --verbose
       - run: task lint
+      - run: task test
+      - run: task chart:test
       - run: task audit
+      - name: Generated artifacts are up to date
+        run: |
+          task recu
+          git diff --exit-code
+
+  # Both images built (no push) and scanned: fixable HIGH/CRITICAL fail.
+  image:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [portal, operator]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+      - run: task image:build TARGET=${{ matrix.target }} ENGINE=docker
+      - run: task audit:image IMAGE=weebo-portail-${{ matrix.target }}:scan

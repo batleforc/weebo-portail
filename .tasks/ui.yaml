@@ -1,0 +1,45 @@
+# ui/: Vue 3, TypeScript strict, Vite, pnpm. Flattened, prefixed `ui:`.
+version: "3"
+
+tasks:
+  ui:install:
+    desc: "Install ui/ dependencies exactly as pnpm-lock.yaml pins them"
+    dir: ui
+    sources: [package.json, pnpm-lock.yaml, pnpm-workspace.yaml]
+    generates: [node_modules/.modules.yaml]
+    cmds:
+      - CI=true mise exec -- pnpm install --frozen-lockfile
+
+  ui:generate:
+    desc: "Generate the HeyApi axios client (ui/src/client, gitignored) from ui/openapi.json"
+    dir: ui
+    deps: [ui:install]
+    cmds:
+      - mise exec -- pnpm run generate
+
+  ui:lint:
+    desc: "vue-tsc type check and eslint (no any, no !, no as, no floating promise) on ui/"
+    dir: ui
+    deps: [ui:install]
+    cmds:
+      - mise exec -- pnpm run lint
+
+  ui:test:
+    desc: "Front unit tests (vitest)"
+    dir: ui
+    deps: [ui:install]
+    cmds:
+      - mise exec -- pnpm run test
+
+  ui:build:
+    desc: "Build the SPA into ui/dist (client generated first)"
+    dir: ui
+    deps: [ui:generate]
+    cmds:
+      - mise exec -- pnpm run build
+
+  ui:audit:
+    desc: "High/critical advisories of the ui/ dependency tree (pnpm audit, from the lockfile)"
+    dir: ui
+    cmds:
+      - mise exec -- pnpm audit --audit-level high

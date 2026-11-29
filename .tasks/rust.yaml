@@ -1,0 +1,59 @@
+# Rust workspace. Flattened into the root Taskfile: names are what users type.
+version: "3"
+
+tasks:
+  build:
+    desc: "Build the whole Rust workspace"
+    cmds:
+      - mise exec -- cargo build --workspace
+
+  fmt:
+    desc: "Format every Rust source file"
+    cmds:
+      - mise exec -- cargo fmt --all
+
+  rust:lint:
+    desc: "cargo fmt --check and clippy -D warnings on every target of the workspace"
+    cmds:
+      - mise exec -- cargo fmt --all --check
+      - mise exec -- cargo clippy --workspace --all-targets -- -D warnings
+
+  rust:guard:
+    desc: "RFC 0007 §5.1 guards: testkit is a dev-dependency only, only testkit impersonates, the portal crates ban kube::Client::try_default"
+    cmds:
+      # `cargo tree -i` lists who depends on testkit through normal/build
+      # edges: testkit itself, and nobody else.
+      - |
+        out="$(mise exec -- cargo tree -q --workspace -e normal,build -i testkit --prefix none 2>/dev/null | sort -u)"
+        if [ "$(printf '%s\n' "$out" | grep -cv '^testkit v')" != 0 ]; then
+          echo "testkit is a dev-dependency only; normal/build dependents:" >&2; echo "$out" >&2; exit 1
+        fi
+      - |
+        hits="$(grep -rniE 'impersonat' crates --include='*.rs' --include='*.toml' | grep -v '^crates/testkit/' || true)"
+        if [ -n "$hits" ]; then echo "impersonation outside crates/testkit:" >&2; echo "$hits" >&2; exit 1; fi
+      - |
+        for c in portal-auth portal-http; do
+          grep -q 'path = "kube::Client::try_default"' "crates/$c/clippy.toml" \
+            || { echo "crates/$c/clippy.toml lost the try_default ban" >&2; exit 1; }
+        done
+        grep -q '^disallowed_methods = "deny"' Cargo.toml || { echo "disallowed_methods is not denied" >&2; exit 1; }
+
+  dump-spec:
+    desc: "Write the portal's OpenAPI spec to ui/openapi.json (portal dump-spec)"
+    cmds:
+      - mise exec -- cargo run -q -p portal-http --bin portal -- dump-spec > ui/openapi.json
+
+  crdgen:
+    desc: "Write the CRDs of catalog-api into deploy/crd/"
+    cmds:
+      - mise exec -- cargo run -q -p crdgen -- --out deploy/crd
+
+  audit:rust:
+    desc: "RUSTSEC advisories of Cargo.lock (cargo audit, no suppression)"
+    cmds:
+      - mise exec -- cargo audit --deny warnings
+
+  deny:
+    desc: "Supply-chain gate: advisories, bans, licenses, sources (cargo deny, deny.toml)"
+    cmds:
+      - mise exec -- cargo deny check

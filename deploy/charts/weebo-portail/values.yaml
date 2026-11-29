@@ -1,0 +1,18 @@
+# Lot 0: the two workloads, no right for anyone yet (RFC 0007 §6.3: the
+# portal never gets one; the operator's arrive with lot 1).
+
+portal:
+  image:
+    repository: ghcr.io/batleforc/weebo-portail
+    tag: ""  # defaults to the chart's appVersion
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+operator:
+  image:
+    repository: ghcr.io/batleforc/weebo-portail-operator
+    tag: ""
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 256Mi }

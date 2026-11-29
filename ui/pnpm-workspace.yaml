@@ -1,0 +1,7 @@
+# @hey-api/json-schema-ref-parser 1.4.4 (latest, via @hey-api/openapi-ts
+# 0.99.0, latest) pins js-yaml 4.2.0: GHSA-52cp-r559-cp3m, GHSA-5p4m-2wfm-xmqj
+# and GHSA-2883-xcg3-v3hh, fixed in 4.3.2. It imports js-yaml at run time
+# (not bundled), so this override does change the code that runs. Drop it
+# once ref-parser moves past 4.2.0.
+overrides:
+  js-yaml: 4.3.2

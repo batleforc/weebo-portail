@@ -4,6 +4,22 @@ includes:
   mise: ./.tasks/mise.yaml
   skills: ./.tasks/skills.yaml
   template: ./.tasks/template.yaml
+  rust: { taskfile: ./.tasks/rust.yaml, flatten: true }
+  ui: { taskfile: ./.tasks/ui.yaml, flatten: true }
+  chart: { taskfile: ./.tasks/chart.yaml, flatten: true }
+  test: { taskfile: ./.tasks/test.yaml, flatten: true }
+  image: { taskfile: ./.tasks/image.yaml, flatten: true }
+
+# crates/testkit builds the `envtest` crate: its bindgen step needs
+# libclang.so and the C headers (Fedora's clang-libs + gcc by default; an
+# exported value wins, even empty, as on Ubuntu CI), and its control plane
+# comes from KUBEBUILDER_ASSETS (task test:envtest-assets).
+env:
+  LIBCLANG_PATH:
+    sh: echo "${LIBCLANG_PATH-/usr/lib64}"
+  BINDGEN_EXTRA_CLANG_ARGS:
+    sh: echo "${BINDGEN_EXTRA_CLANG_ARGS--I/usr/lib/gcc/x86_64-redhat-linux/16/include -I/usr/include}"
+  KUBEBUILDER_ASSETS: "{{.ROOT_DIR}}/target/envtest-assets"
 
 tasks:
   init:
@@ -53,18 +69,29 @@ tasks:
       - task mise:lock:gen
 
   recu:
-    desc: "Recuring job like regenerating Swagger spec"
+    desc: "Regenerate the tracked artifacts: OpenAPI spec (ui/openapi.json), HeyApi client (ui/src/client, gitignored), CRDs (deploy/crd)"
     cmds:
-      - echo "Your future spec generating cmd"
+      - task: dump-spec
+      - task: ui:generate
+      - task: crdgen
 
   lint:
-    desc: "Linting your project to apply good practice"
+    desc: "Every linter: shellcheck, cargo fmt + clippy, RFC 0007 guards, vue-tsc + eslint, hadolint, actionlint (run by the pre-commit hook)"
     cmds:
-      # Add the project linters here, something like cargo fmt && cargo clippy
-      - shellcheck .hooks/*.sh
+      - shellcheck .hooks/*.sh deploy/charts/weebo-portail/tests/*.sh
+      - task: rust:lint
+      - task: rust:guard
+      - task: ui:lint
+      - mise exec -- hadolint Containerfile
+      - mise exec -- actionlint
 
   audit:
-    desc: "Check dependencies and Containerfile for CVE"
+    desc: "CVE gate: cargo audit, cargo deny, pnpm audit, Trivy on the image (IMAGE=...) and on lockfiles + Containerfile"
     cmds:
-      # Add the stack scanners here, something like cargo audit or pnpm audit
-      - trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 .
+      - task: audit:rust
+      - task: deny
+      - task: ui:audit
+      - task: audit:image
+      # Lockfiles and the Containerfile (misconfig). The image itself is
+      # scanned in CI after its build (no container engine needed here).
+      - trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --skip-dirs ui/node_modules --skip-dirs target .

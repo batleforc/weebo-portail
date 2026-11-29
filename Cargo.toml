@@ -1,0 +1,89 @@
+# Profiles from .example/Cargo.toml (target/ stays small), lints from
+# weebo-good-practice. RFC 0007 §6.1: two binaries (`catalog-operator`,
+# `portal`), the operator laid out like the kit's hexagon.
+
+[workspace]
+resolver = "3"
+members = [
+    "crates/catalog-api",
+    "crates/domain",
+    "crates/application",
+    "crates/adapters-inbound",
+    "crates/adapters-outbound",
+    "crates/operator",
+    "crates/crdgen",
+    "crates/testkit",
+    "crates/portal-auth",
+    "crates/portal-http",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+repository = "https://github.com/batleforc/weebo-portail"
+
+# RFC 0007 §8 holds the versions chosen at lot 0 for what is not used yet;
+# a dependency enters here with its first user (cargo warns on unused ones).
+[workspace.dependencies]
+# Shared operator kit, pinned by tag (same as weebo-forgejo).
+weebo-kit-testkit = { git = "https://github.com/weebo-si-operator/weebo-operator-kit", tag = "v0.33.0" }
+
+# The kit's versions: a mismatch links two copies of kube/k8s-openapi.
+kube = { version = "5.2", features = ["derive", "runtime", "client"] }
+k8s-openapi = { version = "0.29", features = ["v1_37", "schemars"] }
+serde_json = "1"
+thiserror = "2.0"
+anyhow = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net", "signal"] }
+# Portal OpenAPI (weebo-api-contract, axum flavour: axum, utoipa's
+# axum_extras, utoipa-axum and utoipa-scalar join with the first route, lot 1).
+utoipa = "6"
+
+[workspace.lints.rust]
+unsafe_code = "deny"                      # LANG-UNSAFE; "deny", not "forbid": #[expect(unsafe_code, reason)] must stay possible for FFI
+unsafe_op_in_unsafe_fn = "deny"           # default in edition 2024, explicit for 2021 crates
+let_underscore_drop = "warn"
+
+[workspace.lints.clippy]
+wildcard_imports = "deny"                 # from .example/Cargo.toml
+# Panics (LANG-LIMIT-PANIC, LANG-LIMIT-PANIC-SRC, LANG-ARRINDEXING). Tests are exempt via clippy.toml.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+# Integer overflow (LANG-ARITH): checked_/saturating_/wrapping_ instead of bare operators.
+arithmetic_side_effects = "deny"
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+cast_possible_wrap = "deny"
+# Errors are handled, never dropped.
+let_underscore_must_use = "deny"
+let_underscore_future = "deny"
+# Memory (MEM-FORGET).
+mem_forget = "deny"
+# Every escape hatch carries its justification, and dies with the code it excused.
+allow_attributes = "deny"                 # #[expect], never #[allow]: an expect with nothing to excuse fails
+allow_attributes_without_reason = "deny"
+undocumented_unsafe_blocks = "deny"       # LANG-UNSAFE-ENCP: every unsafe {} has a // SAFETY: comment
+# Left-over debugging.
+dbg_macro = "deny"
+# RFC 0007 §5.1: kube::Client::try_default is banned by clippy.toml in the
+# portal crates; this makes the ban fail `task lint`.
+disallowed_methods = "deny"
+
+# Profiles: .example/Cargo.toml, as is.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

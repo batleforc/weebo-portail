@@ -1,0 +1,6 @@
+//! Test harness of weebo-portail. **Tests only**: no crate may depend on it
+//! outside `[dev-dependencies]`, and it is the only crate that impersonates
+//! (both checked by `task rust:guard`). The portal and the operator never
+//! borrow an identity (RFC 0007 §5.1).
+
+pub mod envtest;

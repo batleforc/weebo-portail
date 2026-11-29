@@ -1039,21 +1039,26 @@ aucun jeton d'utilisateur.
 
 ## 8. Chaîne d'approvisionnement
 
-Les versions sont fixées en phase 0, `task audit` vert. Les crates marquées
-« candidat » sont à confirmer avec leur audit.
+Versions fixées en phase 0 (lot 0, 2026-11-29), `task audit` vert
+(`cargo audit`, `cargo deny`, `pnpm audit --audit-level high`, `trivy fs`).
+Une crate pas encore utilisée n'est pas dans `Cargo.lock` : sa version est
+fixée ici, et son audit commence avec son premier usage (elle entre alors
+dans `[workspace.dependencies]`).
 
 | Dépendance / image / outil | Version | Pourquoi celle-ci | Licence | CVE (`task audit`) | Maintenance |
 | --- | --- | --- | --- | --- | --- |
-| `kube`, `k8s-openapi`, `tokio`, `serde` | celles du kit | déjà dans tous les opérateurs [R10] | MIT / Apache-2.0 | à relever | actives |
-| `weebo-kit-*`, chart `weebo-operator-lib` | dernier tag du kit | contrôleur, statuts, événements, chart | celle du kit | — | maison |
-| `serde_yaml_bw` | celle du hardening | analyse du descripteur ; déjà utilisée [R8] | à relever | à relever | à relever |
-| `axum`, `utoipa` | dernières sans CVE | serveur et OpenAPI du portail | MIT / Apache-2.0 | à relever | actives |
-| `openidconnect` (candidat) | dernière sans CVE | client OIDC du portail | à relever | à relever | à relever |
-| `reqwest` avec rustls (candidat) | dernière sans CVE | forges (opérateur), Dex (portail) | MIT / Apache-2.0 | à relever | active |
-| `jsonwebtoken` (candidat) | dernière sans CVE | JWT de la GitHub App | à relever | à relever | à relever |
-| cookie chiffré (candidat : `cookie`, jar privé) | dernière sans CVE | AEAD éprouvé | à relever | à relever | à relever |
-| Vue 3, Vite, TypeScript, `@hey-api/openapi-ts` | dernières sans CVE | décision Q2, règle maison | MIT | `pnpm audit` | actives |
-| image de base | distroless statique, par digest | un binaire, pas de shell | — | `trivy` | — |
+| `kube`, `k8s-openapi`, `tokio`, `serde` | `kube` 5.2.0, `k8s-openapi` 0.29.0 (`v1_37`), `tokio` 1.54.1, `serde` 1 : celles du kit | déjà dans tous les opérateurs [R10] | Apache-2.0 (`kube`, `k8s-openapi`), MIT (`tokio`), MIT / Apache-2.0 (`serde`) | aucune (lot 0) | actives |
+| `weebo-kit-*`, chart `weebo-operator-lib` | `v0.33.0` (git, étiquette) ; seul `weebo-kit-testkit` est utilisé au lot 0 | contrôleur, statuts, événements, chart | MIT | aucune (lot 0) | maison |
+| `serde_yaml_bw` | 2.5 (2.5.8), celle du hardening | analyse du descripteur ; déjà utilisée [R8] | MIT / Apache-2.0 | audit à son entrée (lot 2) | active |
+| `axum`, `utoipa` | `axum` 0.8.9, `utoipa` 6.0.0, `utoipa-axum` 0.3.0, `utoipa-scalar` 0.4.0 | serveur et OpenAPI du portail | MIT (`axum`), MIT / Apache-2.0 (`utoipa*`) | `utoipa` : aucune (lot 0) ; les autres à leur entrée (lot 1) | actives |
+| `openidconnect` | 4.1.0 (`reqwest`, `rustls-tls`, sans défauts) | client OIDC du portail | MIT | audit à son entrée (lot 1) | active |
+| `reqwest` avec rustls | 0.13.5 (`rustls`, sans défauts) | forges (opérateur), Dex (portail) | MIT / Apache-2.0 | audit à son entrée (lot 1) | active |
+| `jsonwebtoken` | 12.0.0 | JWT de la GitHub App | MIT | audit à son entrée (lot 5) | active |
+| cookie chiffré : `cookie`, jar privé | 0.18.3 (`private`) | AEAD éprouvé | MIT / Apache-2.0 | audit à son entrée (lot 1) | active |
+| Vue 3, Vite, TypeScript, `@hey-api/openapi-ts` | Vue 3.5.46, Vite 8.4.0, TypeScript 6.0.3 (pas 7 : `@hey-api/openapi-ts` 0.99 casse sous 7), `@hey-api/openapi-ts` 0.99.0, axios 1.21.1, pnpm 10.33.0 | décision Q2, règle maison | MIT | aucune high/critical ; `js-yaml` forcé en 4.3.2 (`ui/pnpm-workspace.yaml`), `@hey-api/json-schema-ref-parser` 1.4.4 épinglant 4.2.0 vulnérable ; 2 avis *moderate* restent | actives |
+| image de base | `gcr.io/distroless/static-debian13:nonroot` par digest ; build `rust:1.100-slim-trixie`, `node:24-slim`, par digest | un binaire musl statique, pas de shell | — | `trivy` en CI (job `image`) | — |
+| `cargo-fuzz` | `latest` par mise | cibles de fuzz (nightly hors mise) | MIT / Apache-2.0 | — | active |
+| `trybuild` | 1.0.125 (dev-dependency, entre avec T10/T16) | tests « ne compile pas » | MIT / Apache-2.0 | audit à son entrée (lot 1) | active |
 
 - **Build et release** : deux images depuis le même dépôt, `Containerfile`
   multi-étapes avec cargo-chef. Actions épinglées par SHA.
@@ -1062,8 +1067,9 @@ Les versions sont fixées en phase 0, `task audit` vert. Les crates marquées
 - **Outils de test** : `cargo-fuzz` (cibles de fuzz, toolchain nightly) et
   `trybuild` (le test « ne compile pas » de T10 et T16), choisis et audités
   en phase 0.
-- Ce tableau est un engagement de phase 0, pas un relevé : aucune version
-  n'y est encore fixée (§15, « À confirmer »).
+- Ce tableau a été rempli au lot 0 (2026-11-29) ; le fait 1 de §15,
+  « À confirmer », est donc établi pour ce qui est utilisé, et le reste à
+  l'entrée de chaque crate.
 
 ---
 
