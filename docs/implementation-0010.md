@@ -120,6 +120,15 @@ deux `WorkspaceUsage` écrits) et le self-service phase 1 avec l'offre
 ouverte pour `weebo` et `mobile`, `teamRepo.protected: true` pour les deux
 (donc le jeton de lecture par CRD et la protection de `main` par CRD
 fonctionnent). Pas encore observé : le portail dans un navigateur.
+
+Les dépôts `<team>/platform` sont **privés** par défaut (demande de
+l'exploitant, `dbdab534`) : Argo CD les lit avec son propre bot
+(`argocd-declarations`, jeton par CRD, identifiants `repo-creds` dans
+`argocd`), le portail avec `portal-catalog-reader`, tous deux dans une team
+`platform-readers` par organisation. Observé : accès anonyme refusé,
+`team-weebo` resynchronisée après un rafraîchissement forcé, offre toujours
+ouverte et `main` vu protégé à la passe suivante. Les déclarations sont des
+fichiers YAML bruts à la racine du dépôt (pas de chart).
 Le kubeconfig admin `weebo-si/0.config/kubeconfig.yaml` sert aux lectures.
 
 Déjà là avant ce soir, sans lien : `che-user-batleforc-test` dégradée
