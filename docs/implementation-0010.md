@@ -11,19 +11,16 @@ n'est fusionné ni déployé** :
 | Dépôt | Branche | Commit |
 | --- | --- | --- |
 | weebo-portail | `feat/rfc-0007-0009` | phases 1-2 : `056650e`, `7b8d8a6`, `a3ae416`, `c457f99` ; phase 3 : le commit qui porte ce fichier |
-| weebo-operator-kit | `feat/allow-list-patterns` | `ac8f4bc` (`Rule::patterned`, `pattern_matches`) |
-| weebo-forgejo | `feat/organization-patterns` | `8a52ae2` (motifs `organizations`, noms sans casse, `ownerRef` exigé) |
+| weebo-operator-kit | `main`, **tag `v0.34.0`** (release CI verte) | `ac8f4bc` (`Rule::patterned`, `pattern_matches`), `26862c4` (bump) |
+| weebo-forgejo | `feat/organization-patterns` | `8a52ae2` (motifs `organizations`, noms sans casse, `ownerRef` exigé), `1f984cd` (kit `v0.34.0` par tag) |
+| weebo-authentik, weebo-batlehub, weebo-angos, weebo-openbao, weebo-stalwart, weebo-si-hardening | `chore/kit-v0.34.0` | montée du kit, aucune décision changée |
 | weebo-si | `feat/portal-catalog` | `e61cbc50` (tous les lots de la nuit, phases 1 à 3) |
-
-weebo-forgejo vise le kit par `rev = "ac8f4bc…"` (le commit de la branche du
-kit) : à remettre en `tag` quand le kit sera tagué.
 
 ## Ordre de livraison
 
-1. weebo-operator-kit : fusionner, `cog bump` (changement cassant pour qui
-   écrit un `Rule { … }` littéral : champ `patterned` à ajouter), tag.
-2. weebo-forgejo : remplacer `rev` par le nouveau `tag` des sept
-   `weebo-kit-*`, `cargo update`, `task test:all`, fusionner, release, image
+1. weebo-operator-kit : **fait** (`v0.34.0`).
+2. Opérateurs : fusionner les branches `chore/kit-v0.34.0` ; weebo-forgejo :
+   fusionner `feat/organization-patterns`, `task test:all`, release, image
    déployée.
 3. weebo-si : fusionner `feat/portal-catalog` dans `develop` **déploie**
    (Argo CD suit la branche) : faire d'abord les gestes de
@@ -33,9 +30,6 @@ kit) : à remettre en `tag` quand le kit sera tagué.
 4. weebo-portail : l'offre reste fermée `NotInAppProject` tant que 3 n'est
    pas posé. Le portail reste sur le kit `v0.33.0` : il évalue sans
    référence de nom, les motifs ne le concernent pas.
-
-Les autres opérateurs (authentik, batlehub, angos, openbao, stalwart)
-devront ajouter `patterned: BTreeSet::new()` à leurs `Rule` en montant le kit.
 
 ### Écarts avec la RFC 0010, à reporter au §18 quand elle sera « landed »
 
