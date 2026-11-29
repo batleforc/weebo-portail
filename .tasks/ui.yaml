@@ -20,14 +20,16 @@ tasks:
   ui:lint:
     desc: "vue-tsc type check and eslint (no any, no !, no as, no floating promise) on ui/"
     dir: ui
-    deps: [ui:install]
+    # The generated client is gitignored: a fresh checkout (CI) has none.
+    deps: [ui:generate]
     cmds:
       - mise exec -- pnpm run lint
 
   ui:test:
     desc: "Front unit tests (vitest)"
     dir: ui
-    deps: [ui:install]
+    # The generated client is gitignored: a fresh checkout (CI) has none.
+    deps: [ui:generate]
     cmds:
       - mise exec -- pnpm run test
 
