@@ -114,7 +114,12 @@ Faits par CRD dans weebo-si : jeton de lecture du catalogue, organisations,
 teams et dépôts `<team>/platform` (`main` protégé). Décision 26 : la durée
 des jetons n'est jamais raccourcie.
 
-Lots allumés : 4 et 8 (« Mes workspaces », `workspaceUsage`), `0f13f7e4`.
+Lots allumés : 4 et 8 (« Mes workspaces », `workspaceUsage`, `0f13f7e4` ;
+deux `WorkspaceUsage` écrits) et le self-service phase 1 avec l'offre
+`component` (`8b31a367`). Observé sur le cluster : l'offre est `Ready`,
+ouverte pour `weebo` et `mobile`, `teamRepo.protected: true` pour les deux
+(donc le jeton de lecture par CRD et la protection de `main` par CRD
+fonctionnent). Pas encore observé : le portail dans un navigateur.
 Le kubeconfig admin `weebo-si/0.config/kubeconfig.yaml` sert aux lectures.
 
 Déjà là avant ce soir, sans lien : `che-user-batleforc-test` dégradée
