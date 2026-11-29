@@ -4,6 +4,7 @@
 //! their slugs. RFC 0008 phase 1: the Argo CD facets of a project and the
 //! `argocd` check (`deploy`).
 
+pub mod build;
 pub mod component;
 pub mod deploy;
 pub mod descriptor;
@@ -22,6 +23,8 @@ pub struct ApplicationView {
     pub namespace: String,
     /// `spec.source.repoURL` and each `spec.sources[].repoURL`.
     pub repo_urls: Vec<String>,
+    /// `spec.project`: its Argo CD `AppProject` (RFC 0008 §4.2, decision V1).
+    pub project: Option<String>,
     pub labels: BTreeMap<String, String>,
     pub sync: Option<String>,
     pub health: Option<String>,
@@ -102,6 +105,7 @@ mod tests {
             name: "eclipse-che-operator".into(),
             namespace: "argocd".into(),
             repo_urls: Vec::new(),
+            project: None,
             labels: labels
                 .iter()
                 .map(|(k, v)| ((*k).into(), (*v).into()))

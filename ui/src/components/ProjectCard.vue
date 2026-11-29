@@ -5,19 +5,31 @@
 // reads in tabs, always in the same order (RFC 0008 §4.5): Code and
 // Déploiement in phase 1, both read with the project. Phase 2: the
 // technologies of the Code tab; their end of life only when the portal
-// shows endoflife.date's data (`eolShown`).
+// shows endoflife.date's data (`eolShown`). Phase 3: the Build tab, only
+// when the apiserver let the viewer read it (absent, not greyed), with a
+// padlock and its words; its checks count in the health line.
 import type { Project } from "../client";
 import { safeHref } from "../bricks";
 import { CODE_CHECKS, countChecks } from "../health";
 import { messages } from "../messages";
 import { mirrorNote, shortCommit, supportNote, versionNote } from "../projects";
 import { projectHref, todoHref, type Tab } from "../route";
+import BuildTab from "./BuildTab.vue";
 import CheckList from "./CheckList.vue";
 import StateMatrix from "./StateMatrix.vue";
 
 defineProps<{ project: Project; tab: Tab }>();
 const t = messages.project;
-const tabs: Tab[] = ["code", "deploiement"];
+
+/** Always in the same order; a tab one cannot read is absent. */
+function tabsOf(p: Project): Tab[] {
+  return p.build ? ["code", "build", "deploiement"] : ["code", "deploiement"];
+}
+
+/** Every check read: the project's and its Build's. */
+function allChecks(p: Project): Project["checks"] {
+  return [...p.checks, ...(p.build?.checks ?? [])];
+}
 
 function codeChecks(p: Project): Project["checks"] {
   return p.checks.filter((c) => CODE_CHECKS.includes(c.name));
@@ -29,10 +41,11 @@ function deployChecks(p: Project): Project["checks"] {
 
 /** `1 à faire · 0 à surveiller · 2 bons`, unknown apart; what was read. */
 function healthLine(p: Project): string {
-  if (p.checks.length === 0) {
+  const checks = allChecks(p);
+  if (checks.length === 0) {
     return messages.checks.none;
   }
-  const c = countChecks(p.checks);
+  const c = countChecks(checks);
   return messages.checks.health(c.todo, c.watch, c.ok) + (c.unknown > 0 ? messages.checks.unknown(c.unknown) : "");
 }
 
@@ -116,17 +129,28 @@ function kindLine(p: Project): string {
       :aria-label="messages.tabs.label"
     >
       <a
-        v-for="k in tabs"
+        v-for="k in tabsOf(project)"
         :key="k"
         class="tab"
         :class="{ current: tab === k }"
         :href="projectHref(project.namespace, project.name, k)"
         :aria-current="tab === k ? 'page' : undefined"
-      >{{ messages.tabs[k] }}</a>
+      >{{ messages.tabs[k] }}<template v-if="k === 'build'"><span aria-hidden="true"> 🔒</span><span class="visually-hidden"> ({{ messages.tabs.restricted }})</span></template></a>
     </nav>
 
+    <BuildTab
+      v-if="tab === 'build' && project.build"
+      :build="project.build"
+    />
+    <p
+      v-else-if="tab === 'build'"
+      class="refused"
+    >
+      {{ messages.notFound.body }}
+    </p>
+
     <section
-      v-if="tab === 'deploiement'"
+      v-else-if="tab === 'deploiement'"
       aria-labelledby="deploy-title"
     >
       <h3 id="deploy-title">
@@ -478,6 +502,7 @@ tbody th, tbody td {
 .mirror { display: block; font-size: var(--t-meta); color: var(--ink-dim); }
 .mirror.behind { color: var(--copper); }
 .warnings li { color: var(--copper); }
+.refused { color: var(--copper); }
 .credit { font-size: var(--t-meta); color: var(--ink-dim); margin: var(--s2) 0 0; }
 ul { margin: 0; padding-left: var(--s5); }
 </style>

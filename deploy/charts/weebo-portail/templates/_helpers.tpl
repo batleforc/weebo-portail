@@ -28,6 +28,8 @@ health_listen = "0.0.0.0:8081"
 resync_seconds = {{ int .Values.catalog.resyncSeconds }}
 public_namespace = {{ .Values.catalog.publicNamespace | quote }}
 unclaimed_namespace = {{ .Values.catalog.unclaimedNamespace | quote }}
+platform_namespace = {{ .Values.catalog.platformNamespace | quote }}
+platform_app_projects = {{ .Values.catalog.platformAppProjects | default list | toJson }}
 
 [features.argocd]
 enabled = {{ .Values.operator.argocd.enabled }}
@@ -68,6 +70,12 @@ eol_max_age = {{ .eolMaxAge | quote }}
 eol_grace = {{ .eolGrace | quote }}
 {{- end }}
 {{- end }}
+{{- if .Values.operator.build.enabled }}
+
+[features.build]
+enabled = true
+lint_contexts = {{ .Values.operator.build.lintContexts | toJson }}
+{{- end }}
 {{- end }}
 
 {{/* The portal's TOML (RFC 0007 §4.1); secrets are files, never values. */}}
@@ -95,6 +103,7 @@ ca_file = "/run/kube/ca.crt"
 [catalog]
 public_namespace = {{ .Values.catalog.publicNamespace | quote }}
 show_eol = {{ .Values.portal.showEol }}
+platform_namespace = {{ .Values.catalog.platformNamespace | quote }}
 {{- with .Values.portal.dashboard }}
 
 [features.dashboard]

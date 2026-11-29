@@ -1,7 +1,7 @@
 //! The phase 2 world in envtest, as weebo-si lays it (RFC 0007 §6.4, §13):
 //! the chart's RBAC and policy; two team namespaces, `team-weebo` and
 //! `team-mobile`, each binding `catalog-operator-rbac` to the operator; a
-//! workspace namespace; the two teams, a user in each (plus an inactive one
+//! workspace namespace; `catalog-platform` (RFC 0008 §6.7); the two teams, a user in each (plus an inactive one
 //! and one without e-mail); two `ForgejoRepository` mirrors.
 #![expect(
     clippy::unwrap_used,
@@ -35,6 +35,7 @@ pub async fn phase2(cluster: &EnvTestCluster) {
         ("portal", json!({})),
         ("catalog-public", json!({})),
         ("catalog-unclaimed", json!({})),
+        ("catalog-platform", json!({})),
         ("forgejo", json!({})),
         (
             "team-weebo",
@@ -148,6 +149,7 @@ pub async fn declare(
                 .collect(),
             visibility: Visibility::Team,
             shared_with: shared.iter().map(|s| (*s).to_owned()).collect(),
+            tabs: Default::default(),
         },
         status: None,
     };

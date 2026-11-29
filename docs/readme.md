@@ -10,4 +10,5 @@ Every project keeps its documentation here, either as plain markdown or as a
 - [Mes workspaces (lot 4)](workspaces.md)
 - [GitHub, GitLab et le public (lot 5)](forges-et-public.md)
 - [Les technologies (lot 6)](technologies.md)
+- [Build et accès par onglet (lot 7)](build-et-onglets.md)
 - [Plan d'implémentation](plan-implementation.md), [rapport de nuit](rapport-nuit.md)

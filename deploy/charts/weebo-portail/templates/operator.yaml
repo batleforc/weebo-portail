@@ -50,6 +50,12 @@ rules:
   - apiGroups: [catalog.weebo.io]
     resources: [components, resources]
     verbs: [get, list, watch]
+  # RFC 0008 §6.2: reading the Builds everywhere (the sweep), which is also
+  # what lets it bind catalog-build-reader. Writing them is in
+  # catalog-operator-rbac (team namespaces) and catalog-operator-writer.
+  - apiGroups: [catalog.weebo.io]
+    resources: [catalogbuilds]
+    verbs: [get, list, watch]
   - apiGroups: [catalog.weebo.io]
     resources: [components/status]
     verbs: [get, patch, update]
@@ -81,6 +87,13 @@ rules:
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [roles, rolebindings]
     verbs: [get, list, watch, create, patch, update, delete]
+  # The Build of a team's projects and bricks lives in its namespace.
+  - apiGroups: [catalog.weebo.io]
+    resources: [catalogbuilds]
+    verbs: [get, list, watch, create, patch, update, delete]
+  - apiGroups: [catalog.weebo.io]
+    resources: [catalogbuilds/status]
+    verbs: [get, patch, update]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -96,7 +109,7 @@ subjects:
   - kind: ServiceAccount
     name: catalog-operator
     namespace: {{ $ns }}
-{{- range list .Values.catalog.publicNamespace .Values.catalog.unclaimedNamespace }}
+{{- range list .Values.catalog.publicNamespace .Values.catalog.unclaimedNamespace .Values.catalog.platformNamespace }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -107,8 +120,12 @@ metadata:
     {{- include "weebo-portail.labels" $ | nindent 4 }}
 rules:
   - apiGroups: [catalog.weebo.io]
-    resources: [resources, components]
+    resources: [resources, components, catalogbuilds]
     verbs: [get, list, watch, create, patch, update, delete]
+  # A brick's warning (OwnerNotConfirmed), a Build's statuses.
+  - apiGroups: [catalog.weebo.io]
+    resources: [resources/status, catalogbuilds/status]
+    verbs: [get, patch, update]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

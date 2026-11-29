@@ -1,0 +1,16 @@
+{
+  "state": "success",
+  "sha": "f0e1d2c3b4a5968778695a4b3c2d1e0f12345678",
+  "total_count": 1,
+  "statuses": [
+    {
+      "id": 1,
+      "state": "success",
+      "description": "Woodpecker",
+      "target_url": "https://ci.example.org/repos/1/pipeline/7",
+      "context": "ci/woodpecker",
+      "created_at": "2026-11-29T21:51:00Z",
+      "updated_at": "2026-11-29T21:52:00Z"
+    }
+  ]
+}

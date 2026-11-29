@@ -1,0 +1,246 @@
+{
+  "apiVersion": "apiextensions.k8s.io/v1",
+  "kind": "CustomResourceDefinition",
+  "metadata": {
+    "name": "catalogbuilds.catalog.weebo.io"
+  },
+  "spec": {
+    "group": "catalog.weebo.io",
+    "names": {
+      "kind": "CatalogBuild",
+      "plural": "catalogbuilds",
+      "singular": "catalogbuild"
+    },
+    "scope": "Namespaced",
+    "versions": [
+      {
+        "additionalPrinterColumns": [
+          {
+            "jsonPath": ".status.head.commit",
+            "name": "Head",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".status.failed",
+            "name": "Failed",
+            "type": "integer"
+          },
+          {
+            "jsonPath": ".status.pending",
+            "name": "Pending",
+            "type": "integer"
+          }
+        ],
+        "name": "v1alpha1",
+        "schema": {
+          "openAPIV3Schema": {
+            "description": "Auto-generated derived type for CatalogBuildSpec via `CustomResource`",
+            "properties": {
+              "spec": {
+                "description": "The Build tab of a project or a brick (RFC 0008 §4.2, §6.1): the\nstatuses of the head commit of the default branch, and the `ci` and\n`lint` checks, which are written here and nowhere else (threat T1).\nNamed `component.<name>` / `resource.<name>`; a public copy\n`component.<namespace>.<name>`.",
+                "properties": {
+                  "target": {
+                    "description": "The object a tab belongs to.",
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "Component",
+                          "Resource"
+                        ],
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 253,
+                        "type": "string"
+                      },
+                      "namespace": {
+                        "maxLength": 63,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "namespace"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "target"
+                ],
+                "type": "object"
+              },
+              "status": {
+                "nullable": true,
+                "properties": {
+                  "checks": {
+                    "description": "`ci` and `lint` (RFC 0008 §4.2).",
+                    "items": {
+                      "description": "A named judgement: the operator writes the name, the value and the\nreason; the sentence and the gesture are the portal's (RFC 0008 §4.2).",
+                      "properties": {
+                        "message": {
+                          "description": "What it is about, in English (RFC 0007 §11).",
+                          "maxLength": 1024,
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "`argocd`, ...",
+                          "maxLength": 64,
+                          "type": "string"
+                        },
+                        "reason": {
+                          "description": "A code (`Degraded`, `OutOfSync`, `NoAnswer`, `SyncedHealthy`, ...).",
+                          "maxLength": 64,
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "Four values: « inconnu » is the absence of an answer, never good\n(RFC 0008 §4.2).",
+                          "enum": [
+                            "Todo",
+                            "Watch",
+                            "Unknown",
+                            "Ok"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "message",
+                        "name",
+                        "reason",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 32,
+                    "type": "array"
+                  },
+                  "conditions": {
+                    "description": "Warnings: `ForgePermissionMissing`.",
+                    "items": {
+                      "description": "The kit's condition shape (weebo-kit-api `Condition`).",
+                      "properties": {
+                        "lastTransitionTime": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "description": "`True`, `False` or `Unknown`.",
+                          "type": "string"
+                        },
+                        "type": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "message",
+                        "reason",
+                        "status",
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 8,
+                    "type": "array"
+                  },
+                  "failed": {
+                    "description": "Statuses in failure and pending, for `kubectl get`.",
+                    "format": "uint32",
+                    "minimum": 0.0,
+                    "nullable": true,
+                    "type": "integer"
+                  },
+                  "head": {
+                    "nullable": true,
+                    "properties": {
+                      "branch": {
+                        "maxLength": 255,
+                        "type": "string"
+                      },
+                      "commit": {
+                        "maxLength": 64,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "branch",
+                      "commit"
+                    ],
+                    "type": "object"
+                  },
+                  "pending": {
+                    "format": "uint32",
+                    "minimum": 0.0,
+                    "nullable": true,
+                    "type": "integer"
+                  },
+                  "statuses": {
+                    "items": {
+                      "description": "One status of the head commit, normalised (RFC 0008 §5.3). Its name is\ntext, never interpreted; its link leads to the forge's host only\n(threat T7).",
+                      "properties": {
+                        "date": {
+                          "maxLength": 64,
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "link": {
+                          "maxLength": 2048,
+                          "nullable": true,
+                          "pattern": "^https://",
+                          "type": "string"
+                        },
+                        "lint": {
+                          "default": false,
+                          "description": "Its name holds a word of `lint_contexts`.",
+                          "type": "boolean"
+                        },
+                        "name": {
+                          "maxLength": 128,
+                          "type": "string"
+                        },
+                        "state": {
+                          "enum": [
+                            "Failure",
+                            "Pending",
+                            "Other",
+                            "Success"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "state"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 64,
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "spec"
+            ],
+            "title": "CatalogBuild",
+            "type": "object"
+          }
+        },
+        "served": true,
+        "storage": true,
+        "subresources": {
+          "status": {}
+        }
+      }
+    ]
+  }
+}

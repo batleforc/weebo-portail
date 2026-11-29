@@ -27,6 +27,7 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
 | 3 — Santé de base | vert, **non signé** | `b9fefa8` | 13 Gio |
 | 4 — Mes workspaces | vert, **non signé** | `37088e4` | 14 Gio |
 | 5 — GitHub, GitLab, public | vert, **non signé** | `f3d27b8` | 8 Gio après `cargo clean` (+1,8 Gio `fuzz/target`) |
+| 6 — Technologies | vert, **non signé** | `4984951` | 11 Gio (+2,2 Gio `fuzz/target`) |
 
 ### Lot 0 — Socle
 
@@ -147,6 +148,23 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
   amendé ; `gitleaks git` sur `main..HEAD` est propre. Le contrôle gitleaks
   bloque désormais vraiment le commit.
 
+### Lot 6 — Technologies
+
+- Barrière rejouée : verte du premier coup. Quatre cibles de fuzz nouvelles
+  (`mise_toml`, `mise_lock`, `containerfile`, `eol`), 60 s chacune, aucun
+  plantage. La fixture `Containerfile` a été renommée `from-lines.txt`
+  (trivy la prenait pour une vraie image sans `USER`).
+- **Données de fin de vie masquées** (`portal.showEol: false`) : le dépôt
+  endoflife.date est sous MIT, mais les conditions de l'API n'ont pas pu
+  être lues (DNS). L'opérateur calcule tout ; le portail retire `support`,
+  `eolFrom` et `runtime-eol`. `operator.technologies` est éteint par défaut.
+- Écarts : pas encore de `CheckProvider` (prévu lot 7) ; fichiers relus à
+  chaque nouveau commit et non à chaque passe ; images jugées seulement
+  pour Docker Hub et rust/node/python/golang/ruby/php ; fin de vie sans
+  date = « à surveiller » ; pas de métrique `catalog_eol_up` ni de battement
+  `endoflife` ; réponses endoflife.date enregistrées écrites à la main.
+- Rien hors dépôt. Détail : `docs/technologies.md`.
+
 ## Gestes du réveil
 
 1. `task image:build TARGET=portal` et `TARGET=operator`, puis
@@ -183,4 +201,8 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
    dépôt de test gitlab.com et jeton dans `mv/portal/forges/gitlab`
    (`token`) ; décommenter les deux forges **après** les écritures Vault ;
    vérifier le proxy DNS de Cilium ; observations 4 et 14 du §6.P.
-8. Si un commit est noté non signé : `git rebase --signoff -S main`.
+8. Lot 6 : confirmer la licence des données de l'API endoflife.date, puis
+   `portal.showEol: true` et `operator.technologies.enabled: true` dans
+   `weebo-si/2.argo/helm/portal` ; vérifier la sortie Cilium vers
+   `endoflife.date:443` ; observations 1, 2, 4, 12 de la RFC 0008 §6.P.
+9. Si un commit est noté non signé : `git rebase --signoff -S main`.

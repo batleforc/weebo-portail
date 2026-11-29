@@ -4,9 +4,11 @@
 // Briques page, the Projets page and a project's card; a workspace's card; the "stale" banner from the index
 // heartbeat; every refusal as a panel.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "vue";
-import type { Brick, Freshness, Me, Project, ProjectSummary, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
+import type { Brick, BrickDetail, Freshness, HomeBlocks as Blocks, Me, Project, ProjectSummary, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
 import {
+  fetchBrick,
   fetchBricks,
+  fetchHome,
   fetchMe,
   fetchProject,
   fetchProjects,
@@ -16,7 +18,9 @@ import {
   signOut,
   type Failure,
 } from "./api";
+import BrickCard from "./components/BrickCard.vue";
 import BricksTable from "./components/BricksTable.vue";
+import HomeBlocks from "./components/HomeBlocks.vue";
 import ProjectCard from "./components/ProjectCard.vue";
 import ProjectsTable from "./components/ProjectsTable.vue";
 import StateMatrix from "./components/StateMatrix.vue";
@@ -42,13 +46,17 @@ const project = ref<Project>();
 const todo = ref<TeamTodo>();
 const workspaces = ref<WorkspaceList>();
 const workspace = ref<WorkspaceDetail>();
+const brick = ref<BrickDetail>();
+const home = ref<Blocks>();
 
 /** The dashboard's pages: the home page when it is on, a workspace's card. */
 const onDashboard = computed(
   () => route.value.page === "workspace" || (route.value.page === "home" && me.value?.dashboard === true),
 );
 /** The bricks: their page, or the home page when the dashboard is off. */
-const onBricks = computed(() => route.value.page === "bricks" || (route.value.page === "home" && me.value?.dashboard !== true));
+const onBricks = computed(
+  () => route.value.page === "bricks" || route.value.page === "brick" || (route.value.page === "home" && me.value?.dashboard !== true),
+);
 
 const pageTitle = computed(() => {
   switch (route.value.page) {
@@ -58,6 +66,8 @@ const pageTitle = computed(() => {
       return route.value.name;
     case "bricks":
       return m.bricks.title;
+    case "brick":
+      return `${brick.value?.brick.title ?? route.value.name} — ${m.tabs[route.value.tab]}`;
     case "projects":
       return m.projects.title;
     case "project":
@@ -176,8 +186,18 @@ async function fetchAll(): Promise<void> {
         return;
       }
       workspace.value = card.value;
+    } else if (r.page === "brick") {
+      const card = await fetchBrick(r.namespace, r.name);
+      if (!current()) {
+        return;
+      }
+      if (!card.ok) {
+        phase.value = card.failure;
+        return;
+      }
+      brick.value = card.value;
     } else if (r.page === "home" && me.value.dashboard) {
-      const list = await fetchWorkspaces();
+      const [list, blocks] = await Promise.all([fetchWorkspaces(), fetchHome()]);
       if (!current()) {
         return;
       }
@@ -186,6 +206,8 @@ async function fetchAll(): Promise<void> {
         return;
       }
       workspaces.value = list.value;
+      // Blocks 2 and 3 never stop the page: unreadable, they are not shown.
+      home.value = blocks.ok ? blocks.value : undefined;
     } else if (r.page === "todo") {
       const page = await fetchTeamTodo(r.team);
       if (!current()) {
@@ -224,6 +246,11 @@ function onHash(): void {
   if (r.page === "project" && was.page === "project" && r.namespace === was.namespace && r.name === was.name && project.value) {
     return;
   }
+  if (r.page === "brick" && was.page === "brick" && r.namespace === was.namespace && r.name === was.name && brick.value) {
+    return;
+  }
+  brick.value = undefined;
+  home.value = undefined;
   project.value = undefined;
   todo.value = undefined;
   workspace.value = undefined;
@@ -298,7 +325,7 @@ onBeforeUnmount(() => {
         class="nav-cell"
         :class="{ current: onBricks }"
         href="#/briques"
-        :aria-current="onBricks ? 'page' : undefined"
+        :aria-current="route.page === 'brick' ? 'true' : onBricks ? 'page' : undefined"
       >{{ m.navBricks }}</a>
     </nav>
     <div
@@ -321,7 +348,7 @@ onBeforeUnmount(() => {
     tabindex="-1"
   >
     <h1 class="pixel title">
-      {{ route.page === 'project' ? m.projects.title : route.page === 'todo' ? m.todo.heading : route.page === 'workspace' ? m.dashboard.workspaces : pageTitle }}
+      {{ route.page === 'project' ? m.projects.title : route.page === 'todo' ? m.todo.heading : route.page === 'workspace' ? m.dashboard.workspaces : route.page === 'brick' ? m.bricks.title : pageTitle }}
     </h1>
 
     <p
@@ -369,7 +396,7 @@ onBeforeUnmount(() => {
 
     <template v-else>
       <section
-        v-if="freshness?.stale && route.page !== 'project' && !onDashboard"
+        v-if="freshness?.stale && route.page !== 'project' && route.page !== 'brick' && !onDashboard"
         class="stale"
         role="status"
         aria-labelledby="stale-title"
@@ -392,9 +419,17 @@ onBeforeUnmount(() => {
         v-if="route.page === 'workspace' && workspace"
         :detail="workspace"
       />
-      <WorkspacesBlock
-        v-else-if="onDashboard && workspaces"
-        :list="workspaces"
+      <template v-else-if="onDashboard && workspaces">
+        <WorkspacesBlock :list="workspaces" />
+        <HomeBlocks
+          v-if="home"
+          :blocks="home"
+        />
+      </template>
+      <BrickCard
+        v-else-if="route.page === 'brick' && brick"
+        :detail="brick"
+        :tab="route.tab"
       />
       <ProjectCard
         v-else-if="route.page === 'project' && project"
@@ -459,7 +494,7 @@ onBeforeUnmount(() => {
       </p>
 
       <footer
-        v-if="route.page !== 'project' && !onDashboard"
+        v-if="route.page !== 'project' && route.page !== 'brick' && !onDashboard"
         class="meta foot"
       >
         {{ updatedAt ? m.updatedAt(formatDate(updatedAt)) : m.neverUpdated }}

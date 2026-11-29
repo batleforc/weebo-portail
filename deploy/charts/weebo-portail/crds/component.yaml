@@ -93,6 +93,36 @@
                     "maxItems": 16,
                     "type": "array"
                   },
+                  "tabs": {
+                    "additionalProperties": {
+                      "description": "The reading of one sensitive tab. Never more open than its project.",
+                      "properties": {
+                        "sharedWith": {
+                          "description": "Teams that read this tab, by name; each must read the project.",
+                          "items": {
+                            "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+                            "type": "string"
+                          },
+                          "maxItems": 16,
+                          "type": "array"
+                        },
+                        "visibility": {
+                          "description": "`Team` (default) or `Public` (only on a `Public` project).",
+                          "enum": [
+                            "Team",
+                            "Public",
+                            null
+                          ],
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "description": "Who reads the sensitive tabs (RFC 0008 §4.1): `build`, `operations`,\nnothing else (CEL above: a free-key map, so a typo is refused, not\ndropped). Absent: the owning team alone.",
+                    "maxProperties": 2,
+                    "type": "object"
+                  },
                   "visibility": {
                     "default": "Team",
                     "description": "`Team` (default, closed) or `Public`: a copy in `catalog-public`.",
@@ -106,7 +136,17 @@
                 "required": [
                   "locations"
                 ],
-                "type": "object"
+                "type": "object",
+                "x-kubernetes-validations": [
+                  {
+                    "message": "tabs only has the keys build and operations",
+                    "rule": "!has(self.tabs) || self.tabs.all(k, k in ['build', 'operations'])"
+                  },
+                  {
+                    "message": "a tab is never more open than its project: tabs.*.visibility Public needs visibility Public",
+                    "rule": "(has(self.visibility) && self.visibility == 'Public') || !has(self.tabs) || self.tabs.all(k, !has(self.tabs[k].visibility) || self.tabs[k].visibility != 'Public')"
+                  }
+                ]
               },
               "status": {
                 "description": "What the operator writes (RFC 0007 §4.2). Empty but for `conditions`\nand `team` while the first location is not confirmed.",

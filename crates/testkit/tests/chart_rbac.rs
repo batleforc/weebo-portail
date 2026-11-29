@@ -79,6 +79,7 @@ async fn cluster_with_chart() -> EnvTestCluster {
         "portal",
         "catalog-public",
         "catalog-unclaimed",
+        "catalog-platform",
         "team-weebo",
     ] {
         let n = Namespace {
@@ -196,6 +197,21 @@ async fn the_public_readers_group_reads_catalog_public_only(cluster: &EnvTestClu
         )
         .await
     );
+    // RFC 0008 §6.2: the global bricks' Builds are their owner's,
+    // weebo_moderator; a mere reader gets the public copies only.
+    let builds = |ns| ask("list", "catalog.weebo.io", "catalogbuilds", ns);
+    assert!(allowed(&admin, READER, reader, &builds("catalog-public")).await);
+    assert!(!allowed(&admin, READER, reader, &builds("catalog-platform")).await);
+    assert!(!allowed(&admin, READER, reader, &builds("team-weebo")).await);
+    assert!(
+        allowed(
+            &admin,
+            "labsso:admin@weebo.internal",
+            &["labsso:weebo_moderator"],
+            &builds("catalog-platform")
+        )
+        .await
+    );
     // A ServiceAccount is not in the group (decision V1). (The operator's
     // own account reads the catalog everywhere since phase 2: a
     // ServiceAccount without a right of its own is asked here.)
@@ -251,6 +267,18 @@ async fn the_operator_account_is_bounded(cluster: &EnvTestCluster) {
         )
         .await
     );
+    for ns in ["catalog-public", "catalog-platform"] {
+        assert!(
+            allowed(
+                &admin,
+                OPERATOR,
+                SA_GROUPS,
+                &ask("create", "catalog.weebo.io", "catalogbuilds", ns)
+            )
+            .await,
+            "{ns}"
+        );
+    }
     for (verb, group, resource, ns) in [
         ("get", "", "secrets", "portal"),
         ("list", "", "secrets", "argocd"),
@@ -268,6 +296,10 @@ async fn the_operator_account_is_bounded(cluster: &EnvTestCluster) {
         // RBAC in a team namespace until weebo-si binds catalog-operator-rbac.
         ("update", "catalog.weebo.io", "components", "team-weebo"),
         ("delete", "catalog.weebo.io", "components", "team-weebo"),
+        // RFC 0008 §6.2: a Build is written only where the team namespace
+        // binds catalog-operator-rbac, or in the catalog namespaces.
+        ("create", "catalog.weebo.io", "catalogbuilds", "team-weebo"),
+        ("create", "catalog.weebo.io", "catalogbuilds", "portal"),
         (
             "create",
             "rbac.authorization.k8s.io",
@@ -433,6 +465,63 @@ async fn catalog_operator_grants_refuses_anything_but_catalog_reads(cluster: &En
             .await
             .unwrap_err(),
     );
+
+    // T2 (RFC 0008): the Build roles stay reads. A tab Role that writes
+    // the Builds, or mixes them with another kind, is refused.
+    for (name, resources, verbs) in [
+        (
+            "catalog-tab-build-evil",
+            &["catalogbuilds"][..],
+            &["get", "patch"][..],
+        ),
+        (
+            "catalog-tab-build-mixed",
+            &["catalogbuilds", "secrets"][..],
+            &["get"][..],
+        ),
+    ] {
+        refused_by_policy(
+            op_roles
+                .create(
+                    &PostParams::default(),
+                    &role(name, vec![rule(&["catalog.weebo.io"], resources, verbs)]),
+                )
+                .await
+                .unwrap_err(),
+        );
+    }
+    refused_by_policy(
+        op_bindings
+            .create(
+                &PostParams::default(),
+                &binding("catalog-tab-build-x", "ClusterRole", "admin"),
+            )
+            .await
+            .unwrap_err(),
+    );
+    let tab = role(
+        "catalog-tab-build-ok",
+        vec![rule(&["catalog.weebo.io"], &["catalogbuilds"], &["get"])],
+    );
+    op_roles.create(&PostParams::default(), &tab).await.unwrap();
+    op_bindings
+        .create(
+            &PostParams::default(),
+            &binding("catalog-tab-build-ok", "Role", "catalog-tab-build-ok"),
+        )
+        .await
+        .unwrap();
+    op_bindings
+        .create(
+            &PostParams::default(),
+            &binding(
+                "catalog-team-build-readers",
+                "ClusterRole",
+                "catalog-build-reader",
+            ),
+        )
+        .await
+        .unwrap();
 
     // Positive controls: catalog reads, named, are admitted.
     let reads = role(

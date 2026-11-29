@@ -116,7 +116,9 @@ async fn every_answer_of_the_table_reads_as_the_rfc_says() {
     // T11: the token asks for reading only, whatever the App holds.
     assert_eq!(
         tokens[0],
-        serde_json::json!({ "permissions": { "contents": "read", "metadata": "read" } })
+        serde_json::json!({ "permissions": {
+            "contents": "read", "metadata": "read", "statuses": "read", "checks": "read"
+        } })
     );
     // T11: GET only, but for the token creation.
     for line in &seen {

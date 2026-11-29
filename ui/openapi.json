@@ -146,6 +146,92 @@
         ]
       }
     },
+    "/api/v1/components/{namespace}/{name}/build": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "The Build tab of one project: `404` when absent or refused by the apiserver",
+        "operationId": "get_component_build",
+        "parameters": [
+          {
+            "name": "namespace",
+            "in": "path",
+            "description": "The project's namespace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The project's name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Build tab",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectBuild"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a namespace or object name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Absent, or refused by the apiserver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The apiserver does not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -166,6 +252,62 @@
           },
           "401": {
             "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/dashboard": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "Blocks « À faire sur mes projets » and « CI en échec », read with the viewer's token",
+        "operationId": "get_dashboard",
+        "responses": {
+          "200": {
+            "description": "Blocks 2 and 3 of the home page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeBlocks"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The dashboard is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The apiserver does not answer",
             "content": {
               "application/json": {
                 "schema": {
@@ -392,6 +534,92 @@
         ]
       }
     },
+    "/api/v1/resources/{namespace}/{name}": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "One brick, and its Build tab in its owner's namespace or in the platform namespace, as the viewer may read them",
+        "operationId": "get_resource",
+        "parameters": [
+          {
+            "name": "namespace",
+            "in": "path",
+            "description": "The brick's namespace (catalog-public, catalog-unclaimed)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The brick's name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The brick",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrickDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a namespace or object name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Absent, or refused by the apiserver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The apiserver does not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/teams/{team}/todo": {
       "get": {
         "tags": [
@@ -550,6 +778,7 @@
         "type": "object",
         "description": "A platform brick of `catalog-public`.",
         "required": [
+          "namespace",
           "name",
           "title",
           "owner"
@@ -571,6 +800,10 @@
           "name": {
             "type": "string"
           },
+          "namespace": {
+            "type": "string",
+            "description": "Where it is (`catalog-public`): the way to its card."
+          },
           "owner": {
             "type": "string"
           },
@@ -582,6 +815,46 @@
           },
           "title": {
             "type": "string"
+          }
+        }
+      },
+      "BrickDetail": {
+        "type": "object",
+        "description": "A brick's card (RFC 0008 §4.5, correction V7): Déploiement, and its\nBuild when the apiserver lets the viewer read it.",
+        "required": [
+          "brick",
+          "namespace",
+          "warnings",
+          "global"
+        ],
+        "properties": {
+          "brick": {
+            "$ref": "#/components/schemas/Brick"
+          },
+          "build": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProjectBuild"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "global": {
+            "type": "boolean",
+            "description": "Owned by `weebo_moderator` (no owner label): a global brick."
+          },
+          "namespace": {
+            "type": "string",
+            "description": "The namespace it was read in."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The operator's warnings on it (`OwnerNotConfirmed`): their messages."
           }
         }
       },
@@ -614,6 +887,50 @@
               "null"
             ],
             "description": "Pass it back as `continue` for the next page."
+          }
+        }
+      },
+      "BuildState": {
+        "type": "string",
+        "description": "`failure`, `pending`, `other` or `success`.",
+        "enum": [
+          "failure",
+          "pending",
+          "other",
+          "success"
+        ]
+      },
+      "BuildStatus": {
+        "type": "object",
+        "description": "One status of the head commit. Its name is text; its link leads to the\nforge, which applies its own rights (threat T7, §6.P.11).",
+        "required": [
+          "name",
+          "state",
+          "lint"
+        ],
+        "properties": {
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`https://` only."
+          },
+          "lint": {
+            "type": "boolean",
+            "description": "Its name holds a word of the operator's `lint_contexts`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/BuildState"
           }
         }
       },
@@ -669,6 +986,46 @@
           }
         }
       },
+      "FailingCi": {
+        "type": "object",
+        "description": "One failing status on the default branch of a project of the viewer's\nteam (RFC 0009 §4.2, block 3).",
+        "required": [
+          "namespace",
+          "name",
+          "status"
+        ],
+        "properties": {
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "To the run on the forge, `https://` only."
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "The status's name (text)."
+          }
+        }
+      },
       "Freshness": {
         "type": "object",
         "description": "How fresh the catalog is: the index heartbeat (RFC 0007 §5.4).",
@@ -686,6 +1043,37 @@
               "null"
             ],
             "description": "The operator's oldest beat, RFC 3339; absent if never."
+          }
+        }
+      },
+      "HomeBlocks": {
+        "type": "object",
+        "description": "Blocks 2 and 3 of the home page (RFC 0009 §4.2, §4.4); block 1 is\n`/me/workspaces`.",
+        "required": [
+          "todo",
+          "truncated"
+        ],
+        "properties": {
+          "failing": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FailingCi"
+            },
+            "description": "« CI en échec »; absent when no Build tab could be read at all (the\nBuild source looks off: the block does not exist)."
+          },
+          "todo": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TodoProject"
+            },
+            "description": "« À faire sur mes projets »: the checks to do and to watch of the\nprojects of my team, and of the public ones my workspaces clone."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "The read budget was reached: not everything is shown."
           }
         }
       },
@@ -758,6 +1146,17 @@
           "eolShown"
         ],
         "properties": {
+          "build": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProjectBuild",
+                "description": "The Build tab (RFC 0008 §4.4), when the apiserver let the viewer\nread it; absent otherwise: the tab is not shown, and its checks are\nnot counted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "checks": {
             "type": "array",
             "items": {
@@ -880,6 +1279,45 @@
               "type": "string"
             },
             "description": "Warnings (`LocationNotConfirmed`, `UnknownTeam`): their messages."
+          }
+        }
+      },
+      "ProjectBuild": {
+        "type": "object",
+        "description": "The Build tab of a project or a brick: the statuses of the head commit\nof its default branch, and the `ci` and `lint` checks.",
+        "required": [
+          "statuses",
+          "checks",
+          "permissionMissing"
+        ],
+        "properties": {
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectCheck"
+            }
+          },
+          "commit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "permissionMissing": {
+            "type": "boolean",
+            "description": "The forge refused the statuses to the operator\n(`ForgePermissionMissing`): not the same as a project without CI."
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BuildStatus"
+            }
           }
         }
       },

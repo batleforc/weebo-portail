@@ -14,6 +14,11 @@ struct Store {
     /// The copies of `catalog-public`, and how often one was written.
     copies: Mutex<BTreeMap<String, ComponentView>>,
     copy_writes: Mutex<usize>,
+    /// RFC 0008 phase 3: the CatalogBuilds by `(namespace, name)`, their
+    /// writes, and the bricks' statuses.
+    builds: Mutex<BTreeMap<(String, String), BuildWant>>,
+    build_writes: Mutex<usize>,
+    resources: Mutex<BTreeMap<String, ResourceStatus>>,
 }
 
 impl ComponentStore for &Store {
@@ -106,6 +111,61 @@ impl ComponentStore for &Store {
         }
         Ok(())
     }
+    async fn builds(&self) -> Result<Vec<BuildView>, PortError> {
+        Ok(self
+            .builds
+            .lock()
+            .unwrap()
+            .values()
+            .map(|b| BuildView {
+                namespace: b.namespace.clone(),
+                name: b.name.clone(),
+                status: Some(b.status.clone()),
+            })
+            .collect())
+    }
+    async fn apply_build(&self, b: &BuildWant) -> Result<(), PortError> {
+        let mut w = self.build_writes.lock().unwrap();
+        *w = w.saturating_add(1);
+        drop(w);
+        self.builds
+            .lock()
+            .unwrap()
+            .insert((b.namespace.clone(), b.name.clone()), b.clone());
+        Ok(())
+    }
+    async fn delete_build(&self, namespace: &str, name: &str) -> Result<(), PortError> {
+        self.builds
+            .lock()
+            .unwrap()
+            .remove(&(namespace.to_owned(), name.to_owned()));
+        Ok(())
+    }
+    async fn resources(&self) -> Result<Vec<BuildView<ResourceStatus>>, PortError> {
+        Ok(self
+            .resources
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(name, st)| BuildView {
+                namespace: "catalog-unclaimed".into(),
+                name: name.clone(),
+                status: Some(st.clone()),
+            })
+            .collect())
+    }
+    async fn write_resource_status(
+        &self,
+        _: &str,
+        name: &str,
+        status: &ResourceStatus,
+    ) -> Result<(), PortError> {
+        self.resources
+            .lock()
+            .unwrap()
+            .insert(name.to_owned(), status.clone());
+        Ok(())
+    }
 }
 
 /// Recorded answers per repository, and every call made.
@@ -118,6 +178,8 @@ struct FakeForge {
     heads: Mutex<BTreeMap<String, String>>,
     /// Root files (RFC 0008 phase 2) by `slug path`; absent by default.
     root: Mutex<BTreeMap<String, Result<FileRead, ForgeFailure>>>,
+    /// Commit statuses (phase 3) by slug; none by default.
+    statuses: Mutex<BTreeMap<String, Result<Vec<catalog_api::CommitStatus>, ForgeFailure>>>,
 }
 
 impl Forge for &FakeForge {
@@ -164,6 +226,43 @@ impl Forge for &FakeForge {
             .get(&format!("{slug} {}", file.path()))
             .cloned()
             .unwrap_or(Ok(FileRead::Absent))
+    }
+    /// The recorded statuses, as Forgejo's combined status says them.
+    async fn commit_statuses(
+        &self,
+        slug: &Slug,
+        rev: &str,
+    ) -> Result<Vec<StatusBody>, ForgeFailure> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("statuses {slug} @{rev}"));
+        let all = self
+            .statuses
+            .lock()
+            .unwrap()
+            .get(&slug.to_string())
+            .cloned()
+            .unwrap_or(Ok(Vec::new()))?;
+        let items: Vec<String> = all
+            .iter()
+            .map(|s| {
+                let state = match s.state {
+                    catalog_api::StatusState::Success => "success",
+                    catalog_api::StatusState::Failure => "failure",
+                    catalog_api::StatusState::Pending => "pending",
+                    catalog_api::StatusState::Other => "warning",
+                };
+                format!(
+                    r#"{{"context":"{}","state":"{state}","target_url":"{}"}}"#,
+                    s.name,
+                    s.link.clone().unwrap_or_default()
+                )
+            })
+            .collect();
+        Ok(vec![StatusBody::Combined(
+            format!(r#"{{"statuses":[{}]}}"#, items.join(",")).into_bytes(),
+        )])
     }
 }
 
@@ -214,6 +313,7 @@ fn forge() -> FakeForge {
         calls: Mutex::default(),
         heads: Mutex::default(),
         root: Mutex::default(),
+        statuses: Mutex::default(),
     }
 }
 
@@ -245,6 +345,7 @@ fn component(namespace: &str, name: &str, slugs: &[&str], shared: &[&str]) -> Co
                 .collect(),
             visibility: Visibility::Team,
             shared_with: shared.iter().map(|s| (*s).into()).collect(),
+            tabs: Default::default(),
         },
         status: None,
     }
@@ -282,6 +383,9 @@ fn store(components: Vec<ComponentView>) -> Store {
         unclaimed: Mutex::default(),
         copies: Mutex::default(),
         copy_writes: Mutex::default(),
+        builds: Mutex::default(),
+        build_writes: Mutex::default(),
+        resources: Mutex::default(),
     }
 }
 
@@ -488,6 +592,7 @@ fn app(name: &str, namespace: &str, target: &str, health: &str) -> ApplicationVi
         name: name.into(),
         namespace: namespace.into(),
         repo_urls: Vec::new(),
+        project: None,
         labels: [(catalog_api::LABEL_COMPONENT.to_owned(), target.to_owned())].into(),
         sync: Some("OutOfSync".into()),
         health: Some(health.into()),
@@ -798,4 +903,5 @@ async fn the_mirror_gap_follows_the_heads_of_both_forges() {
     assert!(s.unclaimed.lock().unwrap().is_empty());
 }
 
+mod build;
 mod technologies;

@@ -73,7 +73,12 @@ fn beat(at: jiff::Timestamp) -> BTreeMap<String, String> {
 async fn the_relay_reads_with_the_callers_identity() {
     let cluster = EnvTestCluster::start().await;
     let admin = cluster.client();
-    for name in ["portal", "catalog-public", "catalog-unclaimed"] {
+    for name in [
+        "portal",
+        "catalog-public",
+        "catalog-unclaimed",
+        "catalog-platform",
+    ] {
         let ns = Namespace {
             metadata: ObjectMeta {
                 name: Some(name.into()),

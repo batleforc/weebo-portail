@@ -4,6 +4,8 @@
 //! with the viewer's token through the two reads of
 //! [`WorkspaceClient`]. Off (`404`) unless `[features.dashboard]` is on.
 
+use std::collections::BTreeSet;
+
 use axum::Json;
 use axum::extract::{Path, State};
 use jiff::Timestamp;
@@ -17,7 +19,9 @@ use crate::AppState;
 use crate::dashboard::{Dashboard, DevWorkspace, Workspace, WorkspaceDetail, recent_events};
 use crate::error::{ApiError, ErrorBody};
 use crate::relay::WorkspaceClient;
-use crate::routes::projects::{dns, refused_or};
+use crate::routes::api::read_index;
+use crate::routes::projects::{BuildState, ProjectBuild, dns, refused_or};
+use crate::routes::teams::{TodoProject, build_of, todo_project};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -149,4 +153,170 @@ pub async fn get_workspace(
         .find(|dw| dw.name_any() == name)
         .ok_or(ApiError::NotFound)?;
     Ok(Json(dash.detail(dw, &namespace, &events, Timestamp::now())))
+}
+
+/// One failing status on the default branch of a project of the viewer's
+/// team (RFC 0009 §4.2, block 3).
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FailingCi {
+    pub namespace: String,
+    pub name: String,
+    /// The status's name (text).
+    pub status: String,
+    pub branch: Option<String>,
+    pub commit: Option<String>,
+    /// To the run on the forge, `https://` only.
+    pub link: Option<String>,
+}
+
+/// Blocks 2 and 3 of the home page (RFC 0009 §4.2, §4.4); block 1 is
+/// `/me/workspaces`.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeBlocks {
+    /// « À faire sur mes projets »: the checks to do and to watch of the
+    /// projects of my team, and of the public ones my workspaces clone.
+    pub todo: Vec<TodoProject>,
+    /// « CI en échec »; absent when no Build tab could be read at all (the
+    /// Build source looks off: the block does not exist).
+    pub failing: Option<Vec<FailingCi>>,
+    /// The read budget was reached: not everything is shown.
+    pub truncated: bool,
+}
+
+/// Most apiserver reads one home page costs.
+// shortcut: tries every team namespace of the index, as /components does
+// (the token's groups do not name the team); filter first if teams grow.
+const HOME_READS: usize = 200;
+/// Most lines of blocks 2 and 3.
+const HOME_LINES: usize = 50;
+
+/// Blocks « À faire sur mes projets » and « CI en échec », read with the viewer's token
+#[utoipa::path(
+    get,
+    path = "/me/dashboard",
+    tag = "dashboard",
+    responses(
+        (status = 200, description = "Blocks 2 and 3 of the home page", body = HomeBlocks),
+        (status = 401, description = "No valid session", body = ErrorBody),
+        (status = 404, description = "The dashboard is off", body = ErrorBody),
+        (status = 503, description = "The apiserver does not answer", body = ErrorBody),
+    ),
+    security(("session" = []))
+)]
+pub async fn get_dashboard(
+    State(state): State<AppState>,
+    viewer: Viewer,
+) -> Result<Json<HomeBlocks>, ApiError> {
+    let dash = dashboard(&state)?;
+    let catalog = crate::routes::projects::client(&state, &viewer)?;
+    let public = state.public_namespace.as_str();
+    let mut budget = HOME_READS;
+    let mut spend = || {
+        let left = budget.checked_sub(1);
+        budget = left.unwrap_or(0);
+        left.is_some()
+    };
+    let mut todo = Vec::new();
+    let mut failing = Vec::new();
+    let mut builds_seen = false;
+    let mut truncated = false;
+    let mut mine: BTreeSet<(String, String)> = BTreeSet::new();
+    // « Mes projets »: the team namespaces the viewer may list (§4.2),
+    // nothing stored. A refusal is another team's.
+    let teams = read_index(&catalog, public)
+        .await
+        .map(|i| i.team_namespaces)
+        .unwrap_or_default();
+    for ns in &teams {
+        if !spend() {
+            truncated = true;
+            break;
+        }
+        let list = match catalog.list_components(ns).await {
+            Ok(l) => l.items,
+            Err(e) => {
+                refused_or(&e)?;
+                continue;
+            }
+        };
+        let builds = if spend() {
+            match catalog.list_builds(ns).await {
+                Ok(b) => b.items,
+                Err(e) => {
+                    refused_or(&e)?;
+                    Vec::new()
+                }
+            }
+        } else {
+            truncated = true;
+            Vec::new()
+        };
+        builds_seen |= !builds.is_empty();
+        for c in &list {
+            let name = c.name_any();
+            mine.insert((ns.clone(), name.clone()));
+            let build = build_of(&builds, &name);
+            todo.extend(todo_project(c, build, state.show_eol));
+            let Some(b) = build.map(ProjectBuild::from) else {
+                continue;
+            };
+            failing.extend(
+                b.statuses
+                    .iter()
+                    .filter(|s| s.state == BuildState::Failure)
+                    .map(|s| FailingCi {
+                        namespace: ns.clone(),
+                        name: name.clone(),
+                        status: s.name.clone(),
+                        branch: b.branch.clone(),
+                        commit: b.commit.clone(),
+                        link: s.link.clone(),
+                    }),
+            );
+        }
+    }
+    // And the public projects whose repository one of my workspaces clones.
+    if let Some(ws_ns) = dash.namespace_for(viewer.username.as_deref())
+        && spend()
+    {
+        let workspaces = match client(&state, &viewer)?.list_devworkspaces(&ws_ns).await {
+            Ok(l) => l.items,
+            Err(e) => {
+                refused_or(&e)?;
+                Vec::new()
+            }
+        };
+        let repos = crate::dashboard::workspace_repos(&workspaces);
+        if !repos.is_empty() {
+            match catalog.list_components(public).await {
+                Ok(list) => {
+                    for c in &list.items {
+                        let key = crate::routes::projects::origin(c);
+                        if mine.contains(&key) || !crate::dashboard::clones_any(c, &repos) {
+                            continue;
+                        }
+                        mine.insert(key.clone());
+                        if let Some(mut p) = todo_project(c, None, state.show_eol) {
+                            (p.namespace, p.name) = key;
+                            todo.push(p);
+                        }
+                    }
+                }
+                Err(e) => refused_or(&e)?,
+            }
+        }
+    }
+    let first = |p: &TodoProject| p.checks.first().map(|c| c.value);
+    todo.sort_by(|a, b| (first(a), &a.name).cmp(&(first(b), &b.name)));
+    // A home page, not a report: the team's page has the rest.
+    truncated |= todo.len() > HOME_LINES || failing.len() > HOME_LINES;
+    todo.truncate(HOME_LINES);
+    failing.truncate(HOME_LINES);
+    Ok(Json(HomeBlocks {
+        todo,
+        failing: builds_seen.then_some(failing),
+        truncated,
+    }))
 }

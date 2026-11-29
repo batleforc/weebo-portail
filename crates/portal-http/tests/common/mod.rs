@@ -89,6 +89,7 @@ pub async fn portal_with(
         limiter: Arc::new(AuthLimiter::default()),
         dashboard: dashboard.map(Arc::new),
         show_eol: false,
+        platform_namespace: "catalog-platform".into(),
     };
     Portal {
         app: portal_http::app(state, None),

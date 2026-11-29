@@ -93,6 +93,13 @@ pub struct Catalog {
     /// before display (RFC 0008 §15).
     #[serde(default)]
     pub show_eol: bool,
+    /// RFC 0008 §4.2: where the Build of a global brick is read.
+    #[serde(default = "default_platform_namespace")]
+    pub platform_namespace: String,
+}
+
+fn default_platform_namespace() -> String {
+    "catalog-platform".into()
 }
 
 #[derive(Debug, thiserror::Error)]

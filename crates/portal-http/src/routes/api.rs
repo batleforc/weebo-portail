@@ -1,8 +1,10 @@
 //! `/api/v1`: each read is relayed with the caller's token (RFC 0007 §4.4).
 
 use axum::Json;
-use axum::extract::{Query, State};
-use catalog_api::{CatalogIndex, INDEX_NAME, Resource, safe_link};
+use axum::extract::{Path, Query, State};
+use catalog_api::{
+    CatalogIndex, GLOBAL_OWNER, INDEX_NAME, Resource, TargetKind, safe_link, tab_object_name,
+};
 use jiff::Timestamp;
 use kube::ResourceExt;
 use portal_auth::Viewer;
@@ -12,6 +14,8 @@ use utoipa::{IntoParams, ToSchema};
 use crate::AppState;
 use crate::error::{ApiError, ErrorBody};
 use crate::relay::KubeClient;
+use crate::routes::projects::{ProjectBuild, client, dns, refused_or};
+use crate::routes::teams::namespace_of;
 
 /// The signed-in user.
 #[derive(Serialize, ToSchema)]
@@ -29,6 +33,8 @@ pub struct Me {
 #[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Brick {
+    /// Where it is (`catalog-public`): the way to its card.
+    pub namespace: String,
     pub name: String,
     pub title: String,
     pub owner: String,
@@ -73,6 +79,7 @@ const MAX_CONTINUE: usize = 1024;
 impl From<&Resource> for Brick {
     fn from(r: &Resource) -> Self {
         Self {
+            namespace: r.namespace().unwrap_or_default(),
             name: r.name_any(),
             title: r.spec.title.clone(),
             owner: r.spec.owner.clone(),
@@ -151,6 +158,80 @@ pub async fn list_resources(
         items: list.items.iter().map(Brick::from).collect(),
         next: list.metadata.continue_.filter(|c| !c.is_empty()),
         catalog,
+    }))
+}
+
+/// A brick's card (RFC 0008 §4.5, correction V7): Déploiement, and its
+/// Build when the apiserver lets the viewer read it.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BrickDetail {
+    pub brick: Brick,
+    /// The namespace it was read in.
+    pub namespace: String,
+    /// The operator's warnings on it (`OwnerNotConfirmed`): their messages.
+    pub warnings: Vec<String>,
+    /// Owned by `weebo_moderator` (no owner label): a global brick.
+    pub global: bool,
+    pub build: Option<ProjectBuild>,
+}
+
+/// One brick, and its Build tab in its owner's namespace or in the platform namespace, as the viewer may read them
+#[utoipa::path(
+    get,
+    path = "/resources/{namespace}/{name}",
+    tag = "catalog",
+    params(
+        ("namespace" = String, Path, description = "The brick's namespace (catalog-public, catalog-unclaimed)"),
+        ("name" = String, Path, description = "The brick's name"),
+    ),
+    responses(
+        (status = 200, description = "The brick", body = BrickDetail),
+        (status = 400, description = "Not a namespace or object name", body = ErrorBody),
+        (status = 401, description = "No valid session", body = ErrorBody),
+        (status = 404, description = "Absent, or refused by the apiserver", body = ErrorBody),
+        (status = 503, description = "The apiserver does not answer", body = ErrorBody),
+    ),
+    security(("session" = []))
+)]
+pub async fn get_resource(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path((namespace, name)): Path<(String, String)>,
+) -> Result<Json<BrickDetail>, ApiError> {
+    if !dns(&namespace, 63, false) || !dns(&name, 253, true) {
+        return Err(ApiError::BadRequest);
+    }
+    let client = client(&state, &viewer)?;
+    let r = client
+        .get_resource(&namespace, &name)
+        .await
+        .map_err(|e| ApiError::from_kube(&e))?;
+    let global = r.spec.owner == GLOBAL_OWNER;
+    // Its Build lives with its owner (decision R5): the team's namespace,
+    // or the platform's for a global brick. A refusal is no tab.
+    let home = if global {
+        Some(state.platform_namespace.clone())
+    } else {
+        dns(&r.spec.owner, 58, false).then(|| namespace_of(&r.spec.owner))
+    };
+    let mut build = None;
+    if let (Some(home), Some(object)) = (home, tab_object_name(TargetKind::Resource, &name)) {
+        match client.get_build(&home, &object).await {
+            Ok(b) => build = Some(ProjectBuild::from(&b)),
+            Err(e) => refused_or(&e)?,
+        }
+    }
+    Ok(Json(BrickDetail {
+        brick: Brick::from(&r),
+        namespace,
+        warnings: r
+            .status
+            .iter()
+            .flat_map(|s| s.conditions.iter().map(|c| c.message.clone()))
+            .collect(),
+        global,
+        build,
     }))
 }
 

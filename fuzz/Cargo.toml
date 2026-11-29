@@ -52,3 +52,10 @@ name = "eol"
 path = "fuzz_targets/eol.rs"
 test = false
 doc = false
+
+# Threat T7 (RFC 0008 phase 3): the statuses of a commit, on the three forges.
+[[bin]]
+name = "commit_statuses"
+path = "fuzz_targets/commit_statuses.rs"
+test = false
+doc = false

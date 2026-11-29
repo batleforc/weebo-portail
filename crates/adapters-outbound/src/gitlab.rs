@@ -15,6 +15,7 @@
 //! ```
 
 use catalog_application::components::{FileRead, Forge, ForgeFailure};
+use catalog_domain::build::{self, StatusBody};
 use catalog_domain::component::RepoMeta;
 use catalog_domain::descriptor::MAX_BYTES;
 use catalog_domain::slug::Slug;
@@ -24,7 +25,7 @@ use reqwest::header::HeaderMap;
 use serde::Deserialize;
 
 use crate::forgejo::{DESCRIPTOR, ForgeToken, file};
-use crate::http::{ForgeError, ReadHttp, branch_ok};
+use crate::http::{ForgeError, ReadHttp, branch_ok, forbidden, statuses};
 
 #[derive(Deserialize)]
 struct ProjectJson {
@@ -129,6 +130,25 @@ impl Forge for GitlabForge {
     ) -> Result<FileRead, ForgeFailure> {
         self.raw(slug, rev, name.path(), technologies::MAX_FILE)
             .await
+    }
+
+    /// `GET /projects/:id/repository/commits/:sha/statuses` [R7]. Its jobs'
+    /// logs are never asked (threat T10).
+    async fn commit_statuses(
+        &self,
+        slug: &Slug,
+        rev: &str,
+    ) -> Result<Vec<StatusBody>, ForgeFailure> {
+        if !branch_ok(rev) || rev.contains('/') {
+            return Err(ForgeFailure::Unreachable("unusable commit".into()));
+        }
+        let url = self.url(slug, &format!("/repository/commits/{rev}/statuses"))?;
+        let body = self
+            .client
+            .get(url, self.headers(), build::MAX_BYTES)
+            .await
+            .map_err(forbidden)?;
+        Ok(vec![StatusBody::Gitlab(statuses(body)?)])
     }
 
     async fn head(&self, slug: &Slug, branch: &str) -> Result<String, ForgeFailure> {

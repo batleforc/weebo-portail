@@ -1,14 +1,18 @@
 //! The `github` forge (RFC 0007 §4.1, §6.2, decision Q8): a GitHub App,
-//! `Contents: read` and `Metadata: read`, installed on **chosen
+//! `Contents: read` and `Metadata: read`, and since RFC 0008 phase 3
+//! `Commit statuses: read` and `Checks: read` (decision O2), installed on **chosen
 //! repositories**, written from GitHub's REST documentation (API version
 //! `2022-11-28`).
 //!
 //! - the App signs a JWT (RS256, 9 minutes) with its private key, finds the
 //!   installation of a repository (`GET /repos/{o}/{r}/installation`), and
 //!   creates an installation token (one hour, kept in memory) **restricted
-//!   to `contents: read` and `metadata: read`** whatever the App holds;
+//!   to `contents`, `metadata`, `statuses` and `checks`, all `read`**,
+//!   whatever the App holds;
 //! - then the three `GET`s of every forge: the repository, its
-//!   `catalog-info.yaml` (raw), the head commit of the default branch.
+//!   `catalog-info.yaml` (raw), the head commit of the default branch; and
+//!   the two reads of a commit's statuses: `…/status` and `…/check-runs`
+//!   [R6]. Never a log of a run (threat T10).
 //!
 //! The token creation, `POST /app/installations/{id}/access_tokens`, is the
 //! one request that is not a `GET` (threat T11): it writes nothing to a
@@ -30,6 +34,7 @@ use std::sync::Mutex;
 
 use base64::Engine as _;
 use catalog_application::components::{FileRead, Forge, ForgeFailure};
+use catalog_domain::build::{self, StatusBody};
 use catalog_domain::component::RepoMeta;
 use catalog_domain::descriptor::MAX_BYTES;
 use catalog_domain::slug::Slug;
@@ -41,7 +46,9 @@ use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderMap, HeaderValue, USER_AGENT}
 use serde::{Deserialize, Serialize};
 
 use crate::forgejo::{DESCRIPTOR, RepoJson, file};
-use crate::http::{Body, ForgeError, MAX_JSON, ReadHttp, branch_ok, parse, unreachable};
+use crate::http::{
+    Body, ForgeError, MAX_JSON, ReadHttp, branch_ok, forbidden, parse, statuses, unreachable,
+};
 
 const API_VERSION: &str = "2022-11-28";
 /// A token is renewed when less than this is left of its hour.
@@ -233,7 +240,9 @@ impl GithubForge {
         }
         let url = self.url(&format!("/app/installations/{id}/access_tokens"))?;
         // Restricted to what the catalog reads, whatever the App was given.
-        let body = serde_json::json!({ "permissions": { "contents": "read", "metadata": "read" } });
+        let body = serde_json::json!({ "permissions": {
+            "contents": "read", "metadata": "read", "statuses": "read", "checks": "read"
+        } });
         let req = self
             .client
             .http
@@ -322,6 +331,39 @@ impl Forge for GithubForge {
     ) -> Result<FileRead, ForgeFailure> {
         self.raw(slug, rev, name.path(), technologies::MAX_FILE)
             .await
+    }
+
+    /// The combined status and the check runs of `rev` [R6]. A `403` on
+    /// either is a permission the App lacks (`ForgePermissionMissing`).
+    async fn commit_statuses(
+        &self,
+        slug: &Slug,
+        rev: &str,
+    ) -> Result<Vec<StatusBody>, ForgeFailure> {
+        if !branch_ok(rev) {
+            return Err(ForgeFailure::Unreachable("unusable commit".into()));
+        }
+        let auth = self.token(slug).await?;
+        let mut out = Vec::new();
+        for (rest, combined) in [("status", true), ("check-runs", false)] {
+            let url = self.url(&Self::repo_path(slug, &format!("/commits/{rev}/{rest}")))?;
+            let body = self
+                .client
+                .get(
+                    url,
+                    Self::headers(auth.clone(), "application/vnd.github+json"),
+                    build::MAX_BYTES,
+                )
+                .await
+                .map_err(forbidden)?;
+            let bytes = statuses(body)?;
+            out.push(if combined {
+                StatusBody::Combined(bytes)
+            } else {
+                StatusBody::CheckRuns(bytes)
+            });
+        }
+        Ok(out)
     }
 
     async fn head(&self, slug: &Slug, branch: &str) -> Result<String, ForgeFailure> {

@@ -150,6 +150,7 @@ mod tests {
             name: name.into(),
             namespace: "argocd".into(),
             repo_urls: vec![repo.into()],
+            project: None,
             labels: BTreeMap::new(),
             sync: Some(sync.into()),
             health: Some(health.into()),

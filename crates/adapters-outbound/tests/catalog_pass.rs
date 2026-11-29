@@ -78,6 +78,7 @@ async fn the_operator_writes_bricks_and_beats_with_the_chart_rights() {
         ("portal", false),
         ("catalog-public", false),
         ("catalog-unclaimed", false),
+        ("catalog-platform", false),
         ("argocd", false),
         ("team-weebo", true),
     ] {

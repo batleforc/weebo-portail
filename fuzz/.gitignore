@@ -11,3 +11,8 @@ corpus/*/*
 !corpus/mise_lock/weebo-base.mise.lock
 !corpus/containerfile/from-lines.txt
 !corpus/eol/eol-*.json
+# RFC 0008 phase 3 seeds: the recorded statuses of the three forges, each
+# behind its kind byte (0 combined, 1 check runs, 2 GitLab).
+!corpus/commit_statuses/*-status.json
+!corpus/commit_statuses/*-check-runs.json
+!corpus/commit_statuses/*-statuses.json

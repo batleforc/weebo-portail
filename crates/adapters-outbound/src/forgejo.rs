@@ -4,7 +4,8 @@
 //!
 //! - three `GET`s: the repository, its `catalog-info.yaml` (raw) on the
 //!   default branch, the head commit of that branch; and (RFC 0008 phase 2)
-//!   five root files of closed names at that commit;
+//!   five root files of closed names at that commit; (phase 3) the
+//!   combined status of that commit, and never a log (threat T10);
 //! - the host is the configured one, the path is built from a [`Slug`] and a
 //!   checked branch name (threat T8); redirects are not followed;
 //! - 10 s per call, 64 KiB for the descriptor, conditional requests
@@ -20,6 +21,7 @@
 //! ```
 
 use catalog_application::components::{FileRead, Forge, ForgeFailure};
+use catalog_domain::build::{self, StatusBody};
 use catalog_domain::component::RepoMeta;
 use catalog_domain::descriptor::MAX_BYTES;
 use catalog_domain::slug::Slug;
@@ -28,7 +30,7 @@ use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use serde::Deserialize;
 
 pub use crate::http::ForgeError;
-use crate::http::{Body, ReadHttp, branch_ok};
+use crate::http::{Body, ReadHttp, branch_ok, forbidden, statuses};
 
 /// The descriptor's path in a repository (Backstage's default).
 pub const DESCRIPTOR: &str = "catalog-info.yaml";
@@ -184,6 +186,24 @@ impl Forge for ForgejoForge {
     ) -> Result<FileRead, ForgeFailure> {
         self.raw(slug, rev, name.path(), technologies::MAX_FILE)
             .await
+    }
+
+    /// `GET …/commits/{rev}/status` [R10]: the latest status per context.
+    async fn commit_statuses(
+        &self,
+        slug: &Slug,
+        rev: &str,
+    ) -> Result<Vec<StatusBody>, ForgeFailure> {
+        if !branch_ok(rev) {
+            return Err(ForgeFailure::Unreachable("unusable commit".into()));
+        }
+        let url = self.url(slug, &format!("/commits/{rev}/status"))?;
+        let body = self
+            .client
+            .get(url, self.headers(), build::MAX_BYTES)
+            .await
+            .map_err(forbidden)?;
+        Ok(vec![StatusBody::Combined(statuses(body)?)])
     }
 
     async fn head(&self, slug: &Slug, branch: &str) -> Result<String, ForgeFailure> {

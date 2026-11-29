@@ -6,8 +6,8 @@
 //!
 //! The App flow is checked as GitHub would: the JWT is RS256, signed by the
 //! App's key, issued by App `4242`, valid at most 10 minutes; the token
-//! request asks exactly `contents: read` and `metadata: read`; every repo
-//! call carries the installation token.
+//! request's body is recorded (the tests check it asks reads only); every
+//! repo call carries the installation token.
 //!
 //! | Owner / repository | Answer |
 //! | --- | --- |
@@ -16,6 +16,8 @@
 //! | `batleforc/WeeboDevImage` | 200 (ETag, then 304), descriptor `owner: weebo`, head `f0e1d2c…` |
 //! | `x/nofile` 404 on the file · `x/big` 65 KiB · `x/quota` 403 + `x-ratelimit-remaining: 0` |
 //! | `x/busy` 429 · `x/broken` 502 · `x/moved` 302 · anything else 404 |
+//! | `batleforc/WeeboDevImage` at `f0e1d2c…` (RFC 0008 phase 3) | combined status (an external CI) and check runs (`build` failing, `clippy` running) |
+//! | `x/nochecks/commits/…/check-runs` | 403 (the App lacks « Checks ») |
 #![expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,
@@ -41,6 +43,10 @@ const BRANCH: &str = include_str!("../fixtures/github/branch.json");
 const INSTALLATION: &str = include_str!("../fixtures/github/installation.json");
 const TOKEN: &str = include_str!("../fixtures/github/access-token.json");
 const NOT_FOUND: &str = include_str!("../fixtures/github/not-found.json");
+const STATUS: &str = include_str!("../fixtures/github/status.json");
+const CHECK_RUNS: &str = include_str!("../fixtures/github/check-runs.json");
+/// The head of `branch.json`.
+pub const HEAD: &str = "f0e1d2c3b4a5968778695a4b3c2d1e0f12345678";
 const DESCRIPTOR: &str = include_str!("../fixtures/forgejo/catalog-info.yaml");
 /// The App id the recorded GitHub knows.
 pub const APP_ID: u64 = 4242;
@@ -235,6 +241,21 @@ async fn recorded(State(gh): State<RecordedGithub>, req: Request) -> Response {
         {
             "FROM node:26-slim\n".into_response()
         }
+        p if p == format!("batleforc/WeeboDevImage/commits/{HEAD}/status") => {
+            json(StatusCode::OK, STATUS)
+        }
+        p if p == format!("batleforc/WeeboDevImage/commits/{HEAD}/check-runs") => {
+            json(StatusCode::OK, CHECK_RUNS)
+        }
+        p if p.starts_with("x/nochecks/commits/") && p.ends_with("/status") => {
+            json(StatusCode::OK, r#"{"statuses":[]}"#)
+        }
+        p if p.starts_with("x/nochecks/commits/") => (
+            StatusCode::FORBIDDEN,
+            [(header::CONTENT_TYPE, "application/json")],
+            r#"{"message":"Resource not accessible by integration"}"#,
+        )
+            .into_response(),
         "x/quota" => (
             StatusCode::FORBIDDEN,
             [("x-ratelimit-remaining", "0"), ("retry-after", "120")],

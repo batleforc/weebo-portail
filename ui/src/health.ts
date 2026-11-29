@@ -44,7 +44,28 @@ export function phraseOf(check: ProjectCheck): { text: string; gesture?: string 
         return messages.checks.mirror.ok;
     }
   }
-  return codePhrase(check) ?? workspacePhrase(check) ?? { text: check.reason };
+  return codePhrase(check) ?? buildPhrase(check) ?? workspacePhrase(check) ?? { text: check.reason };
+}
+
+/** Checks of the Build tab (RFC 0008 §4.2): only in its own object. */
+export const BUILD_CHECKS: readonly string[] = ["ci", "lint"];
+
+/** `ci` and `lint` (RFC 0008 phase 3). */
+function buildPhrase(check: ProjectCheck): { text: string; gesture?: string } | undefined {
+  const b = messages.checks.build;
+  switch (`${check.name}/${check.reason}`) {
+    case "ci/Failing":
+      return b.ciFailing;
+    case "ci/Pending":
+      return b.ciPending;
+    case "ci/Passing":
+      return b.ciPassing;
+    case "lint/Failing":
+      return b.lintFailing;
+    case "lint/Passing":
+      return b.lintPassing;
+  }
+  return undefined;
 }
 
 /** Checks of the Code tab (RFC 0008 §4.2); the others are Déploiement's. */

@@ -30,6 +30,7 @@ pub const INDEX_NAME: &str = "catalog-index";
     version = "v1alpha1",
     kind = "Resource",
     namespaced,
+    status = "ResourceStatus",
     printcolumn = r#"{"name":"Source","type":"string","jsonPath":".spec.source"}"#,
     printcolumn = r#"{"name":"Sync","type":"string","jsonPath":".spec.sync"}"#,
     printcolumn = r#"{"name":"Health","type":"string","jsonPath":".spec.health"}"#,
@@ -57,6 +58,16 @@ pub struct ResourceSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex(pattern = r"^https://"), length(max = 2048))]
     pub link: Option<String>,
+}
+
+/// What the operator says of a brick beyond its spec (RFC 0008 §4.3): its
+/// warnings, `OwnerNotConfirmed` when the repository of a brick labelled
+/// for a team does not name that team.
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq, JsonSchema)]
+pub struct ResourceStatus {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 8))]
+    pub conditions: Vec<Condition>,
 }
 
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, Hash, JsonSchema)]
@@ -112,6 +123,16 @@ pub const MAX_SHARED_WITH: usize = 16;
     printcolumn = r#"{"name":"Ok","type":"integer","jsonPath":".status.summary.ok"}"#
 )]
 #[serde(rename_all = "camelCase")]
+#[schemars(extend("x-kubernetes-validations" = [
+    {
+        "rule": "!has(self.tabs) || self.tabs.all(k, k in ['build', 'operations'])",
+        "message": "tabs only has the keys build and operations"
+    },
+    {
+        "rule": "(has(self.visibility) && self.visibility == 'Public') || !has(self.tabs) || self.tabs.all(k, !has(self.tabs[k].visibility) || self.tabs[k].visibility != 'Public')",
+        "message": "a tab is never more open than its project: tabs.*.visibility Public needs visibility Public"
+    }
+]))]
 pub struct ComponentSpec {
     /// Where the project lives; the first one decides (RFC 0007 §4.2).
     #[schemars(length(min = 1, max = 8))]
@@ -120,6 +141,32 @@ pub struct ComponentSpec {
     #[serde(default)]
     pub visibility: Visibility,
     /// Teams that may read this object, by its name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(
+        length(max = 16),
+        inner(regex(pattern = r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"))
+    )]
+    pub shared_with: Vec<String>,
+    /// Who reads the sensitive tabs (RFC 0008 §4.1): `build`, `operations`,
+    /// nothing else (CEL above: a free-key map, so a typo is refused, not
+    /// dropped). Absent: the owning team alone.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(extend("maxProperties" = 2))]
+    pub tabs: BTreeMap<String, TabSpec>,
+}
+
+/// The two tabs that are objects of their own (RFC 0008 §4.2, decision R2).
+pub const TAB_BUILD: &str = "build";
+pub const TAB_OPERATIONS: &str = "operations";
+
+/// The reading of one sensitive tab. Never more open than its project.
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TabSpec {
+    /// `Team` (default) or `Public` (only on a `Public` project).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<Visibility>,
+    /// Teams that read this tab, by name; each must read the project.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(
         length(max = 16),
@@ -419,6 +466,131 @@ pub mod reason {
     pub const LOCATION_NOT_CONFIRMED: &str = "LocationNotConfirmed";
     /// RFC 0008 §4.3: a `mise.*` or `Containerfile` unreadable or too big.
     pub const FILE_UNREADABLE: &str = "FileUnreadable";
+    /// RFC 0008 §4.3: `tabs.x.sharedWith` names a team that cannot read the
+    /// project; no right is created for it.
+    pub const TAB_WIDER_THAN_PROJECT: &str = "TabWiderThanProject";
+    /// RFC 0008 §4.3: the forge refused the statuses (`403`, not a quota).
+    pub const FORGE_PERMISSION_MISSING: &str = "ForgePermissionMissing";
+}
+
+/// The Build tab of a project or a brick (RFC 0008 §4.2, §6.1): the
+/// statuses of the head commit of the default branch, and the `ci` and
+/// `lint` checks, which are written here and nowhere else (threat T1).
+/// Named `component.<name>` / `resource.<name>`; a public copy
+/// `component.<namespace>.<name>`.
+#[derive(CustomResource, Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+#[kube(
+    group = "catalog.weebo.io",
+    version = "v1alpha1",
+    kind = "CatalogBuild",
+    namespaced,
+    status = "CatalogBuildStatus",
+    printcolumn = r#"{"name":"Head","type":"string","jsonPath":".status.head.commit"}"#,
+    printcolumn = r#"{"name":"Failed","type":"integer","jsonPath":".status.failed"}"#,
+    printcolumn = r#"{"name":"Pending","type":"integer","jsonPath":".status.pending"}"#
+)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogBuildSpec {
+    pub target: TabTarget,
+}
+
+/// The object a tab belongs to.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, JsonSchema)]
+pub struct TabTarget {
+    pub kind: TargetKind,
+    #[schemars(length(max = 63))]
+    pub namespace: String,
+    #[schemars(length(max = 253))]
+    pub name: String,
+}
+
+#[derive(
+    Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, JsonSchema,
+)]
+pub enum TargetKind {
+    Component,
+    Resource,
+}
+
+impl TargetKind {
+    /// The prefix of the tab objects' names.
+    pub const fn prefix(self) -> &'static str {
+        match self {
+            Self::Component => "component",
+            Self::Resource => "resource",
+        }
+    }
+}
+
+/// Most statuses kept in a `CatalogBuild` (RFC 0008 §6.1).
+pub const MAX_STATUSES: usize = 64;
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogBuildStatus {
+    /// Warnings: `ForgePermissionMissing`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 8))]
+    pub conditions: Vec<Condition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<BuildHead>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 64))]
+    pub statuses: Vec<CommitStatus>,
+    /// `ci` and `lint` (RFC 0008 §4.2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 32))]
+    pub checks: Vec<Check>,
+    /// Statuses in failure and pending, for `kubectl get`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending: Option<u32>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+pub struct BuildHead {
+    #[schemars(length(max = 255))]
+    pub branch: String,
+    #[schemars(length(max = 64))]
+    pub commit: String,
+}
+
+/// One status of the head commit, normalised (RFC 0008 §5.3). Its name is
+/// text, never interpreted; its link leads to the forge's host only
+/// (threat T7).
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitStatus {
+    #[schemars(length(max = 128))]
+    pub name: String,
+    pub state: StatusState,
+    /// Its name holds a word of `lint_contexts`.
+    #[serde(default)]
+    pub lint: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 64))]
+    pub date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^https://"), length(max = 2048))]
+    pub link: Option<String>,
+}
+
+#[derive(
+    Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, JsonSchema,
+)]
+pub enum StatusState {
+    Failure,
+    Pending,
+    Other,
+    Success,
+}
+
+/// The name of the tab object of `kind` `name` in its own namespace
+/// (`component.app-a`); `None` past 253 characters (no tab, closed).
+pub fn tab_object_name(kind: TargetKind, name: &str) -> Option<String> {
+    let n = format!("{}.{name}", kind.prefix());
+    (n.len() <= 253).then_some(n)
 }
 
 /// `https://` links only: anything else (`javascript:`, `data:`, relative)

@@ -53,6 +53,25 @@ pub(crate) fn branch_ok(b: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
 }
 
+/// A `403` that is not a quota is `Forbidden` where it means a missing
+/// permission (the statuses, RFC 0008 §4.3); [`ReadHttp::fetch`] reports it
+/// as unreachable everywhere else (RFC 0007 §4.3).
+pub(crate) fn forbidden(f: ForgeFailure) -> ForgeFailure {
+    match f {
+        ForgeFailure::Unreachable(m) if m == "HTTP 403" => ForgeFailure::Forbidden,
+        other => other,
+    }
+}
+
+/// A body of statuses, or why there is none.
+pub(crate) fn statuses(body: Body) -> Result<Vec<u8>, ForgeFailure> {
+    match body {
+        Body::Ok(b) => Ok(b),
+        Body::NotFound => Err(ForgeFailure::Unreachable("HTTP 404".into())),
+        Body::TooLarge => Err(ForgeFailure::Unreachable("answer too large".into())),
+    }
+}
+
 pub(crate) fn unreachable(status: StatusCode) -> ForgeFailure {
     ForgeFailure::Unreachable(format!("HTTP {}", status.as_u16()))
 }

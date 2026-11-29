@@ -11,7 +11,10 @@
 #     of a team's Component) exists, fails closed, and is bound with Deny;
 #   - the operator's FQDN egress names only api.github.com, gitlab.com or
 #     a forge's host on 443 (decision Q9), never a pattern;
-#   - catalog-operator-rbac (roles and rolebindings only) exists and is never
+#   - catalog-build-reader (RFC 0008 §6.2) reads catalogbuilds only, and the
+#     chart binds it to Groups only (catalog-public, catalog-platform);
+#   - catalog-operator-rbac (roles, rolebindings, and the team's
+#     catalogbuilds) exists and is never
 #     bound cluster-wide: the operator writes RBAC only where a team
 #     namespace binds it (§6.2);
 #   - the portal's CiliumNetworkPolicy lets nothing out to the Internet
@@ -19,7 +22,7 @@
 # Prints one line per violation and exits with their count (0: clean).
 # Usage: assert-render.sh <rendered.yaml>
 #        assert-render.sh --self-test   (the checks can fail: a fixture that
-#        breaks each rule once must give exactly 20 violations)
+#        breaks each rule once must give exactly 21 violations)
 set -euo pipefail
 
 if [ "${1:-}" = --self-test ]; then
@@ -127,9 +130,10 @@ FIXTURE
   # without resourceNames, policy fails open, policy unbound, FQDN egress,
   # world egress, operator policy missing, catalog-operator-rbac missing,
   # catalog-operator-rbac bound cluster-wide, catalog-operator-components
-  # missing, catalog-operator-components unbound, operator FQDN pattern.
-  [ "$n" = 20 ] || { echo "self-test: $n violations in the fixture, expected 20" >&2; exit 1; }
-  echo "self-test: the 20 violations of the fixture are found"
+  # missing, catalog-operator-components unbound, operator FQDN pattern,
+  # catalog-build-reader missing.
+  [ "$n" = 21 ] || { echo "self-test: $n violations in the fixture, expected 21" >&2; exit 1; }
+  echo "self-test: the 21 violations of the fixture are found"
   exit 0
 fi
 
@@ -161,6 +165,12 @@ violations=$(yq -o=json -I=0 '.' "$1" | jq -rs '
   (named("Role"; "catalog-index-reader") | .rules[]
       | select(.resources != ["configmaps"] or .verbs != ["get"] or .resourceNames != ["catalog-index"])
       | "catalog-index-reader is not get on catalog-index by name"),
+  require("ClusterRole"; "catalog-build-reader"),
+  (named("ClusterRole"; "catalog-build-reader") | .rules[]
+      | select(.apiGroups != ["catalog.weebo.io"] or .resources != ["catalogbuilds"]
+               or any(.verbs[]; . != "get" and . != "list" and . != "watch"))
+      | "catalog-build-reader grants more than reading catalogbuilds"),
+  (named("RoleBinding"; "catalog-build-reader") | .subjects[] | select(.kind != "Group") | "catalog-build-reader bound to a \(.kind), not a group"),
   require("ValidatingAdmissionPolicy"; "catalog-operator-grants"),
   (named("ValidatingAdmissionPolicy"; "catalog-operator-grants") | select(.spec.failurePolicy != "Fail") | "catalog-operator-grants does not fail closed"),
   (if any($docs[]; .kind == "ValidatingAdmissionPolicyBinding" and .spec.policyName == "catalog-operator-grants" and (.spec.validationActions | index("Deny")))
@@ -175,8 +185,9 @@ violations=$(yq -o=json -I=0 '.' "$1" | jq -rs '
          (select([.toPorts[]?.ports[]?.port] != ["443"]) | "operator FQDN egress on a port other than 443"))),
   require("ClusterRole"; "catalog-operator-rbac"),
   (named("ClusterRole"; "catalog-operator-rbac") | .rules[]
-      | select(.apiGroups != ["rbac.authorization.k8s.io"] or any(.resources[]; . != "roles" and . != "rolebindings"))
-      | "catalog-operator-rbac grants more than roles and rolebindings"),
+      | select((.apiGroups != ["rbac.authorization.k8s.io"] or any(.resources[]; . != "roles" and . != "rolebindings"))
+               and (.apiGroups != ["catalog.weebo.io"] or any(.resources[]; . != "catalogbuilds" and . != "catalogbuilds/status")))
+      | "catalog-operator-rbac grants more than roles, rolebindings and catalogbuilds"),
   (kind("ClusterRoleBinding") | select(.roleRef.name == "catalog-operator-rbac") | "catalog-operator-rbac bound cluster-wide"),
   require("CiliumNetworkPolicy"; "portal"),
   (named("CiliumNetworkPolicy"; "portal") | .spec.egress[]?

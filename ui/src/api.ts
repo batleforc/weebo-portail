@@ -1,9 +1,9 @@
 // The portal's API through the generated HeyApi client (weebo-api-contract).
 // Every failure becomes one of a few states the page knows how to show.
 
-import { getComponent, getMe, getWorkspace, listComponents, listResources, listWorkspaces, logout, teamTodo } from "./client";
+import { getComponent, getDashboard, getMe, getResource, getWorkspace, listComponents, listResources, listWorkspaces, logout, teamTodo } from "./client";
 import { client } from "./client/client.gen";
-import type { BrickPage, Me, Project, ProjectPage, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
+import type { BrickDetail, BrickPage, HomeBlocks, Me, Project, ProjectPage, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
 
 // Same origin: the session cookie travels by itself (HttpOnly, never read here).
 client.setConfig({ baseURL: window.location.origin });
@@ -60,6 +60,25 @@ export async function fetchProject(namespace: string, name: string): Promise<Res
   // A malformed path is a page that does not exist.
   const status = res.response?.status;
   return { ok: false, failure: failureOf(status === 400 ? 404 : status) };
+}
+
+/** A brick's card, with its Build tab when the viewer may read it. */
+export async function fetchBrick(namespace: string, name: string): Promise<Result<BrickDetail>> {
+  const res = await getResource({ path: { namespace, name } });
+  if (res.data !== undefined) {
+    return { ok: true, value: res.data };
+  }
+  const status = res.response?.status;
+  return { ok: false, failure: failureOf(status === 400 ? 404 : status) };
+}
+
+/** Blocks 2 and 3 of the home page (RFC 0009 §4.2). */
+export async function fetchHome(): Promise<Result<HomeBlocks>> {
+  const res = await getDashboard();
+  if (res.data !== undefined) {
+    return { ok: true, value: res.data };
+  }
+  return { ok: false, failure: failureOf(res.response?.status) };
 }
 
 /** A team's « à faire » page; `notFound` for anyone not in the team. */

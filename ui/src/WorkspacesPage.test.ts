@@ -3,13 +3,14 @@
 // where the API says, Che only.
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { BrickPage, Me, Workspace, WorkspaceDetail, WorkspaceList } from "./client";
+import type { BrickPage, HomeBlocks, Me, Workspace, WorkspaceDetail, WorkspaceList } from "./client";
 import type { Result } from "./api";
 
 const api = vi.hoisted(() => ({
   fetchMe: vi.fn<() => Promise<Result<Me>>>(),
   fetchBricks: vi.fn<(page?: string) => Promise<Result<BrickPage>>>(),
   fetchWorkspaces: vi.fn<() => Promise<Result<WorkspaceList>>>(),
+  fetchHome: vi.fn<() => Promise<Result<HomeBlocks>>>(),
   fetchWorkspace: vi.fn<(name: string) => Promise<Result<WorkspaceDetail>>>(),
   signOut: vi.fn<() => Promise<void>>(),
 }));
@@ -78,6 +79,7 @@ function detail(w: Workspace, over: Partial<WorkspaceDetail> = {}): Result<Works
 beforeEach(() => {
   vi.resetAllMocks();
   api.fetchMe.mockResolvedValue({ ok: true, value: me });
+  api.fetchHome.mockResolvedValue({ ok: false, failure: "notFound" });
 });
 
 async function at(hash: string): Promise<ReturnType<typeof mount>> {

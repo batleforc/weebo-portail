@@ -15,7 +15,7 @@ const { default: App } = await import("./App.vue");
 const me: Me = { email: "dev@example.com", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: false };
 
 function brick(name: string, sync: string, health: string, link?: string): Brick {
-  return { name, title: name, owner: "weebo_moderator", sync, health, link: link ?? `https://argo.weebo.poc/applications/argocd/${name}` };
+  return { namespace: "catalog-public", name, title: name, owner: "weebo_moderator", sync, health, link: link ?? `https://argo.weebo.poc/applications/argocd/${name}` };
 }
 
 function page(items: Brick[], stale = false, updatedAt: string | null = "2026-11-29T20:10:00Z"): Result<BrickPage> {
@@ -101,7 +101,8 @@ test("T9: hostile text stays text, a non-https link is not a link", async () => 
   await flushPromises();
   expect(wrapper.find("tbody script").exists()).toBe(false);
   expect(wrapper.get("tbody th").text()).toBe("<script>alert(1)</script>");
-  expect(wrapper.find("tbody a").exists()).toBe(false);
+  // The only link of the row is the brick's own card, in the portal.
+  expect(wrapper.findAll("tbody a").map((a) => a.attributes("href"))).toEqual(["#/briques/catalog-public/x"]);
 });
 
 test("signing out returns to the sign-in panel", async () => {

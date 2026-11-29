@@ -14,6 +14,14 @@ catalog:
   # Pass interval of the operator; the portal shows its "stale" banner past
   # three of them (RFC 0007 §4.5).
   resyncSeconds: 600
+  # RFC 0008 §4.2, §6.2: the Build of a global brick (no owner label) is
+  # written in platformNamespace (created by weebo-si), read by
+  # platformOwnerGroup alone, through a static binding of this chart; and
+  # only for an Application of one of platformAppProjects (admins' only).
+  # Empty: no global brick has a Build.
+  platformNamespace: catalog-platform
+  platformOwnerGroup: "labsso:weebo_moderator"
+  platformAppProjects: []
 
 operator:
   image:
@@ -58,6 +66,15 @@ operator:
     eolMaxAge: 7d
     # Counted after the end of life (decision O5).
     eolGrace: 90d
+  # RFC 0008 phase 3: the statuses of the head commit of each confirmed
+  # project and brick, in a CatalogBuild read by the owning team (then by
+  # what its tabs.build says). Needs forges; on GitHub, the App needs
+  # « Commit statuses » and « Checks » in read. A status whose name holds
+  # one of lintContexts is a lint. Off: every CatalogBuild and Build right
+  # is swept.
+  build:
+    enabled: false
+    lintContexts: [lint, clippy, eslint, fmt]
   logLevel: info
   resources:
     requests: { cpu: 10m, memory: 64Mi }

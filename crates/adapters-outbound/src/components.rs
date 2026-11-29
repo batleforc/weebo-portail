@@ -7,13 +7,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use catalog_api::{
-    Component, ComponentSpec, ComponentStatus, FINALIZER, LABEL_MANAGED_BY, LABEL_ORIGIN,
-    LABEL_SOURCE, MANAGED_BY, ORIGIN_DISCOVERED, ORIGIN_PUBLISHED, SOURCE_FORGEJO_CR,
+    CatalogBuild, CatalogBuildSpec, Component, ComponentSpec, ComponentStatus, FINALIZER,
+    LABEL_MANAGED_BY, LABEL_ORIGIN, LABEL_SOURCE, MANAGED_BY, ORIGIN_DISCOVERED, ORIGIN_PUBLISHED,
+    Resource as Brick, ResourceStatus, SOURCE_FORGEJO_CR, tab_object_name,
 };
 use catalog_application::PortError;
-use catalog_application::components::{ComponentStore, ComponentView, MirrorSource, NamespaceView};
+use catalog_application::components::{
+    BuildView, BuildWant, ComponentStore, ComponentView, MirrorSource, NamespaceView,
+};
 use catalog_domain::component::{
-    MirrorView, NamespaceGrants, SHARE_PREFIX, TEAM_READERS, UserView,
+    BUILD_SHARE_PREFIX, MirrorView, NamespaceGrants, SHARE_PREFIX, TEAM_BUILD_READERS,
+    TEAM_READERS, UserView,
 };
 use k8s_openapi::api::core::v1::Namespace;
 use k8s_openapi::api::rbac::v1::{PolicyRule, Role, RoleBinding, RoleRef, Subject};
@@ -31,6 +35,10 @@ use crate::{FIELD_MANAGER, port};
 const PAGE: u32 = 500;
 /// The ClusterRole the team members are bound to (chart, `catalog.yaml`).
 pub const CATALOG_READER: &str = "catalog-reader";
+/// The ClusterRole that reads `catalogbuilds` (chart, RFC 0008 §6.2).
+pub const BUILD_READER: &str = "catalog-build-reader";
+/// On a `CatalogBuild`: `<kind>.<namespace>.<name>` of its target.
+const SOURCE_BUILD: &str = "build";
 
 /// Every object of `api`, page by page.
 async fn list_all<K>(api: &Api<K>, params: ListParams) -> Result<Vec<K>, PortError>
@@ -83,6 +91,25 @@ impl KubeComponents {
 
     fn public(&self) -> Api<Component> {
         Api::namespaced(self.client.clone(), &self.public_namespace)
+    }
+}
+
+/// A Role reading one object of `resource` by name, owned by `owner`.
+fn named_role(name: &str, resource: &str, object: &str, owner: &OwnerReference) -> Role {
+    Role {
+        metadata: ObjectMeta {
+            name: Some(name.to_owned()),
+            labels: Some(managed()),
+            owner_references: Some(vec![owner.clone()]),
+            ..ObjectMeta::default()
+        },
+        rules: Some(vec![PolicyRule {
+            api_groups: Some(vec![catalog_api::GROUP.into()]),
+            resources: Some(vec![resource.into()]),
+            resource_names: Some(vec![object.to_owned()]),
+            verbs: vec!["get".into()],
+            non_resource_urls: None,
+        }]),
     }
 }
 
@@ -290,22 +317,46 @@ impl ComponentStore for KubeComponents {
             };
             let name = format!("{SHARE_PREFIX}{}", share.component);
             let owner = owner_of(&share.component, uid);
-            let role = Role {
-                metadata: ObjectMeta {
-                    name: Some(name.clone()),
-                    labels: Some(managed()),
-                    owner_references: Some(vec![owner.clone()]),
-                    ..ObjectMeta::default()
-                },
-                rules: Some(vec![PolicyRule {
-                    api_groups: Some(vec![catalog_api::GROUP.into()]),
-                    resources: Some(vec!["components".into()]),
-                    resource_names: Some(vec![share.component.clone()]),
-                    verbs: vec!["get".into()],
-                    non_resource_urls: None,
-                }]),
-            };
+            let role = named_role(&name, "components", &share.component, &owner);
             apply(&roles, &name, &role).await?;
+            apply(
+                &bindings,
+                &name,
+                &binding(&name, "Role", &name, &share.subjects, Some(owner)),
+            )
+            .await?;
+            wanted_roles.insert(name.clone());
+            wanted_bindings.insert(name);
+        }
+        if !grants.build_readers.is_empty() {
+            let b = binding(
+                TEAM_BUILD_READERS,
+                "ClusterRole",
+                BUILD_READER,
+                &grants.build_readers,
+                None,
+            );
+            apply(&bindings, TEAM_BUILD_READERS, &b).await?;
+            wanted_bindings.insert(TEAM_BUILD_READERS.to_owned());
+        }
+        for share in &grants.build_shares {
+            let (Some(uid), Some(object)) = (
+                owners.get(&share.component),
+                tab_object_name(catalog_api::TargetKind::Component, &share.component),
+            ) else {
+                continue;
+            };
+            let name = format!("{BUILD_SHARE_PREFIX}{}", share.component);
+            if name.len() > 253 {
+                continue;
+            }
+            let owner = owner_of(&share.component, uid);
+            apply(
+                &roles,
+                &name,
+                &named_role(&name, "catalogbuilds", &object, &owner),
+            )
+            .await?;
             apply(
                 &bindings,
                 &name,
@@ -329,6 +380,106 @@ impl ComponentStore for KubeComponents {
             }
         }
         Ok(())
+    }
+
+    async fn builds(&self) -> Result<Vec<BuildView>, PortError> {
+        let api: Api<CatalogBuild> = Api::all(self.client.clone());
+        let selector = format!("{LABEL_MANAGED_BY}={MANAGED_BY}");
+        Ok(list_all(&api, ListParams::default().labels(&selector))
+            .await?
+            .into_iter()
+            .map(|b| BuildView {
+                namespace: b.namespace().unwrap_or_default(),
+                name: b.name_any(),
+                status: b.status,
+            })
+            .collect())
+    }
+
+    /// Server-side apply of the object, then of its status. In its target's
+    /// namespace it is owned by the `Component`; elsewhere (a brick, a
+    /// public copy) the sweep removes it (RFC 0008 §4.2, correction V2).
+    async fn apply_build(&self, b: &BuildWant) -> Result<(), PortError> {
+        let api: Api<CatalogBuild> = Api::namespaced(self.client.clone(), &b.namespace);
+        let mut labels = managed();
+        labels.insert(LABEL_SOURCE.to_owned(), SOURCE_BUILD.to_owned());
+        let object = CatalogBuild {
+            metadata: ObjectMeta {
+                name: Some(b.name.clone()),
+                labels: Some(labels),
+                owner_references: b
+                    .owner
+                    .as_ref()
+                    .map(|(name, uid)| vec![owner_of(name, uid)]),
+                ..ObjectMeta::default()
+            },
+            spec: CatalogBuildSpec {
+                target: b.target.clone(),
+            },
+            status: None,
+        };
+        apply(&api, &b.name, &object).await?;
+        let body = serde_json::json!({
+            "apiVersion": CatalogBuild::api_version(&()),
+            "kind": CatalogBuild::kind(&()),
+            "status": b.status,
+        });
+        api.patch_status(
+            &b.name,
+            &PatchParams::apply(FIELD_MANAGER).force(),
+            &Patch::Apply(&body),
+        )
+        .await
+        .map(drop)
+        .map_err(port)
+    }
+
+    async fn delete_build(&self, namespace: &str, name: &str) -> Result<(), PortError> {
+        delete(
+            &Api::<CatalogBuild>::namespaced(self.client.clone(), namespace),
+            name,
+        )
+        .await
+    }
+
+    async fn resources(&self) -> Result<Vec<BuildView<ResourceStatus>>, PortError> {
+        let mut out = Vec::new();
+        for ns in [&self.public_namespace, &self.unclaimed_namespace] {
+            let api: Api<Brick> = Api::namespaced(self.client.clone(), ns);
+            out.extend(
+                list_all(&api, ListParams::default())
+                    .await?
+                    .into_iter()
+                    .map(|r| BuildView {
+                        namespace: ns.clone(),
+                        name: r.name_any(),
+                        status: r.status,
+                    }),
+            );
+        }
+        Ok(out)
+    }
+
+    async fn write_resource_status(
+        &self,
+        namespace: &str,
+        name: &str,
+        status: &ResourceStatus,
+    ) -> Result<(), PortError> {
+        let api: Api<Brick> = Api::namespaced(self.client.clone(), namespace);
+        let body = serde_json::json!({
+            "apiVersion": Brick::api_version(&()),
+            "kind": Brick::kind(&()),
+            "status": status,
+        });
+        api.patch_status(
+            name,
+            &PatchParams::apply(FIELD_MANAGER).force(),
+            &Patch::Apply(&body),
+        )
+        .await
+        .map(drop)
+        .map_err(port)
     }
 
     async fn discovered(&self) -> Result<Vec<String>, PortError> {

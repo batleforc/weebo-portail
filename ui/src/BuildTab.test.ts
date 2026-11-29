@@ -1,0 +1,146 @@
+// RFC 0008 phase 3 in the page: the Build tab of a project and of a brick,
+// shown only when the API returned it (absent, not greyed, §4.5), with a
+// padlock in words; RFC 0009 blocks 2 and 3 of the home page.
+// T7: a status's name is text, a non-https link is no link.
+import { flushPromises, mount } from "@vue/test-utils";
+import { beforeEach, expect, test, vi } from "vitest";
+import type { BrickDetail, HomeBlocks, Me, Project, ProjectBuild, WorkspaceList } from "./client";
+import type { Result } from "./api";
+
+const api = vi.hoisted(() => ({
+  fetchMe: vi.fn<() => Promise<Result<Me>>>(),
+  fetchProject: vi.fn<(ns: string, name: string) => Promise<Result<Project>>>(),
+  fetchBrick: vi.fn<(ns: string, name: string) => Promise<Result<BrickDetail>>>(),
+  fetchWorkspaces: vi.fn<() => Promise<Result<WorkspaceList>>>(),
+  fetchHome: vi.fn<() => Promise<Result<HomeBlocks>>>(),
+  signOut: vi.fn<() => Promise<void>>(),
+}));
+vi.mock("./api", () => api);
+
+const { default: App } = await import("./App.vue");
+
+const me: Me = { email: "max@weebo.internal", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: true };
+const RUN = "https://git.weebo.poc/batleforc-org/WeeboDevImage/actions/runs/42";
+
+const build: ProjectBuild = {
+  branch: "main",
+  commit: "a1b2c3d4e5f6",
+  statuses: [
+    { name: "build", state: "failure", lint: false, date: "2026-11-29T19:58:00Z", link: RUN },
+    { name: "clippy", state: "success", lint: true, date: null, link: null },
+    { name: "<script>alert(1)</script>", state: "pending", lint: false, date: null, link: "javascript:alert(1)" },
+  ],
+  checks: [{ name: "ci", value: "todo", reason: "Failing", message: "failing on main (a1b2c3d): build" }],
+  permissionMissing: false,
+};
+
+const card: Project = {
+  namespace: "team-weebo",
+  name: "weebodevimage",
+  team: "weebo",
+  ready: true,
+  reason: "Ready",
+  message: "confirmed",
+  visibility: "public",
+  sharedWith: [],
+  warnings: [],
+  title: "weebodevimage",
+  tags: [],
+  links: [],
+  locations: [],
+  deployments: [],
+  checks: [{ name: "mirror", value: "ok", reason: "SameCommit", message: "" }],
+  technologies: [],
+  eolShown: false,
+  build,
+};
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  api.fetchMe.mockResolvedValue({ ok: true, value: me });
+});
+
+async function at(hash: string): Promise<ReturnType<typeof mount>> {
+  window.history.replaceState(null, "", `/${hash}`);
+  const wrapper = mount(App);
+  await flushPromises();
+  return wrapper;
+}
+
+test("the Build tab lists the statuses, its link goes to the forge, and its checks count", async () => {
+  api.fetchProject.mockResolvedValue({ ok: true, value: card });
+  const wrapper = await at("#/projets/team-weebo/weebodevimage/build");
+  const tabs = wrapper.findAll("nav.tabs a").map((a) => a.text());
+  expect(tabs).toEqual(["Code", "Build 🔒 (accès restreint)", "Déploiement"]);
+  expect(wrapper.get("nav.tabs [aria-current='page']").text()).toContain("Build");
+  expect(wrapper.text()).toContain("1 à faire · 0 à surveiller · 1 bon");
+  expect(wrapper.text()).toContain("main · a1b2c3d");
+  expect(wrapper.get(`a[href='${RUN}']`).attributes("target")).toBe("_blank");
+  expect(wrapper.text()).toContain("(lint)");
+  expect(wrapper.text()).toContain("un statut de CI est en échec sur la branche principale");
+  // T7: text stays text; a javascript: link is no link.
+  expect(wrapper.find("tbody script").exists()).toBe(false);
+  expect(wrapper.text()).toContain("<script>alert(1)</script>");
+  expect(wrapper.find("a[href^='javascript']").exists()).toBe(false);
+});
+
+test("without the right to read it, the tab is absent and its checks are not counted", async () => {
+  api.fetchProject.mockResolvedValue({ ok: true, value: { ...card, build: null } });
+  const wrapper = await at("#/projets/team-weebo/weebodevimage");
+  expect(wrapper.findAll("nav.tabs a").map((a) => a.text())).toEqual(["Code", "Déploiement"]);
+  expect(wrapper.text()).toContain("0 à faire · 0 à surveiller · 1 bon");
+  const asked = await at("#/projets/team-weebo/weebodevimage/build");
+  expect(asked.text()).toContain("Cette page n'existe pas, ou vous n'y avez pas accès.");
+});
+
+test("a refusal of the forge does not look like a project without CI", async () => {
+  api.fetchProject.mockResolvedValue({ ok: true, value: { ...card, build: { ...build, statuses: [], checks: [], permissionMissing: true } } });
+  const refused = await at("#/projets/team-weebo/weebodevimage/build");
+  expect(refused.text()).toContain("ForgePermissionMissing");
+  api.fetchProject.mockResolvedValue({ ok: true, value: { ...card, build: { ...build, statuses: [], checks: [] } } });
+  const none = await at("#/projets/team-weebo/weebodevimage/build");
+  expect(none.text()).toContain("Aucun statut sur le dernier commit de la branche principale.");
+});
+
+const brick: BrickDetail = {
+  namespace: "catalog-public",
+  global: true,
+  warnings: [],
+  brick: { namespace: "catalog-public", name: "angos", title: "angos", owner: "weebo_moderator", sync: "Synced", health: "Healthy", link: null },
+  build: null,
+};
+
+test("a brick's card: Déploiement, and Build for its owner only", async () => {
+  api.fetchBrick.mockResolvedValue({ ok: true, value: brick });
+  const other = await at("#/briques/catalog-public/angos");
+  expect(other.text()).toContain("weebo_moderator (brique globale)");
+  expect(other.findAll("nav.tabs a").map((a) => a.text())).toEqual(["Déploiement"]);
+  api.fetchBrick.mockResolvedValue({ ok: true, value: { ...brick, build } });
+  const owner = await at("#/briques/catalog-public/angos/build");
+  expect(owner.findAll("nav.tabs a").map((a) => a.text())).toEqual(["Déploiement", "Build 🔒 (accès restreint)"]);
+  expect(owner.find(`a[href="${RUN}"]`).exists()).toBe(true);
+});
+
+test("the home page: what to do on my projects, then the failing CI", async () => {
+  api.fetchWorkspaces.mockResolvedValue({ ok: true, value: { namespace: "dev-ws-max", cheUrl: "https://cde.dev.weebo.poc", items: [], truncated: false } });
+  api.fetchHome.mockResolvedValue({
+    ok: true,
+    value: {
+      todo: [{ namespace: "team-weebo", name: "weebodevimage", title: null, checks: build.checks }],
+      failing: [{ namespace: "team-weebo", name: "weebodevimage", status: "<b>build</b>", branch: "main", commit: "a1b2c3d4e5f6", link: RUN }],
+      truncated: false,
+    },
+  });
+  const wrapper = await at("");
+  const headings = wrapper.findAll("h2").map((h) => h.text());
+  expect(headings).toEqual(["Mes workspaces", "À faire sur mes projets", "CI en échec"]);
+  expect(wrapper.find("a[href='#/projets/team-weebo/weebodevimage/build']").exists()).toBe(true);
+  expect(wrapper.text()).toContain("<b>build</b>");
+  expect(wrapper.find("code b").exists()).toBe(false);
+  expect(wrapper.text()).toContain("main · a1b2c3d");
+  // Nothing to show: one line each; no Build source: no block 3.
+  api.fetchHome.mockResolvedValue({ ok: true, value: { todo: [], failing: null, truncated: false } });
+  const empty = await at("");
+  expect(empty.text()).toContain("Rien à faire.");
+  expect(empty.text()).not.toContain("CI en échec");
+});

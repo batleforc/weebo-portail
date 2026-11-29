@@ -1,6 +1,8 @@
 # Phase 2 and 3 render checked by `task chart:test`: the three forges, the
 # mirrors source, the internal CA (same shape as weebo-si's
 # 2.argo/helm/portal values).
+catalog:
+  platformAppProjects: [infra, monitoring, database, security]
 operator:
   forges:
     - id: forgejo
@@ -26,6 +28,9 @@ operator:
     forge: forgejo
   # RFC 0008 phase 2: endoflife.date by FQDN, 443 (same assertions).
   technologies:
+    enabled: true
+  # RFC 0008 phase 3: the Build tab (no egress added: same assertions).
+  build:
     enabled: true
 # RFC 0009: the dashboard on (no right added to the portal: same assertions).
 portal:

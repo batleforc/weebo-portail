@@ -65,3 +65,51 @@ metadata:
   namespace: {{ .Values.catalog.publicNamespace }}
   labels:
     {{- include "weebo-portail.labels" . | nindent 4 }}
+---
+# The Build tab (RFC 0008 §6.2): one read role. The operator binds it to a
+# team's members in its namespace, and by name per tabs.build share. The
+# chart binds it in two places only, to a group: catalog-public (the public
+# copies of a public tab) and catalog-platform (the Builds of the global
+# bricks, for their owner, weebo_moderator).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: catalog-build-reader
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [catalog.weebo.io]
+    resources: [catalogbuilds]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: catalog-build-reader
+  namespace: {{ .Values.catalog.publicNamespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: catalog-build-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: {{ .Values.catalog.publicReadersGroup | quote }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: catalog-build-reader
+  namespace: {{ .Values.catalog.platformNamespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: catalog-build-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: {{ required "catalog.platformOwnerGroup is required" .Values.catalog.platformOwnerGroup | quote }}

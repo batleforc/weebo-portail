@@ -532,5 +532,65 @@ fn requested(template: &serde_json::Value) -> Requested {
     }
 }
 
+/// Most repositories read from one workspace's devfile.
+const MAX_REPOS: usize = 16;
+
+/// A repository URL as `host/owner/repo`, lower case: scheme, user part,
+/// port, `.git` and anything past the repository dropped; `git@host:o/r`
+/// too. `None` when it is not one.
+pub fn repo_key(url: &str) -> Option<String> {
+    let url = url.trim().to_lowercase();
+    let rest = url.split_once("://").map_or(url.as_str(), |(_, r)| r);
+    let rest = rest.rsplit_once('@').map_or(rest, |(_, r)| r);
+    let (host, path) = rest.split_once(['/', ':'])?;
+    // `host:8443/o/r` is a port; `git@host:o/r` is scp's path.
+    let path = match path.split_once('/') {
+        Some((port, p))
+            if rest.get(host.len()..).is_some_and(|r| r.starts_with(':'))
+                && !port.is_empty()
+                && port.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            p
+        }
+        _ => path,
+    };
+    let mut parts = path.split('/').filter(|p| !p.is_empty());
+    let owner = parts.next()?;
+    let repo = parts.next()?.trim_end_matches(".git");
+    (!host.is_empty() && !repo.is_empty()).then(|| format!("{host}/{owner}/{repo}"))
+}
+
+/// The repositories the viewer's workspaces clone (`spec.template.projects[].git.remotes`).
+pub fn workspace_repos(workspaces: &[DevWorkspace]) -> std::collections::BTreeSet<String> {
+    workspaces
+        .iter()
+        .flat_map(|dw| {
+            dw.spec
+                .template
+                .get("projects")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|p| p.pointer("/git/remotes")?.as_object())
+                .flat_map(|r| r.values())
+                .filter_map(serde_json::Value::as_str)
+                .filter_map(repo_key)
+                .take(MAX_REPOS)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// A project one of whose confirmed locations is one of `repos`.
+pub fn clones_any(c: &catalog_api::Component, repos: &std::collections::BTreeSet<String>) -> bool {
+    c.status.iter().flat_map(|s| &s.locations).any(|l| {
+        l.confirmed
+            && l.url
+                .as_deref()
+                .and_then(repo_key)
+                .is_some_and(|k| repos.contains(&k))
+    })
+}
+
 #[cfg(test)]
 mod tests;

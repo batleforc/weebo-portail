@@ -330,10 +330,45 @@ pub struct NamespaceGrants {
     /// to `catalog-reader`. Empty: no binding.
     pub team_readers: Vec<String>,
     pub shares: Vec<Share>,
+    /// RFC 0008 §6.2, with `[features.build]` on: the members of the team
+    /// read its `CatalogBuild`s (`RoleBinding catalog-team-build-readers`
+    /// to `catalog-build-reader`). Empty: no binding.
+    pub build_readers: Vec<String>,
+    /// A read by name on `component.<component>`, for the members of the
+    /// teams its `tabs.build.sharedWith` lets in (`Role` + `RoleBinding`
+    /// `catalog-tab-build-<component>`).
+    pub build_shares: Vec<Share>,
 }
 
 pub const TEAM_READERS: &str = "catalog-team-readers";
 pub const SHARE_PREFIX: &str = "catalog-share-";
+pub const TEAM_BUILD_READERS: &str = "catalog-team-build-readers";
+pub const BUILD_SHARE_PREFIX: &str = "catalog-tab-build-";
+
+/// The Build rights of a team namespace (threat T2): its members, and per
+/// project the members of the teams [`crate::build::tab_access`] let in.
+/// `shared` holds `(component, teams)`; a share with no member is none.
+pub fn build_grants(
+    team: &str,
+    shared: &[(String, Vec<String>)],
+    users: &[UserView],
+) -> (Vec<String>, Vec<Share>) {
+    let shares = shared
+        .iter()
+        .filter_map(|(component, teams)| {
+            let subjects: BTreeSet<String> = teams
+                .iter()
+                .filter(|t| t.as_str() != team)
+                .flat_map(|t| members(t, users))
+                .collect();
+            (!subjects.is_empty()).then(|| Share {
+                component: component.clone(),
+                subjects: subjects.into_iter().collect(),
+            })
+        })
+        .collect();
+    (members(team, users), shares)
+}
 
 /// The rights of a team namespace (threat T6): its members read it; each
 /// **ready** component is readable by name by the members of the known
@@ -361,6 +396,7 @@ pub fn grants(
     NamespaceGrants {
         team_readers: members(team, users),
         shares,
+        ..NamespaceGrants::default()
     }
 }
 
@@ -412,6 +448,7 @@ pub fn discovered(
                 }],
                 visibility: catalog_api::Visibility::Team,
                 shared_with: Vec::new(),
+                tabs: Default::default(),
             },
         );
     }

@@ -4,7 +4,8 @@
 //! of `[features.forgejo-cr]`. Phase 3: the `github` (GitHub App) and
 //! `gitlab` forges, and the public copies. RFC 0008 phase 2: with
 //! `[features.technologies]`, the technologies of the projects and their
-//! end of life.
+//! end of life. RFC 0008 phase 3: with `[features.build]`, the statuses of
+//! the head commits in `CatalogBuild`s, and the Build rights of `tabs`.
 //! Usage: `catalog-operator [--config <file.toml>]` (default
 //! `/etc/catalog-operator/config.toml`), `catalog-operator --version`.
 
@@ -20,7 +21,7 @@ use catalog_adapters_outbound::github::{AppKey, GithubForge, api_url};
 use catalog_adapters_outbound::gitlab::GitlabForge;
 use catalog_adapters_outbound::{AnyForge, ArgoApplications, FIELD_MANAGER, KubeCatalog};
 use catalog_application::CatalogPass;
-use catalog_application::components::{ComponentPass, ForgeEntry, Mirrors};
+use catalog_application::components::{BuildSettings, ComponentPass, ForgeEntry, Mirrors};
 use catalog_application::technologies::{EolSettings, Technologies};
 use catalog_domain::ArgocdSettings;
 use catalog_domain::component::ForgeView;
@@ -52,6 +53,54 @@ struct CatalogConfig {
     resync_seconds: u64,
     public_namespace: String,
     unclaimed_namespace: String,
+    /// RFC 0008 §4.1: where the Build of a global brick is written, and
+    /// the `AppProject`s whose global bricks have one (empty: none).
+    #[serde(default = "default_platform_namespace")]
+    platform_namespace: String,
+    #[serde(default)]
+    platform_app_projects: Vec<String>,
+}
+
+fn default_platform_namespace() -> String {
+    "catalog-platform".into()
+}
+
+/// `[features.build]` (RFC 0008 §4.1).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BuildFeature {
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default = "default_lint_contexts")]
+    lint_contexts: Vec<String>,
+}
+
+fn default_lint_contexts() -> Vec<String> {
+    ["lint", "clippy", "eslint", "fmt"]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect()
+}
+
+/// Closed at start (RFC 0008 §4.3): `build` without a forge, or with no
+/// lint word (the `lint` check would silently recognise nothing).
+fn build_settings(config: &Config) -> anyhow::Result<Option<BuildSettings>> {
+    let Some(b) = config.features.build.as_ref().filter(|b| b.enabled) else {
+        return Ok(None);
+    };
+    if config.forges.is_empty() {
+        bail!("features.build needs a forge to read");
+    }
+    if b.lint_contexts.is_empty() || b.lint_contexts.iter().any(|w| w.trim().is_empty()) {
+        bail!("features.build.lint_contexts must hold at least one non-empty word");
+    }
+    Ok(Some(BuildSettings {
+        lint_contexts: b.lint_contexts.clone(),
+        public_namespace: config.catalog.public_namespace.clone(),
+        unclaimed_namespace: config.catalog.unclaimed_namespace.clone(),
+        platform_namespace: config.catalog.platform_namespace.clone(),
+        platform_projects: config.catalog.platform_app_projects.clone(),
+    }))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -61,6 +110,7 @@ struct Features {
     #[serde(rename = "forgejo-cr")]
     forgejo_cr: Option<ForgejoCrFeature>,
     technologies: Option<TechnologiesFeature>,
+    build: Option<BuildFeature>,
 }
 
 /// `[features.technologies]` (RFC 0008 §4.1): `eol_url` is the only
@@ -255,6 +305,7 @@ fn parse(text: &str) -> anyhow::Result<(Config, ArgocdSettings)> {
     };
     check_forges(&config)?;
     eol_settings(&config)?;
+    build_settings(&config)?;
     Ok((config, settings))
 }
 
@@ -421,7 +472,8 @@ fn components(config: &Config, client: &Client) -> anyhow::Result<Option<Compone
             entries,
             mirrors,
         )
-        .with_technologies(technologies),
+        .with_technologies(technologies)
+        .with_build(build_settings(config)?),
     ))
 }
 
@@ -540,6 +592,35 @@ eol_grace = "90d"
         assert!(eol_settings(&parse(&off).unwrap().0).unwrap().is_none());
     }
 
+    const BUILD: &str = r#"
+[features.build]
+enabled = true
+lint_contexts = ["lint", "clippy"]
+"#;
+
+    /// RFC 0008 §4.1, §4.3: the documented section parses; without a
+    /// forge, or with no lint word, it is refused at start.
+    #[test]
+    fn build_is_closed_at_start() {
+        let ok = format!("{OK}{FORGE}{BUILD}");
+        let (config, _) = parse(&ok).unwrap();
+        let b = build_settings(&config).unwrap().unwrap();
+        assert_eq!(b.lint_contexts, ["lint", "clippy"]);
+        assert_eq!(b.platform_namespace, "catalog-platform");
+        assert!(b.platform_projects.is_empty());
+        assert!(parse(&format!("{OK}{BUILD}")).is_err(), "no forge");
+        assert!(parse(&ok.replace(r#"["lint", "clippy"]"#, "[]")).is_err());
+        assert!(parse(&ok.replace(r#"["lint", "clippy"]"#, r#"[" "]"#)).is_err());
+        assert!(parse(&ok.replace("lint_contexts", "lint_context")).is_err());
+        let off = ok.replace(
+            "enabled = true
+lint",
+            "enabled = false
+lint",
+        );
+        assert!(build_settings(&parse(&off).unwrap().0).unwrap().is_none());
+    }
+
     const GITHUB: &str = r#"
 [[forges]]
 id = "github"
@@ -617,6 +698,8 @@ allowed_owners = ["batleforc"]
             "operator.forges[2].allowedOwners={batleforc}",
             "operator.forgeCaConfigMap=weebo.poc",
             "operator.technologies.enabled=true",
+            "operator.build.enabled=true",
+            "catalog.platformAppProjects={infra,monitoring}",
         ])
         .unwrap();
         let toml = objects
@@ -634,5 +717,8 @@ allowed_owners = ["batleforc"]
         assert!(config.forges[0].ca_file.is_some());
         let (url, s) = eol_settings(&config).unwrap().unwrap();
         assert_eq!((url.as_str(), s.grace_days), ("https://endoflife.date", 90));
+        let b = build_settings(&config).unwrap().unwrap();
+        assert_eq!(b.platform_projects, ["infra", "monitoring"]);
+        assert_eq!(b.lint_contexts, ["lint", "clippy", "eslint", "fmt"]);
     }
 }

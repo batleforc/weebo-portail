@@ -21,7 +21,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::http::Uri;
-use catalog_api::{Component, Resource};
+use catalog_api::{CatalogBuild, Component, Resource};
 use k8s_openapi::api::authorization::v1::{
     SelfSubjectRulesReview, SelfSubjectRulesReviewSpec, SubjectRulesReviewStatus,
 };
@@ -116,6 +116,33 @@ impl KubeClient {
         name: &str,
     ) -> Result<Component, kube::Error> {
         Api::<Component>::namespaced(self.0.clone(), namespace)
+            .get(name)
+            .await
+    }
+
+    /// A Build tab (RFC 0008 §4.4): read by the apiserver's own rights.
+    pub async fn get_build(
+        &self,
+        namespace: &str,
+        name: &str,
+    ) -> Result<CatalogBuild, kube::Error> {
+        Api::<CatalogBuild>::namespaced(self.0.clone(), namespace)
+            .get(name)
+            .await
+    }
+
+    /// One page (100) of the Build tabs of `namespace`.
+    pub async fn list_builds(
+        &self,
+        namespace: &str,
+    ) -> Result<ObjectList<CatalogBuild>, kube::Error> {
+        Api::<CatalogBuild>::namespaced(self.0.clone(), namespace)
+            .list(&ListParams::default().limit(PAGE))
+            .await
+    }
+
+    pub async fn get_resource(&self, namespace: &str, name: &str) -> Result<Resource, kube::Error> {
+        Api::<Resource>::namespaced(self.0.clone(), namespace)
             .get(name)
             .await
     }

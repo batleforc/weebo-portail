@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { needsAttention, safeHref, sortBricks } from "./bricks";
 import type { Brick } from "./client";
 
-const b = (name: string, sync: string | null, health: string | null): Brick => ({ name, title: name, owner: "o", sync, health });
+const b = (name: string, sync: string | null, health: string | null): Brick => ({ namespace: "catalog-public", name, title: name, owner: "o", sync, health });
 
 test("only Synced and Healthy is quiet; unknown needs attention", () => {
   expect(needsAttention(b("a", "Synced", "Healthy"))).toBe(false);

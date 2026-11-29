@@ -366,3 +366,40 @@ fn the_detail_shows_what_is_asked_and_what_the_hardening_wrote() {
     );
     assert_eq!(empty.requested, Requested::default());
 }
+
+/// RFC 0009 §4.2: a workspace's repository and a project's location meet
+/// on `host/owner/repo`, whatever the URL's spelling.
+#[test]
+fn repository_urls_meet_on_host_owner_repo() {
+    for (url, key) in [
+        (
+            "https://github.com/batleforc/WeeboDevImage.git",
+            Some("github.com/batleforc/weebodevimage"),
+        ),
+        (
+            "git@github.com:batleforc/weebo-si.git",
+            Some("github.com/batleforc/weebo-si"),
+        ),
+        (
+            "https://user:s3cret@git.weebo.poc:8443/123org/r/",
+            Some("git.weebo.poc/123org/r"),
+        ),
+        ("https://github.com/123org/r", Some("github.com/123org/r")),
+        ("https://github.com/only-owner", None),
+        ("not a url", None),
+    ] {
+        assert_eq!(repo_key(url).as_deref(), key, "{url}");
+    }
+    let dw: DevWorkspace = serde_json::from_value(serde_json::json!({
+        "apiVersion": "workspace.devfile.io/v1alpha2", "kind": "DevWorkspace",
+        "metadata": { "name": "w" },
+        "spec": { "template": { "projects": [
+            { "name": "x", "git": { "remotes": { "origin": "https://github.com/batleforc/WeeboDevImage" } } }
+        ] } }
+    }))
+    .unwrap();
+    assert_eq!(
+        workspace_repos(&[dw]).into_iter().collect::<Vec<_>>(),
+        ["github.com/batleforc/weebodevimage"]
+    );
+}

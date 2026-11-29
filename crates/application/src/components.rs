@@ -7,6 +7,10 @@
 //! descriptor annotations), the `mirror` check, and the public copy of a
 //! `Public` project in `catalog-public`, with its finalizer and sweep.
 //!
+//! RFC 0008 phase 3 (`build`): the statuses of the head commit, the `ci`
+//! and `lint` checks in a `CatalogBuild` per project and per brick, and who
+//! reads them (`spec.tabs`).
+//!
 //! A forge is read at its own cadence (`poll`), never more: between two
 //! polls the answers come from a cache. A location first seen between two
 //! polls (a new declaration) is read once, then waits for the next poll.
@@ -15,13 +19,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use catalog_api::{
-    Check, CheckSummary, ComponentSpec, ComponentStatus, Condition, LABEL_ORIGIN,
-    LABEL_WORKSPACE_NAMESPACE, LocationRef, SOURCE_FORGEJO_CR, reason,
+    CatalogBuildStatus, Check, CheckSummary, ComponentSpec, ComponentStatus, Condition,
+    LABEL_ORIGIN, LABEL_WORKSPACE_NAMESPACE, LocationRef, ResourceStatus, SOURCE_FORGEJO_CR,
+    TabTarget, reason,
 };
+use catalog_domain::build::{StatusBody, StatusWriter, Tab};
 use catalog_domain::component::{
     Confirmation, ForgeView, LocationRead, MirrorView, NamespaceGrants, RepoMeta, UserView,
-    allowed, attach, candidates, confirm, copy_name, discovered, evaluate, grants, mirror_check,
-    mirror_links, published, team_of,
+    allowed, attach, build_grants, candidates, confirm, copy_name, discovered, evaluate, grants,
+    mirror_check, mirror_links, published, team_of,
 };
 use catalog_domain::deploy::{argocd_check, argocd_facets};
 use catalog_domain::descriptor::Hints;
@@ -35,6 +41,9 @@ use jiff::{SignedDuration, Timestamp};
 
 use crate::PortError;
 use crate::technologies::{EolSource, NoEol, Technologies};
+
+mod build;
+pub use build::BuildSettings;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NamespaceView {
@@ -102,6 +111,45 @@ pub trait ComponentStore {
         component: &ComponentView,
         on: bool,
     ) -> impl Future<Output = Result<(), PortError>> + Send;
+    /// Every `CatalogBuild` this operator wrote, in every namespace.
+    fn builds(&self) -> impl Future<Output = Result<Vec<BuildView>, PortError>> + Send;
+    fn apply_build(&self, build: &BuildWant) -> impl Future<Output = Result<(), PortError>> + Send;
+    fn delete_build(
+        &self,
+        namespace: &str,
+        name: &str,
+    ) -> impl Future<Output = Result<(), PortError>> + Send;
+    /// The bricks (`Resource`) of the two catalog namespaces and their status.
+    fn resources(
+        &self,
+    ) -> impl Future<Output = Result<Vec<BuildView<ResourceStatus>>, PortError>> + Send;
+    fn write_resource_status(
+        &self,
+        namespace: &str,
+        name: &str,
+        status: &ResourceStatus,
+    ) -> impl Future<Output = Result<(), PortError>> + Send;
+}
+
+/// An object of the catalog as listed: where it is and its status.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuildView<S = CatalogBuildStatus> {
+    pub namespace: String,
+    pub name: String,
+    pub status: Option<S>,
+}
+
+/// A `CatalogBuild` to write (RFC 0008 §4.2): in its target's team
+/// namespace with an owner reference to it, or, for a brick and a public
+/// copy, elsewhere with the label and the sweep (correction V2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuildWant {
+    pub namespace: String,
+    pub name: String,
+    pub target: TabTarget,
+    pub status: CatalogBuildStatus,
+    /// `(name, uid)` of the `Component` it belongs to, same namespace.
+    pub owner: Option<(String, String)>,
 }
 
 /// Why a forge gave no useful answer. Never carries a credential: an HTTP
@@ -110,6 +158,10 @@ pub trait ComponentStore {
 pub enum ForgeFailure {
     /// `404`/`401` on the repository, `3xx`, `5xx`, timeout, transport.
     Unreachable(String),
+    /// `403` without an exhausted quota: on the statuses, a permission the
+    /// GitHub App lacks (`ForgePermissionMissing`, RFC 0008 §4.3); anywhere
+    /// else, unreachable.
+    Forbidden,
     /// `429`, or `403` with an exhausted quota: wait, then retry.
     Quota { retry_after_secs: Option<u64> },
 }
@@ -144,6 +196,14 @@ pub trait Forge {
         rev: &str,
         file: RootFile,
     ) -> impl Future<Output = Result<FileRead, ForgeFailure>> + Send;
+    /// The answers about the statuses of commit `rev` (RFC 0008 §5.3,
+    /// §6.4), bounded; the pass parses them (links on the forge's host
+    /// only, threat T7). Never a log (threat T10).
+    fn commit_statuses(
+        &self,
+        slug: &Slug,
+        rev: &str,
+    ) -> impl Future<Output = Result<Vec<StatusBody>, ForgeFailure>> + Send;
 }
 
 /// The `forgejo-cr` source: the `ForgejoRepository` objects.
@@ -166,6 +226,12 @@ pub struct ForgeEntry<F> {
     /// `(slug, head commit)` → its root files: a commit never changes, so
     /// they are read again only when the head moves (RFC 0008 §6.6).
     files: BTreeMap<(String, String), Files>,
+    /// `(slug, head commit)` → its statuses, read again at each poll: they
+    /// change while the commit does not.
+    statuses: BTreeMap<(String, String), build::StatusRead>,
+    /// `slug` → `(default branch, head)` of a global brick's repository,
+    /// read without a team to confirm (RFC 0008 §4.2).
+    heads: BTreeMap<String, (String, String)>,
 }
 
 impl<F> ForgeEntry<F> {
@@ -179,6 +245,8 @@ impl<F> ForgeEntry<F> {
             cache: BTreeMap::new(),
             healthy: false,
             files: BTreeMap::new(),
+            statuses: BTreeMap::new(),
+            heads: BTreeMap::new(),
         }
     }
 }
@@ -197,6 +265,9 @@ struct Poll {
     failed: Vec<bool>,
     /// `(slug, head)` whose root files this pass used.
     files_used: Vec<BTreeSet<(String, String)>>,
+    /// `(slug, head)` whose statuses, and `slug` whose head, it used.
+    statuses_used: Vec<BTreeSet<(String, String)>>,
+    heads_used: Vec<BTreeSet<String>>,
 }
 
 /// A copy to keep: its source (`<namespace>.<name>`), spec and status.
@@ -218,6 +289,9 @@ pub struct ComponentPass<S, F, M, E = NoEol> {
     /// `[features.technologies]` (RFC 0008 phase 2); `None`: off, nothing
     /// is read and nothing is left in the status.
     technologies: Option<Technologies<E>>,
+    /// `[features.build]` (RFC 0008 phase 3); `None`: off, every
+    /// `CatalogBuild` and Build right is swept (§6.6).
+    build: Option<BuildSettings>,
 }
 
 fn quota_wait(poll: SignedDuration, retry: Option<u64>) -> SignedDuration {
@@ -247,6 +321,7 @@ impl<S, F, M> ComponentPass<S, F, M, NoEol> {
             forges,
             mirrors,
             technologies: None,
+            build: None,
         }
     }
 }
@@ -263,7 +338,14 @@ impl<S, F, M, E> ComponentPass<S, F, M, E> {
             forges: self.forges,
             mirrors: self.mirrors,
             technologies,
+            build: self.build,
         }
+    }
+
+    /// Turns the Build tab on (RFC 0008 phase 3), or keeps it off (`None`).
+    pub fn with_build(mut self, build: Option<BuildSettings>) -> Self {
+        self.build = build;
+        self
     }
 }
 
@@ -292,6 +374,8 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             used: vec![BTreeSet::new(); self.forges.len()],
             failed: vec![false; self.forges.len()],
             files_used: vec![BTreeSet::new(); self.forges.len()],
+            statuses_used: vec![BTreeSet::new(); self.forges.len()],
+            heads_used: vec![BTreeSet::new(); self.forges.len()],
         };
 
         let namespaces = match self.store.namespaces().await {
@@ -333,6 +417,22 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             _ => Vec::new(),
         };
 
+        // The CatalogBuilds written before: kept when a forge does not
+        // answer, and swept when no longer wanted.
+        let existing_builds = match self.store.builds().await {
+            Ok(b) => Some(b),
+            Err(e) => {
+                report.errors.push(format!("catalog builds: {e}"));
+                None
+            }
+        };
+        let previous_builds: BTreeMap<(String, String), CatalogBuildStatus> = existing_builds
+            .iter()
+            .flatten()
+            .filter_map(|b| Some(((b.namespace.clone(), b.name.clone()), b.status.clone()?)))
+            .collect();
+        let mut builds: Vec<BuildWant> = Vec::new();
+        let mut build_shares: BTreeMap<String, Vec<(String, Vec<String>)>> = BTreeMap::new();
         let mut ready: BTreeMap<String, Vec<(String, Vec<String>)>> = BTreeMap::new();
         let mut uids: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
         let mut declared: BTreeSet<(String, String)> = BTreeSet::new();
@@ -449,8 +549,53 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                 let code = self
                     .code_checks(c, &mut status, &reads, now, &mut poll, &mut report)
                     .await;
-                status.checks = mirror.into_iter().chain(code).chain(argocd).collect();
+                // Every check through the writer of its tab (RFC 0008
+                // §5.1): the Build ones end in the CatalogBuild, never here.
+                let mut writer = StatusWriter::default();
+                writer
+                    .for_tab(Tab::Code)
+                    .extend(mirror.into_iter().chain(code));
+                writer.for_tab(Tab::Deployment).extend(argocd);
+                let build = match (team, self.build.is_some()) {
+                    (Some(team), true) => {
+                        let ctx = build::Ctx {
+                            previous: &previous_builds,
+                            now,
+                        };
+                        self.project_build(
+                            c,
+                            team,
+                            &known,
+                            &reads,
+                            &ctx,
+                            &mut poll,
+                            &mut report,
+                            &mut writer,
+                        )
+                        .await
+                    }
+                    _ => None,
+                };
+                let (checks, build_checks) = writer.into_parts();
+                status.checks = checks;
                 status.summary = CheckSummary::of(&status.checks);
+                if let Some(b) = build {
+                    status.conditions.extend(b.warning);
+                    let mut want = b.want;
+                    if b.fresh {
+                        want.status.checks = build_checks;
+                    }
+                    if b.public && published(&c.spec, &status) {
+                        builds.extend(build::public_copy(&want, self.build.as_ref()));
+                    }
+                    if status.ready().is_some_and(|r| r.status == "True") && !b.teams.is_empty() {
+                        build_shares
+                            .entry(c.namespace.clone())
+                            .or_default()
+                            .push((c.name.clone(), b.teams));
+                    }
+                    builds.push(want);
+                }
             }
             carry_times(&mut status, c.status.as_ref(), now);
             if c.status.as_ref() != Some(&status)
@@ -497,6 +642,16 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
         }
 
         self.publish(&wanted, &unpublish, &mut report).await;
+        if let (Some(_), Some((apps, _))) = (&self.build, deployments) {
+            let ctx = build::Ctx {
+                previous: &previous_builds,
+                now,
+            };
+            self.brick_builds(apps, &namespaces, &ctx, &mut poll, &mut report, &mut builds)
+                .await;
+        }
+        self.sweep_builds(&builds, existing_builds.as_deref(), &mut report)
+            .await;
 
         // Rights change only on a complete picture: a failed listing of the
         // users or the teams must not empty them.
@@ -506,12 +661,20 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                     let Some(team) = team_of(&ns.labels) else {
                         continue;
                     };
-                    let g = grants(
+                    let mut g = grants(
                         team,
                         ready.get(&ns.name).map_or(&[][..], Vec::as_slice),
                         users,
                         &known,
                     );
+                    // Build rights only while the feature is on (§6.P.15).
+                    if self.build.is_some() {
+                        (g.build_readers, g.build_shares) = build_grants(
+                            team,
+                            build_shares.get(&ns.name).map_or(&[][..], Vec::as_slice),
+                            users,
+                        );
+                    }
                     let owners = uids.remove(&ns.name).unwrap_or_default();
                     if let Err(e) = self.store.apply_grants(&ns.name, &g, &owners).await {
                         report.errors.push(format!("grants of {}: {e}", ns.name));
@@ -565,6 +728,10 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             f.cache.retain(|k, _| set.contains(k));
             let set = poll.files_used.get(i).cloned().unwrap_or_default();
             f.files.retain(|k, _| set.contains(k));
+            let set = poll.statuses_used.get(i).cloned().unwrap_or_default();
+            f.statuses.retain(|k, _| set.contains(k));
+            let set = poll.heads_used.get(i).cloned().unwrap_or_default();
+            f.heads.retain(|k, _| set.contains(k));
             let had_failure = poll.failed.get(i).copied().unwrap_or(false);
             if poll.due.get(i).copied().unwrap_or(false) {
                 f.last_poll = Some(now);
@@ -807,6 +974,7 @@ async fn read_files<F: Forge>(
 fn failure(entry: &mut ForgeEntry<impl Forge>, now: Timestamp, f: ForgeFailure) -> LocationRead {
     match f {
         ForgeFailure::Unreachable(m) => LocationRead::Unreachable(m),
+        ForgeFailure::Forbidden => LocationRead::Unreachable("HTTP 403".into()),
         ForgeFailure::Quota { retry_after_secs } => {
             let until = now
                 .checked_add(quota_wait(entry.poll, retry_after_secs))

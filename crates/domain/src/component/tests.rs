@@ -31,6 +31,7 @@ fn spec(locations: Vec<LocationRef>, shared_with: &[&str]) -> ComponentSpec {
         locations,
         visibility: Visibility::Team,
         shared_with: shared_with.iter().map(|s| (*s).into()).collect(),
+        tabs: Default::default(),
     }
 }
 

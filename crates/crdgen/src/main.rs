@@ -8,9 +8,11 @@ use kube::CustomResourceExt;
 fn crds() -> anyhow::Result<Vec<(&'static str, String)>> {
     let resource = serde_json::to_string_pretty(&catalog_api::Resource::crd())?;
     let component = serde_json::to_string_pretty(&catalog_api::Component::crd())?;
+    let build = serde_json::to_string_pretty(&catalog_api::CatalogBuild::crd())?;
     Ok(vec![
         ("resource.yaml", format!("{resource}\n")),
         ("component.yaml", format!("{component}\n")),
+        ("catalogbuild.yaml", format!("{build}\n")),
     ])
 }
 

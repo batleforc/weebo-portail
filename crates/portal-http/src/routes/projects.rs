@@ -12,8 +12,8 @@ use std::collections::BTreeSet;
 use axum::Json;
 use axum::extract::{Path, State};
 use catalog_api::{
-    Check, CheckValue, Component, LABEL_ORIGIN, LABEL_SOURCE, ORIGIN_PUBLISHED, Support,
-    Visibility, safe_link,
+    CatalogBuild, Check, CheckValue, Component, LABEL_ORIGIN, LABEL_SOURCE, ORIGIN_PUBLISHED,
+    StatusState, Support, TargetKind, Visibility, reason, safe_link, tab_object_name,
 };
 
 use jiff::Timestamp;
@@ -128,6 +128,105 @@ pub struct Project {
     /// The end-of-life data (`support`, `eolFrom`, `runtime-eol`) is in
     /// this answer: its source is credited on the page.
     pub eol_shown: bool,
+    /// The Build tab (RFC 0008 §4.4), when the apiserver let the viewer
+    /// read it; absent otherwise: the tab is not shown, and its checks are
+    /// not counted.
+    pub build: Option<ProjectBuild>,
+}
+
+/// `failure`, `pending`, `other` or `success`.
+#[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum BuildState {
+    Failure,
+    Pending,
+    Other,
+    Success,
+}
+
+/// One status of the head commit. Its name is text; its link leads to the
+/// forge, which applies its own rights (threat T7, §6.P.11).
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildStatus {
+    pub name: String,
+    pub state: BuildState,
+    /// Its name holds a word of the operator's `lint_contexts`.
+    pub lint: bool,
+    pub date: Option<String>,
+    /// `https://` only.
+    pub link: Option<String>,
+}
+
+/// The Build tab of a project or a brick: the statuses of the head commit
+/// of its default branch, and the `ci` and `lint` checks.
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectBuild {
+    pub branch: Option<String>,
+    pub commit: Option<String>,
+    pub statuses: Vec<BuildStatus>,
+    pub checks: Vec<ProjectCheck>,
+    /// The forge refused the statuses to the operator
+    /// (`ForgePermissionMissing`): not the same as a project without CI.
+    pub permission_missing: bool,
+}
+
+impl From<&CatalogBuild> for ProjectBuild {
+    fn from(b: &CatalogBuild) -> Self {
+        let status = b.status.clone().unwrap_or_default();
+        Self {
+            branch: status.head.as_ref().map(|h| h.branch.clone()),
+            commit: status.head.as_ref().map(|h| h.commit.clone()),
+            statuses: status
+                .statuses
+                .iter()
+                .map(|s| BuildStatus {
+                    name: s.name.clone(),
+                    state: match s.state {
+                        StatusState::Failure => BuildState::Failure,
+                        StatusState::Pending => BuildState::Pending,
+                        StatusState::Other => BuildState::Other,
+                        StatusState::Success => BuildState::Success,
+                    },
+                    lint: s.lint,
+                    date: s.date.clone(),
+                    link: s.link.as_deref().and_then(safe_link).map(str::to_owned),
+                })
+                .collect(),
+            checks: status.checks.iter().map(ProjectCheck::from).collect(),
+            permission_missing: status
+                .conditions
+                .iter()
+                .any(|c| c.type_ == reason::FORGE_PERMISSION_MISSING),
+        }
+    }
+}
+
+/// The Build tab of `namespace/name`, as the viewer may read it: in its
+/// namespace, else its public copy (`component.<namespace>.<name>`). A
+/// refusal is no tab (RFC 0008 §5.4).
+pub(crate) async fn read_build(
+    client: &KubeClient,
+    public: &str,
+    namespace: &str,
+    name: &str,
+) -> Result<Option<ProjectBuild>, ApiError> {
+    let candidates = [
+        (namespace, tab_object_name(TargetKind::Component, name)),
+        (
+            public,
+            tab_object_name(TargetKind::Component, &format!("{namespace}.{name}")),
+        ),
+    ];
+    for (ns, object) in candidates {
+        let Some(object) = object else { continue };
+        match client.get_build(ns, &object).await {
+            Ok(b) => return Ok(Some(ProjectBuild::from(&b))),
+            Err(e) => refused_or(&e)?,
+        }
+    }
+    Ok(None)
 }
 
 /// What endoflife.date says of a version.
@@ -223,7 +322,7 @@ fn ready_of(c: &Component) -> (Option<bool>, Option<String>, Option<String>) {
 /// Where a project was declared: a public copy (`catalog-public/<ns>.<name>`,
 /// RFC 0007 §5.5) stands for its source, so the page shows it once, under
 /// its team's namespace, and its link leads back to the copy if needed.
-fn origin(c: &Component) -> (String, String) {
+pub(crate) fn origin(c: &Component) -> (String, String) {
     let labels = c.labels();
     labels
         .get(LABEL_ORIGIN)
@@ -290,6 +389,7 @@ impl From<&Component> for Project {
             checks: Vec::new(),
             technologies: Vec::new(),
             eol_shown: true,
+            build: None,
         };
         let Some(status) = c.status.as_ref().filter(|_| ready == Some(true)) else {
             return p;
@@ -545,20 +645,60 @@ pub async fn get_component(
         return Err(ApiError::BadRequest);
     }
     let client = client(&state, &viewer)?;
-    match client.get_component(&namespace, &name).await {
-        Ok(c) => return Ok(Json(Project::from(&c).eol(state.show_eol))),
-        Err(e) => refused_or(&e)?,
+    let mut project = match client.get_component(&namespace, &name).await {
+        Ok(c) => Project::from(&c).eol(state.show_eol),
+        Err(e) => {
+            refused_or(&e)?;
+            // RFC 0007 §5.4: the public copy, `catalog-public/<namespace>.<name>`.
+            let copy = format!("{namespace}.{name}");
+            if copy.len() > 253 {
+                return Err(ApiError::NotFound);
+            }
+            client
+                .get_component(&state.public_namespace, &copy)
+                .await
+                .map(|c| Project::from(&c).eol(state.show_eol))
+                .map_err(|e| ApiError::from_kube(&e))?
+        }
+    };
+    // A project not ready has no tab at all (RFC 0007 §4.5).
+    if project.ready == Some(true) {
+        project.build = read_build(&client, &state.public_namespace, &namespace, &name).await?;
     }
-    // RFC 0007 §5.4: the public copy, `catalog-public/<namespace>.<name>`.
-    let copy = format!("{namespace}.{name}");
-    if copy.len() > 253 {
-        return Err(ApiError::NotFound);
+    Ok(Json(project))
+}
+
+/// The Build tab of one project: `404` when absent or refused by the apiserver
+#[utoipa::path(
+    get,
+    path = "/components/{namespace}/{name}/build",
+    tag = "catalog",
+    params(
+        ("namespace" = String, Path, description = "The project's namespace"),
+        ("name" = String, Path, description = "The project's name"),
+    ),
+    responses(
+        (status = 200, description = "The Build tab", body = ProjectBuild),
+        (status = 400, description = "Not a namespace or object name", body = ErrorBody),
+        (status = 401, description = "No valid session", body = ErrorBody),
+        (status = 404, description = "Absent, or refused by the apiserver", body = ErrorBody),
+        (status = 503, description = "The apiserver does not answer", body = ErrorBody),
+    ),
+    security(("session" = []))
+)]
+pub async fn get_component_build(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Path((namespace, name)): Path<(String, String)>,
+) -> Result<Json<ProjectBuild>, ApiError> {
+    if !dns(&namespace, 63, false) || !dns(&name, 253, true) {
+        return Err(ApiError::BadRequest);
     }
-    client
-        .get_component(&state.public_namespace, &copy)
-        .await
-        .map(|c| Json(Project::from(&c).eol(state.show_eol)))
-        .map_err(|e| ApiError::from_kube(&e))
+    let client = client(&state, &viewer)?;
+    read_build(&client, &state.public_namespace, &namespace, &name)
+        .await?
+        .map(Json)
+        .ok_or(ApiError::NotFound)
 }
 
 #[cfg(test)]
@@ -579,6 +719,7 @@ mod tests {
                 }],
                 visibility: Visibility::Team,
                 shared_with: vec!["mobile".into()],
+                tabs: Default::default(),
             },
         );
         c.metadata.namespace = Some("team-weebo".into());
@@ -717,6 +858,44 @@ mod tests {
         assert_eq!(Project::from(&copy).namespace, "team-weebo");
         copy.metadata.labels = Some([(LABEL_SOURCE.to_owned(), "team-x.y".to_owned())].into());
         assert_eq!(summary(&copy, false).namespace, "catalog-public");
+    }
+
+    /// T7: whatever reached a `CatalogBuild`, a status name is text and
+    /// only an https link leaves the API; a refusal of the forge says so.
+    #[test]
+    fn a_build_tab_passes_text_and_https_links_only() {
+        let mut b = CatalogBuild::new(
+            "component.weebodevimage",
+            catalog_api::CatalogBuildSpec {
+                target: catalog_api::TabTarget {
+                    kind: TargetKind::Component,
+                    namespace: "team-weebo".into(),
+                    name: "weebodevimage".into(),
+                },
+            },
+        );
+        b.status = Some(catalog_api::CatalogBuildStatus {
+            statuses: vec![catalog_api::CommitStatus {
+                name: "<script>alert(1)</script>".into(),
+                state: StatusState::Failure,
+                lint: false,
+                date: None,
+                link: Some("javascript:alert(1)".into()),
+            }],
+            conditions: vec![Condition {
+                type_: reason::FORGE_PERMISSION_MISSING.into(),
+                status: "True".into(),
+                reason: reason::FORGE_PERMISSION_MISSING.into(),
+                message: String::new(),
+                last_transition_time: None,
+            }],
+            ..catalog_api::CatalogBuildStatus::default()
+        });
+        let p = ProjectBuild::from(&b);
+        assert_eq!(p.statuses[0].name, "<script>alert(1)</script>");
+        assert_eq!(p.statuses[0].link, None);
+        assert_eq!(p.statuses[0].state, BuildState::Failure);
+        assert!(p.permission_missing);
     }
 
     /// RFC 0007 §7.3: namespace and name are DNS names before any relay.

@@ -4,15 +4,19 @@
 //   #/briques                                 → the bricks
 //   #/workspaces/<name>                       → one of my workspaces
 //   #/projets                                 → the projects
-//   #/projets/<namespace>/<name>[/deploiement] → one project, its tab
+//   #/projets/<namespace>/<name>[/build|/deploiement] → one project, its tab
+//   #/briques/<namespace>/<name>[/build]      → one brick, its tab
 //   #/teams/<team>/a-faire                    → what a team has to do
 
-export type Tab = "code" | "deploiement";
+/** In the order of RFC 0008 §4.2: Code, Build, Déploiement. */
+export type Tab = "code" | "build" | "deploiement";
+export type BrickTab = "deploiement" | "build";
 
 export type Route =
   | { page: "home" }
   | { page: "workspace"; name: string }
   | { page: "bricks" }
+  | { page: "brick"; namespace: string; name: string; tab: BrickTab }
   | { page: "projects" }
   | { page: "project"; namespace: string; name: string; tab: Tab }
   | { page: "todo"; team: string };
@@ -39,11 +43,17 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === "" && parts.length === 1) {
     return { page: "home" };
   }
+  if (parts[0] === "briques" && parts.length >= 3 && parts.length <= 4) {
+    const [, namespace, name, tab] = parts;
+    if (namespace !== undefined && name !== undefined && DNS.test(namespace) && DNS.test(name) && (tab === undefined || tab === "build")) {
+      return { page: "brick", namespace, name, tab: tab ?? "deploiement" };
+    }
+  }
   if (parts[0] !== "projets") {
     return { page: "bricks" };
   }
   const [, namespace, name, tab] = parts;
-  const known = tab === undefined || tab === "code" || tab === "deploiement";
+  const known = tab === undefined || tab === "code" || tab === "build" || tab === "deploiement";
   if (namespace !== undefined && name !== undefined && parts.length <= 4 && known) {
     if (DNS.test(namespace) && DNS.test(name)) {
       return { page: "project", namespace, name, tab: tab ?? "code" };
@@ -55,6 +65,11 @@ export function parseRoute(hash: string): Route {
 export function projectHref(namespace: string, name: string, tab: Tab = "code"): string {
   const base = `#/projets/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
   return tab === "code" ? base : `${base}/${tab}`;
+}
+
+export function brickHref(namespace: string, name: string, tab: BrickTab = "deploiement"): string {
+  const base = `#/briques/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
+  return tab === "deploiement" ? base : `${base}/${tab}`;
 }
 
 export function todoHref(team: string): string {

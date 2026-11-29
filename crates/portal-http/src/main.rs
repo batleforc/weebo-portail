@@ -167,6 +167,7 @@ async fn run(config_path: &str) -> Result<(), String> {
         limiter: Arc::new(AuthLimiter::default()),
         dashboard,
         show_eol: config.catalog.show_eol,
+        platform_namespace: config.catalog.platform_namespace.clone(),
     };
     let app = portal_http::app(state, config.server.static_dir.as_deref());
     let listener = tokio::net::TcpListener::bind(config.server.listen)

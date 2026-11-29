@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import type { Brick } from "../client";
 import { needsAttention, safeHref, sortBricks } from "../bricks";
 import { messages } from "../messages";
+import { brickHref } from "../route";
 import StateMatrix from "./StateMatrix.vue";
 
 const props = defineProps<{ bricks: readonly Brick[] }>();
@@ -69,7 +70,7 @@ const folded = computed(() => attention.value.length > 0 && quiet.value.length >
             scope="row"
             class="name"
           >
-            {{ brick.title }}
+            <a :href="brickHref(brick.namespace, brick.name)">{{ brick.title }}</a>
           </th>
           <td
             class="c-word"

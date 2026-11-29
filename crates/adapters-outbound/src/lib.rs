@@ -12,6 +12,7 @@ pub mod gitlab;
 mod http;
 
 use catalog_application::components::{FileRead, Forge, ForgeFailure};
+use catalog_domain::build::StatusBody;
 use catalog_domain::component::RepoMeta;
 use catalog_domain::slug::Slug;
 use catalog_domain::technologies::RootFile;
@@ -59,6 +60,18 @@ impl Forge for AnyForge {
             Self::Forgejo(f) => f.root_file(slug, rev, file).await,
             Self::Github(f) => f.root_file(slug, rev, file).await,
             Self::Gitlab(f) => f.root_file(slug, rev, file).await,
+        }
+    }
+
+    async fn commit_statuses(
+        &self,
+        slug: &Slug,
+        rev: &str,
+    ) -> Result<Vec<StatusBody>, ForgeFailure> {
+        match self {
+            Self::Forgejo(f) => f.commit_statuses(slug, rev).await,
+            Self::Github(f) => f.commit_statuses(slug, rev).await,
+            Self::Gitlab(f) => f.commit_statuses(slug, rev).await,
         }
     }
 }
@@ -136,13 +149,20 @@ impl ApplicationSource for ArgoApplications {
         let mut params = ListParams::default().limit(PAGE);
         loop {
             let page = self.api.list(&params).await.map_err(port)?;
-            views.extend(page.items.iter().map(|app| ApplicationView {
-                name: app.name_any(),
-                namespace: app.namespace().unwrap_or_default(),
-                repo_urls: repo_urls(app),
-                labels: app.labels().clone(),
-                sync: status_field(app, "sync"),
-                health: status_field(app, "health"),
+            views.extend(page.items.iter().map(|app| {
+                ApplicationView {
+                    name: app.name_any(),
+                    namespace: app.namespace().unwrap_or_default(),
+                    repo_urls: repo_urls(app),
+                    project: app
+                        .data
+                        .pointer("/spec/project")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned),
+                    labels: app.labels().clone(),
+                    sync: status_field(app, "sync"),
+                    health: status_field(app, "health"),
+                }
             }));
             match page.metadata.continue_.filter(|c| !c.is_empty()) {
                 Some(token) => params = params.continue_token(&token),
@@ -196,6 +216,7 @@ impl CatalogStore for KubeCatalog {
                 ..ObjectMeta::default()
             },
             spec: brick.spec.clone(),
+            status: None,
         };
         self.resources(brick.placement)
             .patch(

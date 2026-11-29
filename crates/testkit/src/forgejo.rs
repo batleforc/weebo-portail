@@ -11,6 +11,8 @@
 //! | `x/private` | 401 · `x/denied` 403 · `x/quota` 403 + `x-ratelimit-remaining: 0` |
 //! | `x/busy` | 429 · `x/broken` 502 · `x/moved` 302 · `x/badbranch` `default_branch: ../../admin` |
 //! | `batleforc-org/WeeboDevImage` root files (RFC 0008 phase 2) | `mise.lock` (weebo-base's [R1]) and `Containerfile` at commit `a1b2c3…`; the others 404 |
+//! | `batleforc-org/WeeboDevImage` statuses (RFC 0008 phase 3) | the combined status at `a1b2c3…`: `build` failing, `clippy`, `audit` |
+//! | `x/denied/…` | 403 (a statuses read refused) |
 //! | anything else | 404 |
 #![expect(
     clippy::unwrap_used,
@@ -30,9 +32,12 @@ const DESCRIPTOR: &str = include_str!("../fixtures/forgejo/catalog-info.yaml");
 const DESCRIPTOR_MOBILE: &str = include_str!("../fixtures/forgejo/catalog-info-mobile.yaml");
 const NOT_FOUND: &str = include_str!("../fixtures/forgejo/not-found.json");
 const UNAUTHORIZED: &str = include_str!("../fixtures/forgejo/unauthorized.json");
+/// RFC 0008 phase 3: the combined status of [`HEAD`].
+pub const STATUSES: &str = include_str!("../fixtures/forgejo/statuses.json");
 /// RFC 0008 phase 2: weebo-base's `mise.lock` [R1] and a `Containerfile`.
 pub const MISE_LOCK: &str = include_str!("../../domain/tests/fixtures/weebo-base.mise.lock");
 pub const CONTAINERFILE: &str = "FROM rust:1.98-slim-bookworm AS build\nFROM rust:latest\n";
+const IMAGE_LOWER: &str = "batleforc-org/weebodevimage";
 /// The head commit of `branch.json`.
 pub const HEAD: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 
@@ -77,6 +82,17 @@ async fn recorded(State(forge): State<RecordedForgejo>, req: Request) -> Respons
         .path()
         .trim_start_matches("/api/v1/repos/")
         .to_owned();
+    // Forgejo matches owner and repository whatever their case (a clone
+    // URL is read in lower case, RFC 0007 §4.2).
+    let path = match path.get(..IMAGE_LOWER.len()) {
+        Some(p) if p.eq_ignore_ascii_case(IMAGE_LOWER) => {
+            format!(
+                "batleforc-org/WeeboDevImage{}",
+                path.get(IMAGE_LOWER.len()..).unwrap_or_default()
+            )
+        }
+        _ => path,
+    };
     let query = req.uri().query().unwrap_or_default().to_owned();
     forge
         .seen
@@ -110,6 +126,10 @@ async fn recorded(State(forge): State<RecordedForgejo>, req: Request) -> Respons
         "batleforc-org/WeeboDevImage/raw/Containerfile" if query == format!("ref={HEAD}") => {
             CONTAINERFILE.into_response()
         }
+        p if p == format!("batleforc-org/WeeboDevImage/commits/{HEAD}/status") => {
+            json(StatusCode::OK, STATUSES)
+        }
+        p if p.starts_with("x/denied/") => json(StatusCode::FORBIDDEN, UNAUTHORIZED),
         "x/private" => json(StatusCode::UNAUTHORIZED, UNAUTHORIZED),
         "x/quota" => (
             StatusCode::FORBIDDEN,

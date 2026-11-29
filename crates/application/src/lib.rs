@@ -232,6 +232,7 @@ mod tests {
             name: name.into(),
             namespace: "argocd".into(),
             repo_urls: Vec::new(),
+            project: None,
             labels,
             sync: None,
             health: None,

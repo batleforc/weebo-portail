@@ -75,6 +75,8 @@ pub struct AppState {
     /// 0008 phase 2); off, the support of each technology and
     /// `runtime-eol` are left out.
     pub show_eol: bool,
+    /// `[catalog] platform_namespace`: the Builds of the global bricks.
+    pub platform_namespace: String,
 }
 
 /// `/api/v1` and `/auth`, and the spec they describe.
@@ -86,6 +88,9 @@ pub fn app_router() -> (axum::Router<AppState>, utoipa::openapi::OpenApi) {
         .routes(routes!(routes::api::list_resources))
         .routes(routes!(routes::projects::list_components))
         .routes(routes!(routes::projects::get_component))
+        .routes(routes!(routes::projects::get_component_build))
+        .routes(routes!(routes::api::get_resource))
+        .routes(routes!(routes::workspaces::get_dashboard))
         .routes(routes!(routes::teams::team_todo))
         .routes(routes!(routes::workspaces::list_workspaces))
         .routes(routes!(routes::workspaces::get_workspace));
