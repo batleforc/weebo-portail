@@ -911,6 +911,7 @@ flowchart LR
 | 22 | Les teams sont-elles secrètes dans l'offre ? | **Non : `status.teams[]` lisible par tout utilisateur connecté, accepté (T8).** Relecture |
 | 23 | Le risque de la phase 2, sur une prémisse corrigée (le refus des admins est fait par le portail ; un portail compromis obtient des jetons complets, qui peuvent poser une clé SSH durable [R23]) ? | **L'application OAuth2 reste la voie**, en connaissance de cause, avec les prérequis du §13 (comptes admin séparés, jetons de 5 min, `INVALIDATE_REFRESH_TOKENS`). Va dans le sens de la recommandation. Exploitant, 2026-11-29 |
 | 24 | L'écart avec la décision Q26 de la RFC 0007 [R2] ? | **Acté** : Q26 est amendée, un renvoi est écrit dans la RFC 0007. À revoir quand la RFC 0016 de weebo-si [R11] remplacera l'AppProject de `catalog-teams`. Exploitant, 2026-11-29 |
+| 26 | Raccourcir les jetons OAuth2 de Forgejo (T5, §13 : `ACCESS_TOKEN_EXPIRATION_TIME` 300 s, jeton de rafraîchissement court et à usage unique), pour toute l'instance ? | **Non : la durée de vie des jetons n'est jamais raccourcie.** Le bloc `[oauth2]` est retiré de weebo-si ; Forgejo garde ses valeurs par défaut. Retire un prérequis de la décision 23 ; le risque résiduel de T5 et T6 grandit d'autant (un jeton fuité vit plus longtemps), accepté. Exploitant, 2026-11-29 |
 
 ### Still open
 
@@ -1022,6 +1023,11 @@ Phase 2 :
 - §4.4 : l'API des offres renvoie en plus `forgeUrl`, `pullRequests.ready`
   et `login` ; `Viewer` gagne `sub`.
 
+- **Décision 26, durée des jetons** (T5, §13, décision 23) : le bloc
+  `[oauth2]` n'est pas posé dans weebo-si (retiré en `ad79351a`) ; les
+  jetons OAuth2 de Forgejo gardent leur durée par défaut. Les autres
+  mitigations de T5 tiennent ; son risque résiduel grandit.
+
 Phase 3 :
 
 - Sans `ForgejoUser` pour la personne, le rendu répond 409
@@ -1061,7 +1067,7 @@ trouvé alors s'ajoute ici.
 | T2 | `a_team_that_is_not_yours_is_refused_before_any_read` ; la revérification entre le clic et le retour de Forgejo est écrite mais **pas testée** |
 | T3 | `every_shipped_offer_matches_its_crd`, `the_gate_refuses_a_broken_offer`, `closed_and_forged_offers_are_refused` |
 | T4 | `hostile_values_never_shape_the_yaml` ; cible de fuzz `selfservice_render` |
-| T5 | `the_pull_request_is_opened_under_the_person_and_the_token_never_leaks`, `only_https_forges` ; les réglages `[oauth2]` sont écrits dans weebo-si, non appliqués |
+| T5 | `the_pull_request_is_opened_under_the_person_and_the_token_never_leaks`, `only_https_forges` ; les réglages `[oauth2]` de la mitigation ne sont pas posés (décision 26) |
 | T6 | `admins_unknown_admins_and_other_logins_are_refused_before_any_write` ; risque résiduel inchangé (décision 23) |
 | T7 | `the_origin_guard_refuses_cross_site_posts`, `the_origin_guard_wants_json_and_our_origin` |
 | T8 | accepté, sans test |

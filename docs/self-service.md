@@ -292,9 +292,9 @@ chemins. L'URI de retour est `{public_url}/auth/forgejo/callback`. Le CA de
 Forgejo est celui de `[auth] ca_file` (même CA interne que Dex). Aucun droit
 n'est ajouté au portail ; la politique réseau laisse déjà passer Traefik.
 
-Prérequis weebo-si (écrits, non appliqués) : `[oauth2]` de Forgejo
-(`ACCESS_TOKEN_EXPIRATION_TIME = 300`, `REFRESH_TOKEN_EXPIRATION_TIME = 1`
-heure, `INVALIDATE_REFRESH_TOKENS = true`), le `ForgejoOAuth2Application`
+Prérequis weebo-si (écrits, non appliqués ; les jetons OAuth2 de Forgejo
+gardent leur durée par défaut, RFC 0010 décision 26) : le
+`ForgejoOAuth2Application`
 `portal-forgejo-oauth` (client confidentiel, une seule URI de retour,
 propriétaire `ForgejoUser` nommé), la règle de `ForgejoNamespacePolicy` qui
 autorise le namespace du portail pour ce kind, et les valeurs du portail.
