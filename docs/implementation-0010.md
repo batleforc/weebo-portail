@@ -15,7 +15,7 @@ déployé sur le SI.
 | weebo-operator-kit | `main`, tag `v0.34.0` (`Rule::patterned`, `pattern_matches`) |
 | weebo-forgejo | `main`, tag `v0.12.1` publié (`v0.12.0` : image `-static` seule) |
 | weebo-authentik, weebo-batlehub, weebo-angos, weebo-openbao, weebo-stalwart, weebo-si-hardening | `main`, kit `v0.34.0` |
-| weebo-si | branche `feat/portal-catalog` (`67af4a3a`) ; **fusionner dans `develop` déploie** |
+| weebo-si | `develop` = `67af4a3a` depuis le 2026-11-29 : déploiement parti, fonctions éteintes, synchro non observée |
 
 Publier une version : `docs/release.md`.
 
@@ -120,8 +120,10 @@ sur le chart weebo-forgejo `0.12.1`.
    `FORGEJO_TOKEN` par l'ExternalSecret, la création des dépôts de team ; si
    `weebo` ou `mobile` existe déjà dans Forgejo, voir si l'opérateur
    l'adopte. 
-4. Fusionner `feat/portal-catalog` dans `develop` = déploiement, tout
-   éteint ; accord de l'exploitant requis. Puis allumer lot par lot
+4. **Fusionné dans `develop` le 2026-11-29** (`67af4a3a`, avance rapide,
+   accord de l'exploitant) : le déploiement est parti, tout éteint. La
+   synchro d'Argo CD n'a pas été observée (pas de contexte kubectl dans la
+   session). Reste à allumer lot par lot
    (`docs/rapport-nuit.md`), jusqu'au self-service phases 1, 2, 3
    (`forgejoOrganizations.enabled`, `teams.<team>.members`, l'offre).
 5. Au déploiement : faire les observations du §6.P de la RFC 0010 et
