@@ -36,5 +36,37 @@ export function phraseOf(check: ProjectCheck): { text: string; gesture?: string 
         return a.ok;
     }
   }
-  return { text: check.reason };
+  return workspacePhrase(check) ?? { text: check.reason };
+}
+
+/** The personal checks of a workspace (RFC 0009 §4.2). */
+function workspacePhrase(check: ProjectCheck): { text: string; gesture?: string } | undefined {
+  const w = messages.checks.workspace;
+  switch (`${check.name}/${check.reason}`) {
+    case "workspace-failed/Failed":
+      return w.failed;
+    case "workspace-failed/NotFailed":
+      return w.notFailed;
+    case "workspace-dormant/Dormant":
+      return w.dormant;
+    case "workspace-dormant/NoDate":
+      return w.noDate;
+    case "workspace-dormant/Recent":
+      return w.recent;
+    case "workspace-dormant/NotStopped":
+      return w.notStopped;
+    case "workspace-contract/Outdated":
+      return w.outdated;
+    case "workspace-contract/Current":
+      return w.current;
+    case "workspace-contract/Unknown":
+    case "workspace-contract/NotWritten":
+      return w.contractUnknown;
+  }
+  return undefined;
+}
+
+/** A diagnostic's sentence and gesture; an unknown one says its (English) name. */
+export function diagnosticOf(name: string): { text: string; gesture?: string; known: boolean } {
+  return name === "volume-mount-failed" ? { ...messages.diagnostics[name], known: true } : { text: name, known: false };
 }

@@ -25,10 +25,12 @@ use catalog_api::{Component, Resource};
 use k8s_openapi::api::authorization::v1::{
     SelfSubjectRulesReview, SelfSubjectRulesReviewSpec, SubjectRulesReviewStatus,
 };
-use k8s_openapi::api::core::v1::ConfigMap;
+use k8s_openapi::api::core::v1::{ConfigMap, Event};
 use kube::api::{Api, ListParams, ObjectList, PostParams};
 use portal_auth::Viewer;
 use secrecy::SecretString;
+
+use crate::dashboard::DevWorkspace;
 
 /// One page of a list (RFC 0007 §4.4).
 pub const PAGE: u32 = 100;
@@ -135,5 +137,45 @@ impl KubeClient {
             .create(&PostParams::default(), &review)
             .await
             .map(|r| r.status.unwrap_or_default())
+    }
+}
+
+/// The events listed in a workspace namespace, before the 50 most recent
+/// are kept (`dashboard::recent_events`). Events live an hour: a namespace
+/// rarely holds more.
+const EVENT_PAGE: u32 = 250;
+
+/// The workspace reads (RFC 0009 §5.1, threat T4), as the viewer, in the
+/// namespace computed from their token. The token would allow much more in
+/// their namespace (patch, delete, secrets): the limit is here. Phase 1
+/// needs two of the RFC's five reads; `get_usage` (lot 8),
+/// `list_workspace_pods` and `tail_init_log` (lot 9) join with the checks
+/// that guard them.
+///
+/// ```compile_fail
+/// fn escape(c: portal_http::relay::WorkspaceClient) -> kube::Client { c.0 }
+/// ```
+pub struct WorkspaceClient(kube::Client);
+
+impl WorkspaceClient {
+    pub fn for_viewer(source: &dyn ClientSource, viewer: &Viewer) -> Result<Self, ClientError> {
+        source.client_for(viewer).map(Self)
+    }
+
+    /// One page (100) of the `DevWorkspace`s of `namespace`.
+    pub async fn list_devworkspaces(
+        &self,
+        namespace: &str,
+    ) -> Result<ObjectList<DevWorkspace>, kube::Error> {
+        Api::<DevWorkspace>::namespaced(self.0.clone(), namespace)
+            .list(&ListParams::default().limit(PAGE))
+            .await
+    }
+
+    /// One page (250) of the events of `namespace`.
+    pub async fn list_events(&self, namespace: &str) -> Result<ObjectList<Event>, kube::Error> {
+        Api::<Event>::namespaced(self.0.clone(), namespace)
+            .list(&ListParams::default().limit(EVENT_PAGE))
+            .await
     }
 }

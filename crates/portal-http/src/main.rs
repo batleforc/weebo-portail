@@ -89,6 +89,10 @@ async fn run(config_path: &str) -> Result<(), String> {
         return Err("the client secret is empty".into());
     }
     let ca_pem = config.auth.ca_file.as_deref().map(read).transpose()?;
+    let dashboard =
+        portal_http::dashboard::Dashboard::from_config(config.features.dashboard.as_ref())
+            .map_err(|e| e.to_string())?
+            .map(Arc::new);
     let api_url = config
         .kube
         .api_url
@@ -161,6 +165,7 @@ async fn run(config_path: &str) -> Result<(), String> {
         key,
         public_namespace: config.catalog.public_namespace.clone(),
         limiter: Arc::new(AuthLimiter::default()),
+        dashboard,
     };
     let app = portal_http::app(state, config.server.static_dir.as_deref());
     let listener = tokio::net::TcpListener::bind(config.server.listen)

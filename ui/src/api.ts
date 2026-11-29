@@ -1,9 +1,9 @@
 // The portal's API through the generated HeyApi client (weebo-api-contract).
 // Every failure becomes one of a few states the page knows how to show.
 
-import { getComponent, getMe, listComponents, listResources, logout, teamTodo } from "./client";
+import { getComponent, getMe, getWorkspace, listComponents, listResources, listWorkspaces, logout, teamTodo } from "./client";
 import { client } from "./client/client.gen";
-import type { BrickPage, Me, Project, ProjectPage, TeamTodo } from "./client";
+import type { BrickPage, Me, Project, ProjectPage, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
 
 // Same origin: the session cookie travels by itself (HttpOnly, never read here).
 client.setConfig({ baseURL: window.location.origin });
@@ -65,6 +65,25 @@ export async function fetchProject(namespace: string, name: string): Promise<Res
 /** A team's « à faire » page; `notFound` for anyone not in the team. */
 export async function fetchTeamTodo(team: string): Promise<Result<TeamTodo>> {
   const res = await teamTodo({ path: { team } });
+  if (res.data !== undefined) {
+    return { ok: true, value: res.data };
+  }
+  const status = res.response?.status;
+  return { ok: false, failure: failureOf(status === 400 ? 404 : status) };
+}
+
+/** The viewer's workspaces, read in their own namespace with their token. */
+export async function fetchWorkspaces(): Promise<Result<WorkspaceList>> {
+  const res = await listWorkspaces();
+  if (res.data !== undefined) {
+    return { ok: true, value: res.data };
+  }
+  return { ok: false, failure: failureOf(res.response?.status) };
+}
+
+/** One of the viewer's workspaces; `notFound` for anyone else's. */
+export async function fetchWorkspace(name: string): Promise<Result<WorkspaceDetail>> {
+  const res = await getWorkspace({ path: { name } });
   if (res.data !== undefined) {
     return { ok: true, value: res.data };
   }

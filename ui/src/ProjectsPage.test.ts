@@ -15,7 +15,7 @@ vi.mock("./api", () => api);
 
 const { default: App } = await import("./App.vue");
 
-const me: Me = { email: "max@weebo.internal", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z" };
+const me: Me = { email: "max@weebo.internal", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: false };
 
 function summary(name: string, over: Partial<ProjectSummary> = {}): ProjectSummary {
   return { namespace: "team-weebo", name, team: "weebo", ready: true, reason: "Ready", forges: ["forgejo"], shared: false, ...over };

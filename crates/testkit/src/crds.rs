@@ -17,6 +17,8 @@ pub enum CrdError {
     Json(#[from] serde_json::Error),
     #[error("{0} never became served")]
     NotServed(String),
+    #[error("a CRD fixture: {0}")]
+    Yaml(#[from] serde_saphyr::Error),
 }
 
 /// Installs one schemaless CRD and waits until it is served.
@@ -41,10 +43,21 @@ pub async fn install(
             }]
         }
     }))?;
+    serve(admin, &crd, group, "v1alpha1", kind).await
+}
+
+/// Creates `crd` and waits until `group/version` `kind` is served.
+async fn serve(
+    admin: &Client,
+    crd: &CustomResourceDefinition,
+    group: &str,
+    version: &str,
+    kind: &str,
+) -> Result<(), CrdError> {
     Api::<CustomResourceDefinition>::all(admin.clone())
-        .create(&PostParams::default(), &crd)
+        .create(&PostParams::default(), crd)
         .await?;
-    let ar = ApiResource::from_gvk(&GroupVersionKind::gvk(group, "v1alpha1", kind));
+    let ar = ApiResource::from_gvk(&GroupVersionKind::gvk(group, version, kind));
     let api: Api<DynamicObject> = Api::all_with(admin.clone(), &ar);
     for _ in 0..100 {
         if api.list(&ListParams::default()).await.is_ok() {
@@ -53,6 +66,22 @@ pub async fn install(
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     Err(CrdError::NotServed(kind.to_owned()))
+}
+
+/// The DevWorkspace Operator's `DevWorkspace` (`workspace.devfile.io/v1alpha2`),
+/// from the reduced copy in `fixtures/crd/` (typed status, status subresource).
+pub async fn install_devworkspace(admin: &Client) -> Result<(), CrdError> {
+    let crd: CustomResourceDefinition = serde_saphyr::from_str(include_str!(
+        "../fixtures/crd/devworkspaces.workspace.devfile.io.yaml"
+    ))?;
+    serve(
+        admin,
+        &crd,
+        "workspace.devfile.io",
+        "v1alpha2",
+        "DevWorkspace",
+    )
+    .await
 }
 
 /// `WeeboSiUser`, `WeeboSiTeam` (cluster-wide) and `ForgejoRepository`.

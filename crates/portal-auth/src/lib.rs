@@ -14,6 +14,9 @@ pub use verify::{AuthError, Verifier, VerifierConfig};
 /// token, and only it can make a Kubernetes client (portal-http).
 pub struct Viewer {
     pub email: String,
+    /// `preferred_username`, the claim Che names workspace namespaces by
+    /// (RFC 0009 §4.1); absent when Dex did not send it.
+    pub username: Option<String>,
     pub groups: Vec<String>,
     /// `exp` of the token, Unix seconds: the session ends with it.
     pub expires_at: i64,
@@ -21,9 +24,16 @@ pub struct Viewer {
 }
 
 impl Viewer {
-    pub(crate) fn new(email: String, groups: Vec<String>, expires_at: i64, token: Secret) -> Self {
+    pub(crate) fn new(
+        email: String,
+        username: Option<String>,
+        groups: Vec<String>,
+        expires_at: i64,
+        token: Secret,
+    ) -> Self {
         Self {
             email,
+            username,
             groups,
             expires_at,
             token,

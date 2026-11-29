@@ -48,6 +48,7 @@ pub struct VerifierConfig {
 #[derive(Deserialize)]
 struct Claims {
     email: String,
+    preferred_username: Option<String>,
     #[serde(default)]
     groups: Vec<String>,
     exp: i64,
@@ -115,6 +116,7 @@ impl Verifier {
         }
         Ok(Viewer::new(
             claims.email,
+            claims.preferred_username,
             claims.groups,
             claims.exp,
             Secret::new(token),

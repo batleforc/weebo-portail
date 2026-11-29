@@ -67,6 +67,17 @@ portal:
     caKey: ca.crt
   kube:
     apiUrl: https://kubernetes.default.svc
+  # RFC 0009: the dashboard, read with each user's token in their own
+  # workspace namespace (`{username}` is the token's preferred_username).
+  # Off: the home page stays the catalog. No right is added to the portal.
+  dashboard:
+    enabled: false
+    workspaceNamespace: "dev-ws-{username}"
+    # The button leads to this host only (https).
+    cheUrl: https://cde.dev.weebo.poc
+    dormantAfter: 30d
+    volumeWatch: 0.85
+    logTailLines: 200
   logLevel: info
   resources:
     requests: { cpu: 10m, memory: 32Mi }

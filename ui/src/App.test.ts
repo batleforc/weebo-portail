@@ -12,7 +12,7 @@ vi.mock("./api", () => api);
 
 const { default: App } = await import("./App.vue");
 
-const me: Me = { email: "dev@example.com", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z" };
+const me: Me = { email: "dev@example.com", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: false };
 
 function brick(name: string, sync: string, health: string, link?: string): Brick {
   return { name, title: name, owner: "weebo_moderator", sync, health, link: link ?? `https://argo.weebo.poc/applications/argocd/${name}` };

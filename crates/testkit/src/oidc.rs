@@ -89,6 +89,8 @@ impl FakeIssuer {
             "exp": now() + 3600,
             "iat": now(),
             "email": email,
+            // Dex sends it with the `profile` scope; here, the e-mail's local part.
+            "preferred_username": email.split('@').next().unwrap_or(email),
             "groups": groups,
         })
     }

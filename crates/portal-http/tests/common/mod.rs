@@ -47,6 +47,29 @@ pub struct Portal {
 }
 
 pub async fn portal(issuer: FakeIssuer, clients: TestClients) -> Portal {
+    portal_with(issuer, clients, None).await
+}
+
+/// `[features.dashboard]` as the chart renders it, `che_url` on `cde.dev.weebo.poc`.
+pub fn dashboard() -> portal_http::dashboard::Dashboard {
+    let config = portal_http::config::DashboardConfig {
+        enabled: true,
+        workspace_namespace: "dev-ws-{username}".into(),
+        che_url: "https://cde.dev.weebo.poc".into(),
+        dormant_after: "30d".into(),
+        volume_watch: 0.85,
+        log_tail_lines: 200,
+    };
+    portal_http::dashboard::Dashboard::from_config(Some(&config))
+        .unwrap()
+        .unwrap()
+}
+
+pub async fn portal_with(
+    issuer: FakeIssuer,
+    clients: TestClients,
+    dashboard: Option<portal_http::dashboard::Dashboard>,
+) -> Portal {
     let oidc = Oidc::discover(OidcConfig {
         issuer: issuer.url().to_owned(),
         client_id: CLIENT_ID.into(),
@@ -64,6 +87,7 @@ pub async fn portal(issuer: FakeIssuer, clients: TestClients) -> Portal {
         key: key.clone(),
         public_namespace: "catalog-public".into(),
         limiter: Arc::new(AuthLimiter::default()),
+        dashboard: dashboard.map(Arc::new),
     };
     Portal {
         app: portal_http::app(state, None),

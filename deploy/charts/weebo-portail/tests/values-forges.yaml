@@ -12,3 +12,7 @@ operator:
   forgejoCr:
     enabled: true
     forge: forgejo
+# RFC 0009: the dashboard on (no right added to the portal: same assertions).
+portal:
+  dashboard:
+    enabled: true

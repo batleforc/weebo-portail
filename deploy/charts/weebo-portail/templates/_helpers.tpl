@@ -78,4 +78,14 @@ ca_file = "/run/kube/ca.crt"
 
 [catalog]
 public_namespace = {{ .Values.catalog.publicNamespace | quote }}
+{{- with .Values.portal.dashboard }}
+
+[features.dashboard]
+enabled = {{ .enabled }}
+workspace_namespace = {{ .workspaceNamespace | quote }}
+che_url = {{ .cheUrl | quote }}
+dormant_after = {{ .dormantAfter | quote }}
+volume_watch = {{ .volumeWatch }}
+log_tail_lines = {{ .logTailLines | int }}
+{{- end }}
 {{- end }}

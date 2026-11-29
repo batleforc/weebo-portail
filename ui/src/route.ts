@@ -1,6 +1,8 @@
 // Hash routes: the server serves files only, so the page reads its place
 // from `location.hash` (no history fallback to configure).
-//   (none), #/briques                         → the bricks
+//   (none)                                    → home: the dashboard if on, else the bricks
+//   #/briques                                 → the bricks
+//   #/workspaces/<name>                       → one of my workspaces
 //   #/projets                                 → the projects
 //   #/projets/<namespace>/<name>[/deploiement] → one project, its tab
 //   #/teams/<team>/a-faire                    → what a team has to do
@@ -8,6 +10,8 @@
 export type Tab = "code" | "deploiement";
 
 export type Route =
+  | { page: "home" }
+  | { page: "workspace"; name: string }
   | { page: "bricks" }
   | { page: "projects" }
   | { page: "project"; namespace: string; name: string; tab: Tab }
@@ -25,6 +29,15 @@ export function parseRoute(hash: string): Route {
     if (team !== undefined && TEAM.test(team)) {
       return { page: "todo", team };
     }
+  }
+  if (parts[0] === "workspaces" && parts.length === 2) {
+    const name = parts[1];
+    if (name !== undefined && DNS.test(name)) {
+      return { page: "workspace", name };
+    }
+  }
+  if (parts[0] === "" && parts.length === 1) {
+    return { page: "home" };
   }
   if (parts[0] !== "projets") {
     return { page: "bricks" };
@@ -46,4 +59,8 @@ export function projectHref(namespace: string, name: string, tab: Tab = "code"):
 
 export function todoHref(team: string): string {
   return `#/teams/${encodeURIComponent(team)}/a-faire`;
+}
+
+export function workspaceHref(name: string): string {
+  return `#/workspaces/${encodeURIComponent(name)}`;
 }

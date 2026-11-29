@@ -182,6 +182,139 @@
         ]
       }
     },
+    "/api/v1/me/workspaces": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "The viewer's workspaces, read in their own namespace with their token",
+        "operationId": "list_workspaces",
+        "responses": {
+          "200": {
+            "description": "The viewer's workspaces; empty without a workspace namespace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The dashboard is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The apiserver does not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/workspaces/{name}": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "One of the viewer's workspaces: state, raw message, diagnostics, what the hardening wrote and what the devfile asks for",
+        "operationId": "get_workspace",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The workspace's name, in the viewer's own namespace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not an object name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not one of the viewer's workspaces, or the dashboard is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The apiserver does not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/resources": {
       "get": {
         "tags": [
@@ -494,6 +627,35 @@
           "ok"
         ]
       },
+      "Diagnostic": {
+        "type": "object",
+        "description": "A named failure: the page says its sentence **above** `raw`, never in\nits place (§4.2). It triggers nothing (threat T6).",
+        "required": [
+          "name",
+          "source",
+          "raw"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "`volume-mount-failed`."
+          },
+          "raw": {
+            "type": "string",
+            "description": "The text it was recognised in, as the cluster wrote it."
+          },
+          "source": {
+            "$ref": "#/components/schemas/DiagnosticSource"
+          }
+        }
+      },
+      "DiagnosticSource": {
+        "type": "string",
+        "enum": [
+          "message",
+          "event"
+        ]
+      },
       "ErrorBody": {
         "type": "object",
         "description": "The body of every error.",
@@ -533,9 +695,14 @@
         "required": [
           "email",
           "groups",
-          "expiresAt"
+          "expiresAt",
+          "dashboard"
         ],
         "properties": {
+          "dashboard": {
+            "type": "boolean",
+            "description": "`[features.dashboard]` is on: the home page is the dashboard."
+          },
           "email": {
             "type": "string"
           },
@@ -548,6 +715,29 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "OpenKind": {
+        "type": "string",
+        "enum": [
+          "ide",
+          "start"
+        ]
+      },
+      "OpenLink": {
+        "type": "object",
+        "description": "The button: always to Che's host (threat T8).",
+        "required": [
+          "url",
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/OpenKind"
+          },
+          "url": {
+            "type": "string"
           }
         }
       },
@@ -889,6 +1079,36 @@
           }
         }
       },
+      "Requested": {
+        "type": "object",
+        "description": "What the devfile asks for; what was granted is the hardening's to write\n(H4), not the portal's to guess.",
+        "required": [
+          "networkProfiles",
+          "teamTools",
+          "endpointAccess"
+        ],
+        "properties": {
+          "endpointAccess": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The access keys of its endpoints."
+          },
+          "networkProfiles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "teamTools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "TeamTodo": {
         "type": "object",
         "required": [
@@ -946,6 +1166,184 @@
             ]
           }
         }
+      },
+      "Workspace": {
+        "type": "object",
+        "description": "One workspace of the viewer.",
+        "required": [
+          "name",
+          "state",
+          "checks",
+          "diagnostics",
+          "open"
+        ],
+        "properties": {
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectCheck"
+            },
+            "description": "`workspace-failed`, `workspace-dormant`, `workspace-contract`.\nPersonal: in no project's health (§4.2)."
+          },
+          "diagnostics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Diagnostic"
+            }
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The cluster's message, as is (shown to its owner only, threat T10)."
+          },
+          "name": {
+            "type": "string"
+          },
+          "open": {
+            "$ref": "#/components/schemas/OpenLink"
+          },
+          "phase": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`status.phase` as the operator wrote it."
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last change known (conditions, Che's timestamp), RFC 3339."
+          },
+          "state": {
+            "$ref": "#/components/schemas/WorkspaceState"
+          }
+        }
+      },
+      "WorkspaceDetail": {
+        "type": "object",
+        "required": [
+          "workspace",
+          "namespace",
+          "requested",
+          "events"
+        ],
+        "properties": {
+          "contractReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`hardening.weebo.io/devfile-contract-reason`; the verdict is the\n`workspace-contract` check."
+          },
+          "dwocPin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`hardening.weebo.io/dwoc-pin`, as written."
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceEvent"
+            },
+            "description": "The recent events about its pods, most recent first."
+          },
+          "imageRewrite": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`hardening.weebo.io/image-rewrite`, as written."
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "requested": {
+            "$ref": "#/components/schemas/Requested"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        }
+      },
+      "WorkspaceEvent": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`Normal`, `Warning`."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "WorkspaceList": {
+        "type": "object",
+        "required": [
+          "cheUrl",
+          "items",
+          "truncated"
+        ],
+        "properties": {
+          "cheUrl": {
+            "type": "string",
+            "description": "Che, for the « Ouvrir Che » link of an empty block."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Workspace"
+            },
+            "description": "Empty too when the viewer has no workspace namespace."
+          },
+          "namespace": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The namespace read; absent when the token's username gives none\n(nothing was read)."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More than one page (100) of workspaces."
+          }
+        }
+      },
+      "WorkspaceState": {
+        "type": "string",
+        "description": "A workspace's state, in words on the page.",
+        "enum": [
+          "running",
+          "starting",
+          "stopping",
+          "stopped",
+          "failed",
+          "unknown"
+        ]
       }
     },
     "securitySchemes": {
@@ -964,6 +1362,10 @@
     {
       "name": "catalog",
       "description": "Le catalogue, lu avec le jeton de l'appelant"
+    },
+    {
+      "name": "dashboard",
+      "description": "Mes workspaces, lus dans mon namespace avec mon jeton"
     }
   ]
 }

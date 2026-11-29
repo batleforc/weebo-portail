@@ -21,6 +21,8 @@ pub struct Me {
     pub groups: Vec<String>,
     /// When the session ends (the token's expiry), RFC 3339.
     pub expires_at: String,
+    /// `[features.dashboard]` is on: the home page is the dashboard.
+    pub dashboard: bool,
 }
 
 /// A platform brick of `catalog-public`.
@@ -97,7 +99,7 @@ impl From<&Resource> for Brick {
     ),
     security(("session" = []))
 )]
-pub async fn get_me(viewer: Viewer) -> Result<Json<Me>, ApiError> {
+pub async fn get_me(State(state): State<AppState>, viewer: Viewer) -> Result<Json<Me>, ApiError> {
     let expires_at = Timestamp::from_second(viewer.expires_at)
         .map_err(|_| ApiError::Internal)?
         .to_string();
@@ -105,6 +107,7 @@ pub async fn get_me(viewer: Viewer) -> Result<Json<Me>, ApiError> {
         email: viewer.email,
         groups: viewer.groups,
         expires_at,
+        dashboard: state.dashboard.is_some(),
     }))
 }
 

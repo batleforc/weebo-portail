@@ -1,8 +1,11 @@
 import { expect, test } from "vitest";
-import { parseRoute, projectHref, todoHref } from "./route";
+import { parseRoute, projectHref, todoHref, workspaceHref } from "./route";
 
 test("hash routes", () => {
-  expect(parseRoute("")).toEqual({ page: "bricks" });
+  expect(parseRoute("")).toEqual({ page: "home" });
+  expect(parseRoute("#/")).toEqual({ page: "home" });
+  expect(parseRoute("#/workspaces/weebo-si")).toEqual({ page: "workspace", name: "weebo-si" });
+  expect(workspaceHref("weebo-si")).toBe("#/workspaces/weebo-si");
   expect(parseRoute("#/briques")).toEqual({ page: "bricks" });
   expect(parseRoute("#/projets")).toEqual({ page: "projects" });
   expect(parseRoute("#/projets/team-weebo/weebodevimage")).toEqual({
@@ -28,6 +31,9 @@ test("a path that is not a DNS name is no project, nor a team", () => {
     expect(parseRoute(bad)).toEqual({ page: "projects" });
   }
   for (const bad of ["#/teams/Weebo/a-faire", "#/teams/a.b/a-faire", "#/teams/weebo", `#/teams/${"a".repeat(59)}/a-faire`]) {
+    expect(parseRoute(bad)).toEqual({ page: "bricks" });
+  }
+  for (const bad of ["#/workspaces/../x", "#/workspaces/Mine", "#/workspaces/a/b", "#/workspaces/"]) {
     expect(parseRoute(bad)).toEqual({ page: "bricks" });
   }
 });

@@ -3,6 +3,7 @@
 //! the spec (`app_router`).
 
 pub mod config;
+pub mod dashboard;
 pub mod error;
 mod limit;
 pub mod relay;
@@ -40,6 +41,7 @@ use crate::relay::ClientSource;
     tags(
         (name = "session", description = "Connexion par Dex, session"),
         (name = "catalog", description = "Le catalogue, lu avec le jeton de l'appelant"),
+        (name = "dashboard", description = "Mes workspaces, lus dans mon namespace avec mon jeton"),
     ),
     modifiers(&SecurityAddon),
 )]
@@ -67,6 +69,8 @@ pub struct AppState {
     pub key: Key,
     pub public_namespace: String,
     pub limiter: Arc<AuthLimiter>,
+    /// `[features.dashboard]`; `None`: off, the home page stays the catalog.
+    pub dashboard: Option<Arc<dashboard::Dashboard>>,
 }
 
 /// `/api/v1` and `/auth`, and the spec they describe.
@@ -78,7 +82,9 @@ pub fn app_router() -> (axum::Router<AppState>, utoipa::openapi::OpenApi) {
         .routes(routes!(routes::api::list_resources))
         .routes(routes!(routes::projects::list_components))
         .routes(routes!(routes::projects::get_component))
-        .routes(routes!(routes::teams::team_todo));
+        .routes(routes!(routes::teams::team_todo))
+        .routes(routes!(routes::workspaces::list_workspaces))
+        .routes(routes!(routes::workspaces::get_workspace));
     let auth = OpenApiRouter::new()
         .routes(routes!(routes::auth::login))
         .routes(routes!(routes::auth::callback))

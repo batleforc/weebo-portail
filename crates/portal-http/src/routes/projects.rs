@@ -299,7 +299,7 @@ pub(crate) fn client(state: &AppState, viewer: &Viewer) -> Result<KubeClient, Ap
 }
 
 /// A refusal (`404`) is an empty answer here; anything else stops the page.
-fn refused_or(err: &kube::Error) -> Result<(), ApiError> {
+pub(crate) fn refused_or(err: &kube::Error) -> Result<(), ApiError> {
     match ApiError::from_kube(err) {
         ApiError::NotFound => Ok(()),
         other => Err(other),

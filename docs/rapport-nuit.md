@@ -24,6 +24,7 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
 | 0 — Socle | vert | `d05e968` | 1,6 Gio |
 | 1 — Briques | vert | `f23bcc0` | 7,1 Gio |
 | 2 — Projets | vert | `53b599c` | 12 Gio (+1,8 Gio `fuzz/target`) |
+| 3 — Santé de base | vert, **non signé** | `b9fefa8` | 13 Gio |
 
 ### Lot 0 — Socle
 
@@ -86,6 +87,20 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
   `catalog-info.yaml`, rien d'autre.
 - Détail : `docs/projets.md`.
 
+### Lot 3 — Santé de base
+
+- Barrière rejouée : verte (`audit` rouge une fois sur le réseau, vert au
+  second essai). Envtest `todo.rs` : la page « à faire » de `weebo` montre
+  `che-user-batleforc-test` en `OutOfSync`/`Degraded` ; un membre de
+  `mobile` reçoit 404.
+- Écarts : seules les Applications Argo CD sont rattachées aux projets ;
+  une Application rattachée reste aussi une brique (la RFC 0007 en veut
+  une facette seulement) ; `CheckProvider` attendu au lot 7 ; la route
+  `todo` suppose le namespace `team-<nom>` ; pas de métrique
+  `catalog_checks` ; raisons `NoAnswer` et `SyncedHealthy` inventées.
+- Rien hors dépôt.
+- Détail : `docs/sante.md`.
+
 ## Gestes du réveil
 
 1. `task image:build TARGET=portal` et `TARGET=operator`, puis
@@ -109,4 +124,8 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
    puis resynchroniser le miroir WeeboDevImage ; onboarder `mobile-test`
    (avec O7, seul `weebo_moderator` se connecte par Dex : à trancher) ;
    observations 2, 3, 5, 6, 7, 8, 10 du §6.P.
-5. Si un commit est noté non signé : `git rebase --signoff -S main`.
+5. Lot 3 : poser le label `catalog.weebo.io/component` sur les Applications
+   qui déploient un projet depuis GitHub (un `repoURL` GitHub ne correspond
+   pas à l'emplacement Forgejo confirmé avant le lot 5) ; voir
+   `#/teams/weebo/a-faire`.
+6. Si un commit est noté non signé : `git rebase --signoff -S main`.

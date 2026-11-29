@@ -1,0 +1,142 @@
+//! RFC 0009 threats T1 and T4, without a cluster: the viewer's client is a
+//! recorder that answers like the apiserver and keeps every request the
+//! portal sends with it.
+//! - T4: the workspace routes send `GET`s only, to the two reads of phase 1
+//!   (`devworkspaces`, `events`), whatever the request;
+//! - T1: only in the namespace computed from the viewer's token, never one
+//!   named by the request; a username that gives no namespace sends nothing;
+//! - the dashboard off: `404`, nothing sent.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "integration test helpers: a panic is a failed test"
+)]
+
+mod common;
+
+use std::convert::Infallible;
+use std::sync::{Arc, Mutex};
+
+use axum::body::Body;
+use axum::http::{Request, Response};
+use common::{TestClients, dashboard, json, portal_with};
+use testkit::oidc::FakeIssuer;
+
+type Seen = Arc<Mutex<Vec<(String, String)>>>;
+
+/// A client whose apiserver records `(method, path?query)` and answers one
+/// `DevWorkspace`, `mine`, and no event.
+fn recorder(seen: Seen) -> kube::Client {
+    let service = tower::service_fn(move |req: Request<kube::client::Body>| {
+        let seen = seen.clone();
+        async move {
+            let path = req.uri().path().to_owned();
+            seen.lock()
+                .unwrap()
+                .push((req.method().to_string(), req.uri().to_string()));
+            let body = if path.ends_with("/devworkspaces") {
+                serde_json::json!({
+                    "apiVersion": "workspace.devfile.io/v1alpha2", "kind": "DevWorkspaceList",
+                    "metadata": {},
+                    "items": [{ "apiVersion": "workspace.devfile.io/v1alpha2", "kind": "DevWorkspace",
+                                "metadata": { "name": "mine", "namespace": "dev-ws-max" },
+                                "spec": { "started": false }, "status": { "phase": "Stopped" } }]
+                })
+            } else {
+                serde_json::json!({ "apiVersion": "v1", "kind": "EventList", "metadata": {}, "items": [] })
+            };
+            Ok::<_, Infallible>(Response::new(Body::from(body.to_string())))
+        }
+    });
+    kube::Client::new(service, "default")
+}
+
+#[tokio::test]
+async fn the_workspace_routes_send_two_gets_in_the_viewers_namespace_only() {
+    let seen: Seen = Arc::default();
+    let mut clients = TestClients::default();
+    clients
+        .0
+        .insert("max@weebo.internal".into(), recorder(seen.clone()));
+    clients
+        .0
+        .insert("Max.Other@weebo.internal".into(), recorder(seen.clone()));
+    let portal = portal_with(FakeIssuer::start().await, clients, Some(dashboard())).await;
+    let max = portal.login("max@weebo.internal", &["weebo_user"]).await;
+
+    let list = json(portal.get("/api/v1/me/workspaces", Some(&max)).await).await;
+    assert_eq!(list["namespace"], "dev-ws-max");
+    assert_eq!(list["items"][0]["name"], "mine");
+    assert_eq!(
+        portal
+            .get("/api/v1/me/workspaces/mine", Some(&max))
+            .await
+            .status(),
+        200
+    );
+    // The request cannot name another namespace: there is no such parameter.
+    for path in [
+        "/api/v1/me/workspaces/theirs?namespace=dev-ws-mobile-test",
+        "/api/v1/me/workspaces?namespace=dev-ws-mobile-test",
+    ] {
+        let status = portal.get(path, Some(&max)).await.status();
+        assert!(status == 404 || status == 200, "{path}: {status}");
+    }
+    for bad in ["..%2Fdev-ws-mobile-test", "Mine", "a%20b"] {
+        let res = portal
+            .get(&format!("/api/v1/me/workspaces/{bad}"), Some(&max))
+            .await;
+        assert_eq!(res.status(), 400, "{bad}");
+    }
+
+    let requests = seen.lock().unwrap().clone();
+    assert!(!requests.is_empty());
+    for (method, uri) in &requests {
+        assert_eq!(method, "GET", "{uri}");
+        let path = uri.split('?').next().unwrap();
+        assert!(
+            path == "/apis/workspace.devfile.io/v1alpha2/namespaces/dev-ws-max/devworkspaces"
+                || path == "/api/v1/namespaces/dev-ws-max/events",
+            "{uri}"
+        );
+    }
+
+    // A username that gives no DNS label: an empty block, nothing sent.
+    seen.lock().unwrap().clear();
+    let other = portal
+        .login("Max.Other@weebo.internal", &["weebo_user"])
+        .await;
+    let list = json(portal.get("/api/v1/me/workspaces", Some(&other)).await).await;
+    assert_eq!(list["namespace"], serde_json::Value::Null);
+    assert_eq!(list["items"], serde_json::json!([]));
+    assert_eq!(list["cheUrl"], "https://cde.dev.weebo.poc");
+    assert_eq!(
+        portal
+            .get("/api/v1/me/workspaces/mine", Some(&other))
+            .await
+            .status(),
+        404
+    );
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn off_the_routes_answer_404_and_send_nothing() {
+    let seen: Seen = Arc::default();
+    let mut clients = TestClients::default();
+    clients
+        .0
+        .insert("max@weebo.internal".into(), recorder(seen.clone()));
+    let portal = portal_with(FakeIssuer::start().await, clients, None).await;
+    let max = portal.login("max@weebo.internal", &["weebo_user"]).await;
+    for path in ["/api/v1/me/workspaces", "/api/v1/me/workspaces/mine"] {
+        assert_eq!(portal.get(path, Some(&max)).await.status(), 404, "{path}");
+    }
+    assert!(seen.lock().unwrap().is_empty());
+    let me = json(portal.get("/api/v1/me", Some(&max)).await).await;
+    assert_eq!(me["dashboard"], false);
+    assert_eq!(
+        portal.get("/api/v1/me/workspaces", None).await.status(),
+        401
+    );
+}

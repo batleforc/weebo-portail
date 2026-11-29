@@ -7,4 +7,5 @@ Every project keeps its documentation here, either as plain markdown or as a
 - [La page Briques (lot 1)](briques.md)
 - [Les projets d'une team (lot 2)](projets.md)
 - [La santé de base (lot 3)](sante.md)
+- [Mes workspaces (lot 4)](workspaces.md)
 - [Plan d'implémentation](plan-implementation.md), [rapport de nuit](rapport-nuit.md)
