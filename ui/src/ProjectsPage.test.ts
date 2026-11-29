@@ -1,6 +1,6 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { BrickPage, Me, Project, ProjectPage, ProjectSummary } from "./client";
+import type { BrickPage, Me, Project, ProjectPage, ProjectSummary, TeamTodo } from "./client";
 import type { Result } from "./api";
 
 const api = vi.hoisted(() => ({
@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({
   fetchBricks: vi.fn<(page?: string) => Promise<Result<BrickPage>>>(),
   fetchProjects: vi.fn<() => Promise<Result<ProjectPage>>>(),
   fetchProject: vi.fn<(ns: string, name: string) => Promise<Result<Project>>>(),
+  fetchTeamTodo: vi.fn<(team: string) => Promise<Result<TeamTodo>>>(),
   signOut: vi.fn<() => Promise<void>>(),
 }));
 vi.mock("./api", () => api);
@@ -43,6 +44,11 @@ const card: Project = {
     { forge: "forgejo", slug: "batleforc-org/WeeboDevImage", confirmed: true, visibility: "public", defaultBranch: "main", head: "a1b2c3d4e5f6", url: "https://git.weebo.poc/batleforc-org/WeeboDevImage" },
     { forge: "forgejo", slug: "x/y", confirmed: false },
   ],
+  deployments: [
+    { source: "argocd", name: "che-user-batleforc-test", sync: "OutOfSync", health: "Degraded", link: "https://argo.weebo.poc/applications/argocd/che-user-batleforc-test" },
+    { source: "argocd", name: "evil", sync: "Synced", health: "Healthy", link: "javascript:alert(1)" },
+  ],
+  checks: [{ name: "argocd", value: "todo", reason: "Degraded", message: "che-user-batleforc-test is OutOfSync/Degraded" }],
 };
 
 beforeEach(() => {
@@ -98,7 +104,7 @@ test("a project card shows its locations, an unconfirmed one empty, and https li
   expect(wrapper.text()).toContain("not confirmed, nothing read");
   // T9: the javascript: link is no link.
   expect(wrapper.find("a[href^='javascript']").exists()).toBe(false);
-  expect(document.title).toBe("weebodevimage · Weebo-SI");
+  expect(document.title).toBe("weebodevimage — Code · Weebo-SI");
 });
 
 test("a refused project's card shows its reason and message, nothing else", async () => {
@@ -130,4 +136,60 @@ test("following the hash changes page without reloading", async () => {
   await flushPromises();
   expect(api.fetchProjects).toHaveBeenCalled();
   expect(wrapper.findAll("tbody tr")).toHaveLength(1);
+});
+
+test("a project card counts its checks and opens on Code; Déploiement lists its Applications", async () => {
+  api.fetchProject.mockResolvedValue({ ok: true, value: card });
+  const wrapper = await at("#/projets/team-weebo/weebodevimage");
+  expect(wrapper.text()).toContain("1 à faire · 0 à surveiller · 0 bon");
+  const tabs = wrapper.get("nav[aria-label='Onglets du projet']");
+  expect(tabs.get("[aria-current='page']").text()).toBe("Code");
+  expect(wrapper.get("a[href='#/teams/weebo/a-faire']").text()).toBe("Ce que la team weebo a à faire");
+
+  window.location.hash = "#/projets/team-weebo/weebodevimage/deploiement";
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+  await flushPromises();
+  expect(wrapper.get("nav[aria-label='Onglets du projet'] [aria-current='page']").text()).toBe("Déploiement");
+  const rows = wrapper.findAll("tbody tr");
+  expect(rows).toHaveLength(2);
+  expect(rows[0]?.get("a").attributes("href")).toBe("https://argo.weebo.poc/applications/argocd/che-user-batleforc-test");
+  // T9: the javascript: link is no link.
+  expect(rows[1]?.find("a").exists()).toBe(false);
+  expect(wrapper.text()).toContain("une Application Argo CD est dégradée");
+  expect(wrapper.text()).toContain("che-user-batleforc-test is OutOfSync/Degraded");
+});
+
+const todo: TeamTodo = {
+  team: "weebo",
+  truncated: false,
+  catalog: { stale: false, updatedAt: "2026-11-29T21:58:00Z" },
+  items: [
+    {
+      namespace: "team-weebo",
+      name: "weebodevimage",
+      title: "weebodevimage",
+      checks: [{ name: "argocd", value: "todo", reason: "Degraded", message: "che-user-batleforc-test is OutOfSync/Degraded" }],
+    },
+  ],
+};
+
+test("the « à faire » page of weebo shows the degraded Application, with the way to fix it", async () => {
+  api.fetchTeamTodo.mockResolvedValue({ ok: true, value: todo });
+  const wrapper = await at("#/teams/weebo/a-faire");
+  expect(api.fetchTeamTodo).toHaveBeenCalledWith("weebo");
+  expect(wrapper.text()).toContain("À faire — team weebo");
+  expect(wrapper.text()).toContain("À faire");
+  expect(wrapper.text()).toContain("che-user-batleforc-test is OutOfSync/Degraded");
+  expect(wrapper.text()).toContain("ouvrir l'Application dans Argo CD");
+  expect(wrapper.get("a[href='#/projets/team-weebo/weebodevimage/deploiement']").text()).toBe("Voir le déploiement de weebodevimage");
+  expect(document.title).toBe("À faire — team weebo · Weebo-SI");
+});
+
+test("an empty « à faire » page says so; another team's is a 404 panel", async () => {
+  api.fetchTeamTodo.mockResolvedValue({ ok: true, value: { ...todo, items: [] } });
+  const wrapper = await at("#/teams/weebo/a-faire");
+  expect(wrapper.text()).toContain("Rien à faire pour la team « weebo ».");
+  api.fetchTeamTodo.mockResolvedValue({ ok: false, failure: "notFound" });
+  const other = await at("#/teams/mobile/a-faire");
+  expect(other.get("[role='alert']").text()).toContain("vous n'y avez pas accès");
 });

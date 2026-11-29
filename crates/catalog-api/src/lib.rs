@@ -99,7 +99,10 @@ pub const MAX_SHARED_WITH: usize = 16;
     printcolumn = r#"{"name":"Ready","type":"string","jsonPath":".status.conditions[?(@.type==\"Ready\")].status"}"#,
     printcolumn = r#"{"name":"Reason","type":"string","jsonPath":".status.conditions[?(@.type==\"Ready\")].reason"}"#,
     printcolumn = r#"{"name":"Owner","type":"string","jsonPath":".status.team"}"#,
-    printcolumn = r#"{"name":"Locations","type":"string","jsonPath":".spec.locations[*].forge"}"#
+    printcolumn = r#"{"name":"Locations","type":"string","jsonPath":".spec.locations[*].forge"}"#,
+    printcolumn = r#"{"name":"Todo","type":"integer","jsonPath":".status.summary.todo"}"#,
+    printcolumn = r#"{"name":"Watch","type":"integer","jsonPath":".status.summary.watch"}"#,
+    printcolumn = r#"{"name":"Ok","type":"integer","jsonPath":".status.summary.ok"}"#
 )]
 #[serde(rename_all = "camelCase")]
 pub struct ComponentSpec {
@@ -151,6 +154,98 @@ pub struct ComponentStatus {
     pub descriptor: Option<Descriptor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub locations: Vec<LocationStatus>,
+    /// The project in each brick (RFC 0007 §4.2); phase 1 of RFC 0008:
+    /// its Argo CD Applications. Bounded (threat T13 of RFC 0008).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 32))]
+    pub facets: Vec<Facet>,
+    /// Judgements of the tabs written in this object (RFC 0008 §4.2):
+    /// Code, Interfaces, Déploiement. Never Build's (threat T1).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 32))]
+    pub checks: Vec<Check>,
+    /// The counts of `checks`, for `kubectl get` (RFC 0008 §6.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<CheckSummary>,
+}
+
+/// Most facets and checks in a `Component` (RFC 0008 §6.1, threat T13).
+pub const MAX_FACETS: usize = 32;
+pub const MAX_CHECKS: usize = 32;
+/// On a brick's CR (an Argo CD `Application`): `<namespace>.<name>` of the
+/// project it deploys (RFC 0007 §4.2, « Facettes »).
+pub const LABEL_COMPONENT: &str = "catalog.weebo.io/component";
+
+/// The state of a project in one brick: an Argo CD Application.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Facet {
+    /// The brick's source (`argocd`).
+    pub source: Source,
+    #[schemars(length(max = 253))]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 64))]
+    pub sync: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 64))]
+    pub health: Option<String>,
+    /// `https://` only (threat T9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^https://"), length(max = 2048))]
+    pub link: Option<String>,
+}
+
+/// Four values: « inconnu » is the absence of an answer, never good
+/// (RFC 0008 §4.2).
+#[derive(
+    Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, JsonSchema,
+)]
+pub enum CheckValue {
+    Todo,
+    Watch,
+    Unknown,
+    Ok,
+}
+
+/// A named judgement: the operator writes the name, the value and the
+/// reason; the sentence and the gesture are the portal's (RFC 0008 §4.2).
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Check {
+    /// `argocd`, ...
+    #[schemars(length(max = 64))]
+    pub name: String,
+    pub value: CheckValue,
+    /// A code (`Degraded`, `OutOfSync`, `NoAnswer`, `SyncedHealthy`, ...).
+    #[schemars(length(max = 64))]
+    pub reason: String,
+    /// What it is about, in English (RFC 0007 §11).
+    #[schemars(length(max = 1024))]
+    pub message: String,
+}
+
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, Default, PartialEq, Eq, JsonSchema)]
+pub struct CheckSummary {
+    pub todo: u32,
+    pub watch: u32,
+    pub ok: u32,
+}
+
+impl CheckSummary {
+    /// `None` without any check: nothing to count.
+    pub fn of(checks: &[Check]) -> Option<Self> {
+        if checks.is_empty() {
+            return None;
+        }
+        let count =
+            |v| u32::try_from(checks.iter().filter(|c| c.value == v).count()).unwrap_or(u32::MAX);
+        Some(Self {
+            todo: count(CheckValue::Todo),
+            watch: count(CheckValue::Watch),
+            ok: count(CheckValue::Ok),
+        })
+    }
 }
 
 /// The kit's condition shape (weebo-kit-api `Condition`).

@@ -52,6 +52,27 @@ fn status_field(app: &DynamicObject, part: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Most `spec.sources` read: a multi-source Application has a handful.
+const MAX_SOURCES: usize = 16;
+
+/// `spec.source.repoURL` and each `spec.sources[].repoURL`.
+fn repo_urls(app: &DynamicObject) -> Vec<String> {
+    let one = app.data.pointer("/spec/source/repoURL");
+    let many = app
+        .data
+        .pointer("/spec/sources")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .take(MAX_SOURCES)
+        .filter_map(|s| s.get("repoURL"));
+    one.into_iter()
+        .chain(many)
+        .filter_map(serde_json::Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
 impl ApplicationSource for ArgoApplications {
     async fn list(&self) -> Result<Vec<ApplicationView>, PortError> {
         let mut views = Vec::new();
@@ -60,6 +81,8 @@ impl ApplicationSource for ArgoApplications {
             let page = self.api.list(&params).await.map_err(port)?;
             views.extend(page.items.iter().map(|app| ApplicationView {
                 name: app.name_any(),
+                namespace: app.namespace().unwrap_or_default(),
+                repo_urls: repo_urls(app),
                 labels: app.labels().clone(),
                 sync: status_field(app, "sync"),
                 health: status_field(app, "health"),

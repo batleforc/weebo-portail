@@ -1,15 +1,30 @@
 <script setup lang="ts">
 // The card of a project (RFC 0007 §4.5). A refused project shows its
 // reason and its message, nothing else: the denial sits where the project
-// would have been (DESIGN.md, « Rule beside its row »).
+// would have been (DESIGN.md, « Rule beside its row »). A ready project
+// reads in tabs, always in the same order (RFC 0008 §4.5): Code and
+// Déploiement in phase 1, both read with the project.
 import type { Project } from "../client";
 import { safeHref } from "../bricks";
+import { countChecks } from "../health";
 import { messages } from "../messages";
 import { shortCommit } from "../projects";
+import { projectHref, todoHref, type Tab } from "../route";
+import CheckList from "./CheckList.vue";
 import StateMatrix from "./StateMatrix.vue";
 
-defineProps<{ project: Project }>();
+defineProps<{ project: Project; tab: Tab }>();
 const t = messages.project;
+const tabs: Tab[] = ["code", "deploiement"];
+
+/** `1 à faire · 0 à surveiller · 2 bons`, unknown apart; what was read. */
+function healthLine(p: Project): string {
+  if (p.checks.length === 0) {
+    return messages.checks.none;
+  }
+  const c = countChecks(p.checks);
+  return messages.checks.health(c.todo, c.watch, c.ok) + (c.unknown > 0 ? messages.checks.unknown(c.unknown) : "");
+}
 
 /** `Component · service · production`, what is known of it. */
 function kindLine(p: Project): string {
@@ -61,7 +76,14 @@ function kindLine(p: Project): string {
     <dl class="facts">
       <div>
         <dt>{{ t.team }}</dt>
-        <dd>{{ project.team }}</dd>
+        <dd>
+          {{ project.team }}
+          <a
+            v-if="project.team"
+            class="todo-link"
+            :href="todoHref(project.team)"
+          >{{ messages.todo.link(project.team) }}</a>
+        </dd>
       </div>
       <div>
         <dt>{{ t.visibility }}</dt>
@@ -73,114 +95,206 @@ function kindLine(p: Project): string {
         <dt>{{ t.sharedWith }}</dt>
         <dd>{{ project.sharedWith.length > 0 ? project.sharedWith.join(", ") : t.nobody }}</dd>
       </div>
+      <div>
+        <dt>{{ t.health }}</dt>
+        <dd>{{ healthLine(project) }}</dd>
+      </div>
     </dl>
 
-    <div class="table-wrap">
-      <table>
-        <caption>{{ t.locations }}</caption>
-        <thead>
-          <tr>
-            <th scope="col">
-              {{ t.colForge }}
-            </th>
-            <th scope="col">
-              {{ t.colSlug }}
-            </th>
-            <th scope="col">
-              {{ t.colVisibility }}
-            </th>
-            <th scope="col">
-              {{ t.colBranch }}
-            </th>
-            <th scope="col">
-              {{ t.colHead }}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="l in project.locations"
-            :key="`${l.forge}:${l.slug}`"
-          >
-            <td>{{ l.forge }}</td>
-            <th
-              scope="row"
-              class="slug"
+    <nav
+      class="tabs"
+      :aria-label="messages.tabs.label"
+    >
+      <a
+        v-for="k in tabs"
+        :key="k"
+        class="tab"
+        :class="{ current: tab === k }"
+        :href="projectHref(project.namespace, project.name, k)"
+        :aria-current="tab === k ? 'page' : undefined"
+      >{{ messages.tabs[k] }}</a>
+    </nav>
+
+    <section
+      v-if="tab === 'deploiement'"
+      aria-labelledby="deploy-title"
+    >
+      <h3 id="deploy-title">
+        {{ messages.deploy.title }}
+      </h3>
+      <p v-if="project.deployments.length === 0">
+        {{ messages.deploy.none }}
+      </p>
+      <div
+        v-else
+        class="table-wrap"
+      >
+        <table>
+          <caption class="visually-hidden">
+            {{ messages.deploy.title }}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">
+                {{ messages.deploy.colApp }}
+              </th>
+              <th scope="col">
+                {{ messages.deploy.colSync }}
+              </th>
+              <th scope="col">
+                {{ messages.deploy.colHealth }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="d in project.deployments"
+              :key="d.name"
             >
-              <a
-                v-if="safeHref(l.url)"
-                :href="safeHref(l.url)"
-                target="_blank"
-                rel="noopener noreferrer"
-                :aria-label="t.repoLabel(l.slug, l.forge)"
-              >{{ l.slug }}<span aria-hidden="true"> ↗</span></a>
-              <template v-else>
-                {{ l.slug }}
-              </template>
-            </th>
-            <td
-              v-if="!l.confirmed"
-              colspan="3"
-              class="unconfirmed"
-            >
-              {{ t.unconfirmed }}
-            </td>
-            <template v-else>
-              <td lang="en">
-                {{ l.archived === true ? `${l.visibility ?? ""} · ${t.archived}` : l.visibility }}
+              <th
+                scope="row"
+                class="slug"
+              >
+                <a
+                  v-if="safeHref(d.link)"
+                  :href="safeHref(d.link)"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  :aria-label="messages.deploy.linkLabel(d.name)"
+                >{{ d.name }}<span aria-hidden="true"> ↗</span></a>
+                <template v-else>
+                  {{ d.name }}
+                </template>
+              </th>
+              <td :lang="d.sync ? 'en' : undefined">
+                {{ d.sync ?? messages.bricks.unknown }}
               </td>
-              <td>{{ l.defaultBranch }}</td>
-              <td><code>{{ shortCommit(l.head) }}</code></td>
+              <td :lang="d.health ? 'en' : undefined">
+                {{ d.health ?? messages.bricks.unknown }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <section
+        v-if="project.checks.length > 0"
+        aria-labelledby="checks-title"
+      >
+        <h3 id="checks-title">
+          {{ messages.deploy.checks }}
+        </h3>
+        <CheckList :checks="project.checks" />
+      </section>
+    </section>
+
+    <template v-else>
+      <div class="table-wrap">
+        <table>
+          <caption>{{ t.locations }}</caption>
+          <thead>
+            <tr>
+              <th scope="col">
+                {{ t.colForge }}
+              </th>
+              <th scope="col">
+                {{ t.colSlug }}
+              </th>
+              <th scope="col">
+                {{ t.colVisibility }}
+              </th>
+              <th scope="col">
+                {{ t.colBranch }}
+              </th>
+              <th scope="col">
+                {{ t.colHead }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="l in project.locations"
+              :key="`${l.forge}:${l.slug}`"
+            >
+              <td>{{ l.forge }}</td>
+              <th
+                scope="row"
+                class="slug"
+              >
+                <a
+                  v-if="safeHref(l.url)"
+                  :href="safeHref(l.url)"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  :aria-label="t.repoLabel(l.slug, l.forge)"
+                >{{ l.slug }}<span aria-hidden="true"> ↗</span></a>
+                <template v-else>
+                  {{ l.slug }}
+                </template>
+              </th>
+              <td
+                v-if="!l.confirmed"
+                colspan="3"
+                class="unconfirmed"
+              >
+                {{ t.unconfirmed }}
+              </td>
+              <template v-else>
+                <td lang="en">
+                  {{ l.archived === true ? `${l.visibility ?? ""} · ${t.archived}` : l.visibility }}
+                </td>
+                <td>{{ l.defaultBranch }}</td>
+                <td><code>{{ shortCommit(l.head) }}</code></td>
+              </template>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <section
+        v-if="project.warnings.length > 0"
+        class="warnings"
+        aria-labelledby="warnings-title"
+      >
+        <h3 id="warnings-title">
+          {{ t.warnings }}
+        </h3>
+        <ul>
+          <li
+            v-for="w in project.warnings"
+            :key="w"
+            lang="en"
+          >
+            {{ w }}
+          </li>
+        </ul>
+      </section>
+
+      <section
+        v-if="project.links.length > 0"
+        aria-labelledby="links-title"
+      >
+        <h3 id="links-title">
+          {{ t.links }}
+        </h3>
+        <ul class="links">
+          <li
+            v-for="l in project.links"
+            :key="l.url"
+          >
+            <a
+              v-if="safeHref(l.url)"
+              :href="safeHref(l.url)"
+              target="_blank"
+              rel="noopener noreferrer"
+              :aria-label="t.linkLabel(l.title ?? l.url)"
+            >{{ l.title ?? l.url }}<span aria-hidden="true"> ↗</span></a>
+            <template v-else>
+              {{ l.title ?? l.url }}
             </template>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <section
-      v-if="project.warnings.length > 0"
-      class="warnings"
-      aria-labelledby="warnings-title"
-    >
-      <h3 id="warnings-title">
-        {{ t.warnings }}
-      </h3>
-      <ul>
-        <li
-          v-for="w in project.warnings"
-          :key="w"
-          lang="en"
-        >
-          {{ w }}
-        </li>
-      </ul>
-    </section>
-
-    <section
-      v-if="project.links.length > 0"
-      aria-labelledby="links-title"
-    >
-      <h3 id="links-title">
-        {{ t.links }}
-      </h3>
-      <ul class="links">
-        <li
-          v-for="l in project.links"
-          :key="l.url"
-        >
-          <a
-            v-if="safeHref(l.url)"
-            :href="safeHref(l.url)"
-            target="_blank"
-            rel="noopener noreferrer"
-            :aria-label="t.linkLabel(l.title ?? l.url)"
-          >{{ l.title ?? l.url }}<span aria-hidden="true"> ↗</span></a>
-          <template v-else>
-            {{ l.title ?? l.url }}
-          </template>
-        </li>
-      </ul>
-    </section>
+          </li>
+        </ul>
+      </section>
+    </template>
   </template>
 </template>
 
@@ -212,6 +326,17 @@ h3 {
   color: var(--ink-dim);
 }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
+.todo-link { display: block; font-size: var(--t-meta); }
+.tabs { display: flex; flex-wrap: wrap; border: 1px solid var(--rule-strong); width: fit-content; margin: 0 0 var(--s4); }
+.tab {
+  padding: var(--s2) var(--s3);
+  font-size: var(--t-meta);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  text-decoration: none;
+}
+.tab.current { background: var(--ink); color: var(--ground); font-weight: 700; }
 .table-wrap { overflow-x: auto; overscroll-behavior-x: contain; max-width: 100%; }
 table { width: 100%; border-collapse: collapse; font-size: var(--t-row); }
 caption {

@@ -277,6 +277,7 @@ pub fn evaluate(
         team: Some(team.to_owned()),
         descriptor: Some(descriptor),
         locations,
+        ..ComponentStatus::default()
     }
 }
 

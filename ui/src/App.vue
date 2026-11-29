@@ -3,12 +3,13 @@
 // Projets page and a project's card; the "stale" banner from the index
 // heartbeat; every refusal as a panel.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "vue";
-import type { Brick, Freshness, Me, Project, ProjectSummary } from "./client";
-import { fetchBricks, fetchMe, fetchProject, fetchProjects, signOut, type Failure } from "./api";
+import type { Brick, Freshness, Me, Project, ProjectSummary, TeamTodo } from "./client";
+import { fetchBricks, fetchMe, fetchProject, fetchProjects, fetchTeamTodo, signOut, type Failure } from "./api";
 import BricksTable from "./components/BricksTable.vue";
 import ProjectCard from "./components/ProjectCard.vue";
 import ProjectsTable from "./components/ProjectsTable.vue";
 import StateMatrix from "./components/StateMatrix.vue";
+import TodoPage from "./components/TodoPage.vue";
 import { formatDate, messages as m } from "./messages";
 import { parseRoute } from "./route";
 
@@ -25,6 +26,7 @@ const route = ref(parseRoute(window.location.hash));
 const projects = ref<ProjectSummary[]>([]);
 const truncated = ref(false);
 const project = ref<Project>();
+const todo = ref<TeamTodo>();
 
 const pageTitle = computed(() => {
   switch (route.value.page) {
@@ -33,7 +35,9 @@ const pageTitle = computed(() => {
     case "projects":
       return m.projects.title;
     case "project":
-      return project.value?.title ?? route.value.name;
+      return `${project.value?.title ?? route.value.name} — ${m.tabs[route.value.tab]}`;
+    case "todo":
+      return m.todo.title(route.value.team);
   }
 });
 
@@ -136,6 +140,17 @@ async function fetchAll(): Promise<void> {
         return;
       }
       project.value = card.value;
+    } else if (r.page === "todo") {
+      const page = await fetchTeamTodo(r.team);
+      if (!current()) {
+        return;
+      }
+      if (!page.ok) {
+        phase.value = page.failure;
+        return;
+      }
+      todo.value = page.value;
+      freshness.value = page.value.catalog;
     } else {
       const page = await fetchBricks();
       if (!current()) {
@@ -156,8 +171,15 @@ async function fetchAll(): Promise<void> {
 }
 
 function onHash(): void {
+  const was = route.value;
   route.value = parseRoute(window.location.hash);
+  // Another tab of the same card: nothing to read again.
+  const r = route.value;
+  if (r.page === "project" && was.page === "project" && r.namespace === was.namespace && r.name === was.name && project.value) {
+    return;
+  }
   project.value = undefined;
+  todo.value = undefined;
   void load(true);
 }
 
@@ -214,7 +236,7 @@ onBeforeUnmount(() => {
     <nav :aria-label="m.nav">
       <a
         class="nav-cell"
-        :class="{ current: route.page !== 'bricks' }"
+        :class="{ current: route.page === 'projects' || route.page === 'project' }"
         href="#/projets"
         :aria-current="route.page === 'projects' ? 'page' : route.page === 'project' ? 'true' : undefined"
       >{{ m.navProjects }}</a>
@@ -245,7 +267,7 @@ onBeforeUnmount(() => {
     tabindex="-1"
   >
     <h1 class="pixel title">
-      {{ route.page === 'project' ? m.projects.title : pageTitle }}
+      {{ route.page === 'project' ? m.projects.title : route.page === 'todo' ? m.todo.heading : pageTitle }}
     </h1>
 
     <p
@@ -315,6 +337,11 @@ onBeforeUnmount(() => {
       <ProjectCard
         v-if="route.page === 'project' && project"
         :project="project"
+        :tab="route.tab"
+      />
+      <TodoPage
+        v-else-if="route.page === 'todo' && todo"
+        :todo="todo"
       />
       <template v-else-if="route.page === 'projects'">
         <div

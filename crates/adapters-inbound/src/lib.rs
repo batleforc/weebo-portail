@@ -41,8 +41,11 @@ pub async fn run<A, C, S, F, M>(
         }
         let now = Timestamp::now();
         let mut beats = Vec::new();
+        // Listed once: the bricks and the projects' facets share it.
+        let apps = pass.applications().await;
         if let Some(c) = components.as_mut() {
-            let r = c.run(now).await;
+            let deployments = apps.as_ref().ok().map(|a| (a.as_slice(), pass.settings()));
+            let r = c.run_with(now, deployments).await;
             for error in &r.errors {
                 tracing::warn!(%error, "components pass");
             }
@@ -53,7 +56,7 @@ pub async fn run<A, C, S, F, M>(
             );
             beats = r.beats;
         }
-        let report = pass.run(now, &beats).await;
+        let report = pass.run_listed(now, &beats, apps).await;
         for error in &report.errors {
             tracing::warn!(%error, "catalog pass");
         }

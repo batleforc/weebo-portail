@@ -1,9 +1,11 @@
 //! Operator core (RFC 0007 §5.1). Phase 1: what an Argo CD `Application`
 //! becomes in the catalog (RFC 0007 §4.2, « Briques de plateforme »).
 //! Phase 2: the declared projects (`component`), their descriptor and
-//! their slugs.
+//! their slugs. RFC 0008 phase 1: the Argo CD facets of a project and the
+//! `argocd` check (`deploy`).
 
 pub mod component;
+pub mod deploy;
 pub mod descriptor;
 pub mod slug;
 
@@ -15,6 +17,10 @@ use catalog_api::{GLOBAL_OWNER, LABEL_OWNER, LABEL_VISIBILITY, ResourceSpec, Sou
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApplicationView {
     pub name: String,
+    /// Where the Application lives (the label rule of RFC 0007 §4.2).
+    pub namespace: String,
+    /// `spec.source.repoURL` and each `spec.sources[].repoURL`.
+    pub repo_urls: Vec<String>,
     pub labels: BTreeMap<String, String>,
     pub sync: Option<String>,
     pub health: Option<String>,
@@ -93,6 +99,8 @@ mod tests {
     fn app(labels: &[(&str, &str)]) -> ApplicationView {
         ApplicationView {
             name: "eclipse-che-operator".into(),
+            namespace: "argocd".into(),
+            repo_urls: Vec::new(),
             labels: labels
                 .iter()
                 .map(|(k, v)| ((*k).into(), (*v).into()))

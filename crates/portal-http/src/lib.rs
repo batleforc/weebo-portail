@@ -77,7 +77,8 @@ pub fn app_router() -> (axum::Router<AppState>, utoipa::openapi::OpenApi) {
         .routes(routes!(routes::api::get_me))
         .routes(routes!(routes::api::list_resources))
         .routes(routes!(routes::projects::list_components))
-        .routes(routes!(routes::projects::get_component));
+        .routes(routes!(routes::projects::get_component))
+        .routes(routes!(routes::teams::team_todo));
     let auth = OpenApiRouter::new()
         .routes(routes!(routes::auth::login))
         .routes(routes!(routes::auth::callback))

@@ -16,7 +16,7 @@ const NO_BODY: &[(&str, &str, &str, &str)] = &[];
 
 /// The vacuous-pass guard: an empty spec passes the body check. Raise it as
 /// the API grows, a little under the real count.
-const MIN_ROUTES: usize = 7;
+const MIN_ROUTES: usize = 8;
 
 type Exemptions<'a> = &'a [(&'a str, &'a str, &'a str, &'a str)];
 

@@ -10,12 +10,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
-use catalog_api::{ComponentSpec, ComponentStatus, LABEL_ORIGIN, LocationRef, SOURCE_FORGEJO_CR};
+use catalog_api::{
+    CheckSummary, ComponentSpec, ComponentStatus, LABEL_ORIGIN, LABEL_WORKSPACE_NAMESPACE,
+    LocationRef, SOURCE_FORGEJO_CR,
+};
 use catalog_domain::component::{
     Confirmation, ForgeView, LocationRead, MirrorView, NamespaceGrants, RepoMeta, UserView,
     allowed, confirm, discovered, evaluate, grants, team_of,
 };
+use catalog_domain::deploy::{argocd_check, argocd_facets};
 use catalog_domain::slug::Slug;
+use catalog_domain::{ApplicationView, ArgocdSettings};
 use jiff::{SignedDuration, Timestamp};
 
 use crate::PortError;
@@ -182,7 +187,20 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource> ComponentPass<S, F, M> {
         }
     }
 
+    /// A pass without the Argo CD Applications: facets and checks keep
+    /// their last state.
     pub async fn run(&mut self, now: Timestamp) -> ComponentReport {
+        self.run_with(now, None).await
+    }
+
+    /// A pass. `deployments` is what the `argocd` source listed this pass
+    /// (RFC 0008 phase 1); `None` when it failed: the facets and checks
+    /// read before are kept, like the last state of a forge.
+    pub async fn run_with(
+        &mut self,
+        now: Timestamp,
+        deployments: Option<(&[ApplicationView], &ArgocdSettings)>,
+    ) -> ComponentReport {
         let mut report = ComponentReport::default();
         let due: Vec<bool> = self
             .forges
@@ -282,6 +300,35 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource> ComponentPass<S, F, M> {
                 |l| reads.get(l).cloned(),
                 c.status.as_ref(),
             );
+            // Only a confirmed project has facets and checks (RFC 0008 §4.2).
+            if status.descriptor.is_some() {
+                match deployments {
+                    Some((apps, settings)) => {
+                        status.facets = argocd_facets(
+                            &c.namespace,
+                            &c.name,
+                            &status,
+                            apps,
+                            settings,
+                            // The platform's, or the team's own namespace;
+                            // never a workspace's (threat T13 of RFC 0007).
+                            |ns| match labels.get(ns) {
+                                Some(l) if !l.contains_key(LABEL_WORKSPACE_NAMESPACE) => {
+                                    team_of(l).is_none_or(|t| Some(t) == team)
+                                }
+                                _ => false,
+                            },
+                        );
+                        status.checks = argocd_check(&status.facets).into_iter().collect();
+                    }
+                    None => {
+                        let old = c.status.clone().unwrap_or_default();
+                        status.facets = old.facets;
+                        status.checks = old.checks;
+                    }
+                }
+                status.summary = CheckSummary::of(&status.checks);
+            }
             carry_times(&mut status, c.status.as_ref(), now);
             if c.status.as_ref() != Some(&status)
                 && let Err(e) = self.store.write_status(c, &status).await

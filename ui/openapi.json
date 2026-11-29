@@ -259,6 +259,83 @@
         ]
       }
     },
+    "/api/v1/teams/{team}/todo": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "The checks to do and to watch of the team's projects, as the viewer may list them",
+        "operationId": "team_todo",
+        "parameters": [
+          {
+            "name": "team",
+            "in": "path",
+            "description": "The team's name (`weebo`), not its namespace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the team has to do",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamTodo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a team name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a member of the team: the apiserver refused the listing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The apiserver does not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/auth/callback": {
       "get": {
         "tags": [
@@ -407,6 +484,16 @@
           }
         }
       },
+      "CheckState": {
+        "type": "string",
+        "description": "`todo`, `watch`, `unknown` or `ok` (RFC 0008 §4.2).",
+        "enum": [
+          "todo",
+          "watch",
+          "unknown",
+          "ok"
+        ]
+      },
       "ErrorBody": {
         "type": "object",
         "description": "The body of every error.",
@@ -474,9 +561,25 @@
           "warnings",
           "tags",
           "links",
-          "locations"
+          "locations",
+          "deployments",
+          "checks"
         ],
         "properties": {
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectCheck"
+            },
+            "description": "The checks read in this object (RFC 0008 §4.2): the health is\ntheir count, for what the viewer could read."
+          },
+          "deployments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectDeployment"
+            },
+            "description": "Déploiement tab: the Argo CD Applications of the project."
+          },
           "description": {
             "type": [
               "string",
@@ -574,6 +677,68 @@
               "type": "string"
             },
             "description": "Warnings (`LocationNotConfirmed`, `UnknownTeam`): their messages."
+          }
+        }
+      },
+      "ProjectCheck": {
+        "type": "object",
+        "description": "A check as the operator wrote it: the sentence and the gesture are the\npage's, from `name` and `reason`.",
+        "required": [
+          "name",
+          "value",
+          "reason",
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "What it is about, in English."
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "A code: `Degraded`, `OutOfSync`, ..."
+          },
+          "value": {
+            "$ref": "#/components/schemas/CheckState"
+          }
+        }
+      },
+      "ProjectDeployment": {
+        "type": "object",
+        "description": "One Application that deploys the project.",
+        "required": [
+          "source",
+          "name"
+        ],
+        "properties": {
+          "health": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`https://` only (threat T9)."
+          },
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "description": "`argocd`."
+          },
+          "sync": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -715,6 +880,64 @@
               "null"
             ],
             "description": "The owning team (the namespace's)."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "TeamTodo": {
+        "type": "object",
+        "required": [
+          "team",
+          "items",
+          "truncated",
+          "catalog"
+        ],
+        "properties": {
+          "catalog": {
+            "$ref": "#/components/schemas/Freshness"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TodoProject"
+            },
+            "description": "The projects with a check to do or to watch, those with something\nto do first. Empty: nothing to do."
+          },
+          "team": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "The namespace held more than one page (100) of projects."
+          }
+        }
+      },
+      "TodoProject": {
+        "type": "object",
+        "description": "A project with something to do or to watch.",
+        "required": [
+          "namespace",
+          "name",
+          "checks"
+        ],
+        "properties": {
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectCheck"
+            },
+            "description": "Its `todo` and `watch` checks, `todo` first."
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
           },
           "title": {
             "type": [

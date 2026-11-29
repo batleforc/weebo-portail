@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 
 use axum::Json;
 use axum::extract::{Path, State};
-use catalog_api::{Component, Visibility, safe_link};
+use catalog_api::{Check, CheckValue, Component, Visibility, safe_link};
 use jiff::Timestamp;
 use kube::ResourceExt;
 use portal_auth::Viewer;
@@ -108,6 +108,63 @@ pub struct Project {
     pub tags: Vec<String>,
     pub links: Vec<ProjectLink>,
     pub locations: Vec<ProjectLocation>,
+    /// Déploiement tab: the Argo CD Applications of the project.
+    pub deployments: Vec<ProjectDeployment>,
+    /// The checks read in this object (RFC 0008 §4.2): the health is
+    /// their count, for what the viewer could read.
+    pub checks: Vec<ProjectCheck>,
+}
+
+/// `todo`, `watch`, `unknown` or `ok` (RFC 0008 §4.2).
+#[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "lowercase")]
+pub enum CheckState {
+    Todo,
+    Watch,
+    Unknown,
+    Ok,
+}
+
+/// A check as the operator wrote it: the sentence and the gesture are the
+/// page's, from `name` and `reason`.
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectCheck {
+    pub name: String,
+    pub value: CheckState,
+    /// A code: `Degraded`, `OutOfSync`, ...
+    pub reason: String,
+    /// What it is about, in English.
+    pub message: String,
+}
+
+impl From<&Check> for ProjectCheck {
+    fn from(c: &Check) -> Self {
+        Self {
+            name: c.name.clone(),
+            value: match c.value {
+                CheckValue::Todo => CheckState::Todo,
+                CheckValue::Watch => CheckState::Watch,
+                CheckValue::Unknown => CheckState::Unknown,
+                CheckValue::Ok => CheckState::Ok,
+            },
+            reason: c.reason.clone(),
+            message: c.message.clone(),
+        }
+    }
+}
+
+/// One Application that deploys the project.
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDeployment {
+    /// `argocd`.
+    pub source: String,
+    pub name: String,
+    pub sync: Option<String>,
+    pub health: Option<String>,
+    /// `https://` only (threat T9).
+    pub link: Option<String>,
 }
 
 fn ready_of(c: &Component) -> (Option<bool>, Option<String>, Option<String>) {
@@ -169,6 +226,8 @@ impl From<&Component> for Project {
             tags: Vec::new(),
             links: Vec::new(),
             locations: Vec::new(),
+            deployments: Vec::new(),
+            checks: Vec::new(),
         };
         let Some(status) = c.status.as_ref().filter(|_| ready == Some(true)) else {
             return p;
@@ -216,11 +275,23 @@ impl From<&Component> for Project {
                 url: l.url.as_deref().and_then(safe_link).map(str::to_owned),
             })
             .collect();
+        p.deployments = status
+            .facets
+            .iter()
+            .map(|f| ProjectDeployment {
+                source: f.source.as_str().to_owned(),
+                name: f.name.clone(),
+                sync: f.sync.clone(),
+                health: f.health.clone(),
+                link: f.link.as_deref().and_then(safe_link).map(str::to_owned),
+            })
+            .collect();
+        p.checks = status.checks.iter().map(ProjectCheck::from).collect();
         p
     }
 }
 
-fn client(state: &AppState, viewer: &Viewer) -> Result<KubeClient, ApiError> {
+pub(crate) fn client(state: &AppState, viewer: &Viewer) -> Result<KubeClient, ApiError> {
     KubeClient::for_viewer(state.clients.as_ref(), viewer).map_err(|e| {
         tracing::warn!(error = %e, "relay client");
         ApiError::Internal
@@ -339,7 +410,7 @@ pub async fn list_components(
 }
 
 /// A DNS label (namespace) or subdomain (name), checked before relaying.
-fn dns(s: &str, max: usize, dots: bool) -> bool {
+pub(crate) fn dns(s: &str, max: usize, dots: bool) -> bool {
     !s.is_empty()
         && s.len() <= max
         && s.chars()
@@ -436,6 +507,20 @@ mod tests {
                 url: Some("javascript:x".into()),
                 ..LocationStatus::default()
             }],
+            facets: vec![catalog_api::Facet {
+                source: catalog_api::Source::Argocd,
+                name: "image".into(),
+                sync: None,
+                health: Some("Degraded".into()),
+                link: Some("javascript:x".into()),
+            }],
+            checks: vec![Check {
+                name: "argocd".into(),
+                value: CheckValue::Todo,
+                reason: "Degraded".into(),
+                message: "image is Unknown/Degraded".into(),
+            }],
+            ..ComponentStatus::default()
         });
         c
     }
@@ -450,6 +535,8 @@ mod tests {
         assert_eq!(p.message.as_deref(), Some("m"));
         assert!(
             p.title.is_none()
+                && p.checks.is_empty()
+                && p.deployments.is_empty()
                 && p.locations.is_empty()
                 && p.shared_with.is_empty()
                 && p.visibility.is_none()
@@ -464,6 +551,8 @@ mod tests {
         let p = Project::from(&component(true));
         assert!(p.links.is_empty());
         assert_eq!(p.locations[0].url, None);
+        assert_eq!(p.deployments[0].link, None);
+        assert_eq!(p.checks[0].value, CheckState::Todo);
         assert_eq!(p.title.as_deref(), Some("<b>x</b>"));
         assert_eq!(summary(&component(true), true).forges, ["forgejo"]);
     }

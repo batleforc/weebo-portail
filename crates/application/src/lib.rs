@@ -77,6 +77,27 @@ impl<A: ApplicationSource, C: CatalogStore> CatalogPass<A, C> {
     /// other sources and forges that succeeded (`beats`). A failed source
     /// keeps its previous beat, so the portal's banner tells the truth.
     pub async fn run(&mut self, now: Timestamp, beats: &[String]) -> PassReport {
+        let apps = self.source.list().await;
+        self.run_listed(now, beats, apps).await
+    }
+
+    /// The Applications, listed once per pass and shared with the projects
+    /// pass (their facets, RFC 0008 phase 1) before [`Self::run_listed`].
+    pub async fn applications(&self) -> Result<Vec<ApplicationView>, PortError> {
+        self.source.list().await
+    }
+
+    pub fn settings(&self) -> &ArgocdSettings {
+        &self.settings
+    }
+
+    /// [`Self::run`] with the Applications already listed.
+    pub async fn run_listed(
+        &mut self,
+        now: Timestamp,
+        beats: &[String],
+        apps: Result<Vec<ApplicationView>, PortError>,
+    ) -> PassReport {
         let mut report = PassReport::default();
         let mut index = match self.index.take() {
             Some(index) => index,
@@ -94,7 +115,7 @@ impl<A: ApplicationSource, C: CatalogStore> CatalogPass<A, C> {
         };
         index.resync_seconds = self.resync_seconds;
 
-        match self.sync_bricks(&mut report).await {
+        match self.sync_bricks(apps, &mut report).await {
             Ok(()) => {
                 report.source_ok = true;
                 index
@@ -121,8 +142,12 @@ impl<A: ApplicationSource, C: CatalogStore> CatalogPass<A, C> {
         report
     }
 
-    async fn sync_bricks(&self, report: &mut PassReport) -> Result<(), PortError> {
-        let apps = self.source.list().await?;
+    async fn sync_bricks(
+        &self,
+        apps: Result<Vec<ApplicationView>, PortError>,
+        report: &mut PassReport,
+    ) -> Result<(), PortError> {
+        let apps = apps?;
         let bricks: Vec<Brick> = apps.iter().map(|a| brick(a, &self.settings)).collect();
         let wanted: BTreeSet<(Placement, &str)> = bricks
             .iter()
@@ -204,6 +229,8 @@ mod tests {
         }
         ApplicationView {
             name: name.into(),
+            namespace: "argocd".into(),
+            repo_urls: Vec::new(),
             labels,
             sync: None,
             health: None,

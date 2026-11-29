@@ -13,7 +13,7 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
   et `gitleaks` sont lancés à la main avant chaque commit.
 - Écart : les commits portent `Co-Authored-By: Claude Opus 5.5` (le modèle
   qui tourne cette nuit) et non `Claude Fable 5.2` écrit dans le plan.
-- `2a229cb` docs(rfc) : les trois RFC et le plan.
+- `c92c5e8` docs(rfc) : les trois RFC et le plan.
 - 02:25 : la clé répond désormais ; les deux premiers commits ont été
   re-signés par `git rebase --signoff -S main` (branche jamais poussée).
 
@@ -21,8 +21,9 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
 
 | Lot | État | Commit | `du -sh target` |
 | --- | --- | --- | --- |
-| 0 — Socle | vert | `b082b37` | 1,6 Gio |
-| 1 — Briques | vert, **non signé** (clé sortie du cache) | `8f56b4b` | 7,1 Gio |
+| 0 — Socle | vert | `d05e968` | 1,6 Gio |
+| 1 — Briques | vert | `f23bcc0` | 7,1 Gio |
+| 2 — Projets | vert | `53b599c` | 12 Gio (+1,8 Gio `fuzz/target`) |
 
 ### Lot 0 — Socle
 
@@ -58,6 +59,32 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
   `2.terra/vault/terra-map/portal.tf`, namespace `portal` dans `auth-read`,
   docs authflow/netflow régénérées, `graphify-out/` réécrit.
 - Détail : `docs/briques.md`.
+- Commit d'abord non signé (clé sortie du cache), re-signé à 03:52 par
+  rebase : les identifiants ont changé (tableau à jour).
+
+### Lot 2 — Projets
+
+- Barrière rejouée : verte du premier coup (34 suites Rust dont 6 envtest,
+  21 vitest, `fuzz:check`) ; fuzz `descriptor` 60 s : 233 616 exécutions,
+  aucun plantage.
+- Écarts : `serde-saphyr` au lieu de `serde_yaml_bw` (déjà lié par kube,
+  refuse alias et ancres) ; pas de contrôleur ni de finalizer (passe
+  périodique ; le finalizer vient avec la copie publique, lot 5) ; pas de
+  facettes ; `status.team` ajouté ; pas de pagination de
+  `/api/v1/components` (100 par namespace, `truncated`, `shortcut:`).
+- Un test du lot 1 (`chart_rbac.rs`) a été **modifié, pas affaibli** :
+  l'opérateur lit le catalogue partout depuis la phase 2, la vérification
+  « un ServiceAccount n'est pas lecteur public » vise désormais un compte
+  sans droit ; trois refus de plus ont été ajoutés pour l'opérateur.
+- Seul `weebodevimage` peut être confirmé en phase 2 (seul miroir Forgejo).
+- `fuzz/Cargo.lock` n'est couvert que par `trivy fs`, pas `cargo audit`.
+- weebo-si (non commité) : `2.argo/helm/catalog-teams/` (teams `weebo` et
+  `mobile`), `2.argo/app/templates/catalog-teams.yaml`, valeurs du portail
+  (forge, ExternalSecret `catalog-operator-forges`), team `mobile` dans
+  `che/hardening`, AuthentikUser `mobile-test`, docs régénérées.
+- Quatre dépôts : `owner: WeeboDev` → `owner: weebo` dans
+  `catalog-info.yaml`, rien d'autre.
+- Détail : `docs/projets.md`.
 
 ## Gestes du réveil
 
@@ -74,4 +101,12 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
    `kubectl` perdent la connexion) ; publier le chart `weebo-portail`
    (`oci://ghcr.io/batleforc/charts`) ; observations 1, 9, 11, 12, 13 du
    §6.P ; connexion Che et `kubectl` OIDC.
-4. Signer les commits non signés : `git rebase --signoff -S main`.
+4. Lot 2 : créer sur `git.weebo.poc` les dépôts publics `weebo/platform` et
+   `mobile/platform` et y copier
+   `weebo-si/2.argo/helm/catalog-teams/declarations/<team>/` ; jeton Forgejo
+   `read:repository` dans Vault `mv/portal/forges/forgejo` (`token`) ;
+   pousser `owner: weebo` dans dev-cli, weebodevimage, Weebo4, weebodevhub
+   puis resynchroniser le miroir WeeboDevImage ; onboarder `mobile-test`
+   (avec O7, seul `weebo_moderator` se connecte par Dex : à trancher) ;
+   observations 2, 3, 5, 6, 7, 8, 10 du §6.P.
+5. Si un commit est noté non signé : `git rebase --signoff -S main`.

@@ -34,6 +34,21 @@
             "jsonPath": ".spec.locations[*].forge",
             "name": "Locations",
             "type": "string"
+          },
+          {
+            "jsonPath": ".status.summary.todo",
+            "name": "Todo",
+            "type": "integer"
+          },
+          {
+            "jsonPath": ".status.summary.watch",
+            "name": "Watch",
+            "type": "integer"
+          },
+          {
+            "jsonPath": ".status.summary.ok",
+            "name": "Ok",
+            "type": "integer"
           }
         ],
         "name": "v1alpha1",
@@ -97,6 +112,48 @@
                 "description": "What the operator writes (RFC 0007 §4.2). Empty but for `conditions`\nand `team` while the first location is not confirmed.",
                 "nullable": true,
                 "properties": {
+                  "checks": {
+                    "description": "Judgements of the tabs written in this object (RFC 0008 §4.2):\nCode, Interfaces, Déploiement. Never Build's (threat T1).",
+                    "items": {
+                      "description": "A named judgement: the operator writes the name, the value and the\nreason; the sentence and the gesture are the portal's (RFC 0008 §4.2).",
+                      "properties": {
+                        "message": {
+                          "description": "What it is about, in English (RFC 0007 §11).",
+                          "maxLength": 1024,
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "`argocd`, ...",
+                          "maxLength": 64,
+                          "type": "string"
+                        },
+                        "reason": {
+                          "description": "A code (`Degraded`, `OutOfSync`, `NoAnswer`, `SyncedHealthy`, ...).",
+                          "maxLength": 64,
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "Four values: « inconnu » is the absence of an answer, never good\n(RFC 0008 §4.2).",
+                          "enum": [
+                            "Todo",
+                            "Watch",
+                            "Unknown",
+                            "Ok"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "message",
+                        "name",
+                        "reason",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 32,
+                    "type": "array"
+                  },
                   "conditions": {
                     "items": {
                       "description": "The kit's condition shape (weebo-kit-api `Condition`).",
@@ -185,6 +242,49 @@
                     ],
                     "type": "object"
                   },
+                  "facets": {
+                    "description": "The project in each brick (RFC 0007 §4.2); phase 1 of RFC 0008:\nits Argo CD Applications. Bounded (threat T13 of RFC 0008).",
+                    "items": {
+                      "description": "The state of a project in one brick: an Argo CD Application.",
+                      "properties": {
+                        "health": {
+                          "maxLength": 64,
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "link": {
+                          "description": "`https://` only (threat T9).",
+                          "maxLength": 2048,
+                          "nullable": true,
+                          "pattern": "^https://",
+                          "type": "string"
+                        },
+                        "name": {
+                          "maxLength": 253,
+                          "type": "string"
+                        },
+                        "source": {
+                          "description": "The brick's source (`argocd`).",
+                          "enum": [
+                            "argocd"
+                          ],
+                          "type": "string"
+                        },
+                        "sync": {
+                          "maxLength": 64,
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "source"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 32,
+                    "type": "array"
+                  },
                   "locations": {
                     "items": {
                       "description": "One location as read on its forge. Nothing but `forge`, `slug` and\n`confirmed: false` for a location that is not confirmed (threat T5).",
@@ -229,6 +329,33 @@
                       "type": "object"
                     },
                     "type": "array"
+                  },
+                  "summary": {
+                    "description": "The counts of `checks`, for `kubectl get` (RFC 0008 §6.1).",
+                    "nullable": true,
+                    "properties": {
+                      "ok": {
+                        "format": "uint32",
+                        "minimum": 0.0,
+                        "type": "integer"
+                      },
+                      "todo": {
+                        "format": "uint32",
+                        "minimum": 0.0,
+                        "type": "integer"
+                      },
+                      "watch": {
+                        "format": "uint32",
+                        "minimum": 0.0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "ok",
+                      "todo",
+                      "watch"
+                    ],
+                    "type": "object"
                   },
                   "team": {
                     "description": "The team of the namespace (its `platform.weebo.io/team` label).",

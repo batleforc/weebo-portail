@@ -181,6 +181,7 @@ fn store(components: Vec<ComponentView>) -> Store {
         namespaces: vec![
             ns("team-weebo", &[(LABEL_TEAM_NAMESPACE, "weebo")]),
             ns("team-mobile", &[(LABEL_TEAM_NAMESPACE, "mobile")]),
+            ns("argocd", &[]),
             ns(
                 "dev-ws-max",
                 &[
@@ -395,4 +396,111 @@ async fn undeclared_mirrors_are_written_unclaimed_and_beat() {
     assert!(r.beats.contains(&SOURCE_FORGEJO_CR.to_owned()));
     let names: Vec<String> = s.unclaimed.lock().unwrap().iter().cloned().collect();
     assert_eq!(names, vec!["forgejo.batleforc-org.weebo-si".to_owned()]);
+}
+
+fn argo() -> ArgocdSettings {
+    ArgocdSettings {
+        namespace: "argocd".into(),
+        url: "https://argo.weebo.poc".into(),
+    }
+}
+
+/// An Application labelled for `target` in `namespace`.
+fn app(name: &str, namespace: &str, target: &str, health: &str) -> ApplicationView {
+    ApplicationView {
+        name: name.into(),
+        namespace: namespace.into(),
+        repo_urls: Vec::new(),
+        labels: [(catalog_api::LABEL_COMPONENT.to_owned(), target.to_owned())].into(),
+        sync: Some("OutOfSync".into()),
+        health: Some(health.into()),
+    }
+}
+
+fn status_of(store: &Store, name: &str) -> ComponentStatus {
+    let c = store.components.lock().unwrap();
+    c.iter()
+        .find(|c| c.name == name)
+        .unwrap()
+        .status
+        .clone()
+        .unwrap()
+}
+
+/// RFC 0008 phase 1: a confirmed project gets its Applications and the
+/// `argocd` check; a refused one gets none; a workspace namespace cannot
+/// tie an Application; a failed listing keeps the last checks.
+#[tokio::test]
+async fn the_argocd_check_follows_the_applications_of_confirmed_projects() {
+    let f = forge();
+    let s = store(vec![
+        component("team-weebo", "weebodevimage", &[IMAGE], &[]),
+        component("team-mobile", "stolen", &[IMAGE], &[]),
+    ]);
+    let apps = [
+        app(
+            "che-user-batleforc-test",
+            "argocd",
+            "team-weebo.weebodevimage",
+            "Degraded",
+        ),
+        app(
+            "from-a-workspace",
+            "dev-ws-max",
+            "team-weebo.weebodevimage",
+            "Healthy",
+        ),
+        app("for-stolen", "argocd", "team-mobile.stolen", "Degraded"),
+    ];
+    let settings = argo();
+    let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>);
+    pass.run_with(at("2026-11-29T21:00:00Z"), Some((&apps, &settings)))
+        .await;
+    let st = status_of(&s, "weebodevimage");
+    let names: Vec<&str> = st.facets.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["che-user-batleforc-test"]);
+    assert_eq!(st.checks.len(), 1);
+    assert_eq!(st.checks[0].value, catalog_api::CheckValue::Todo);
+    assert_eq!(st.checks[0].reason, "Degraded");
+    assert_eq!(st.summary.map(|s| s.todo), Some(1));
+    let refused = status_of(&s, "stolen");
+    assert!(refused.facets.is_empty() && refused.checks.is_empty() && refused.summary.is_none());
+
+    // The argocd source fails: the last facets and checks stay.
+    pass.run_with(at("2026-11-29T21:10:00Z"), None).await;
+    assert_eq!(status_of(&s, "weebodevimage").checks, st.checks);
+}
+
+/// Threat T13 (RFC 0008): the status stays bounded (32 facets, one check),
+/// and two identical passes write it once.
+#[tokio::test]
+async fn a_status_is_bounded_and_written_once_for_two_identical_passes() {
+    let f = forge();
+    let s = store(vec![component(
+        "team-weebo",
+        "weebodevimage",
+        &[IMAGE],
+        &[],
+    )]);
+    let apps: Vec<ApplicationView> = (0..65)
+        .map(|i| {
+            app(
+                &format!("app-{i:02}"),
+                "argocd",
+                "team-weebo.weebodevimage",
+                "Healthy",
+            )
+        })
+        .collect();
+    let settings = argo();
+    let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>);
+    pass.run_with(at("2026-11-29T21:00:00Z"), Some((&apps, &settings)))
+        .await;
+    let st = status_of(&s, "weebodevimage");
+    assert_eq!(st.facets.len(), catalog_api::MAX_FACETS);
+    assert!(st.checks.len() <= catalog_api::MAX_CHECKS);
+    assert_eq!(*s.writes.lock().unwrap(), 1);
+    pass.run_with(at("2026-11-29T21:05:00Z"), Some((&apps, &settings)))
+        .await;
+    assert_eq!(*s.writes.lock().unwrap(), 1, "same picture, no write");
 }
