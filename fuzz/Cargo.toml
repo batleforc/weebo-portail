@@ -16,6 +16,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 catalog-domain = { path = "../crates/domain" }
+catalog-api = { path = "../crates/catalog-api" }
 
 [[bin]]
 name = "descriptor"
@@ -25,3 +26,29 @@ doc = false
 
 [profile.release]
 debug = 1
+
+# Threat T6 (RFC 0008 §7.1): one target per parser of phase 2.
+[[bin]]
+name = "mise_toml"
+path = "fuzz_targets/mise_toml.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "mise_lock"
+path = "fuzz_targets/mise_lock.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "containerfile"
+path = "fuzz_targets/containerfile.rs"
+test = false
+doc = false
+
+# Threat T8: the answer of the end-of-life source.
+[[bin]]
+name = "eol"
+path = "fuzz_targets/eol.rs"
+test = false
+doc = false

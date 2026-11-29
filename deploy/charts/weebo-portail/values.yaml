@@ -46,6 +46,18 @@ operator:
   forgejoCr:
     enabled: false
     forge: forgejo
+  # RFC 0008 phase 2: the technologies of the projects (mise.lock,
+  # mise.toml, Containerfile, Dockerfile, read on the forges above) and
+  # their end of life from endoflife.date, once a day per product met. On:
+  # one FQDN egress more, the host of eolUrl on 443. Needs forges.
+  technologies:
+    enabled: false
+    eolUrl: https://endoflife.date
+    eolRefresh: 24h
+    # Past this age a reading is no answer: runtime-eol says « inconnu ».
+    eolMaxAge: 7d
+    # Counted after the end of life (decision O5).
+    eolGrace: 90d
   logLevel: info
   resources:
     requests: { cpu: 10m, memory: 64Mi }
@@ -73,6 +85,11 @@ portal:
   # RFC 0009: the dashboard, read with each user's token in their own
   # workspace namespace (`{username}` is the token's preferred_username).
   # Off: the home page stays the catalog. No right is added to the portal.
+  # RFC 0008 phase 2: show the end-of-life data of endoflife.date (support
+  # of each technology, the runtime-eol check). Off until its data licence
+  # is confirmed for this use (RFC 0008 §15, « À confirmer » 1): the
+  # operator computes it, the portal leaves it out of its answers.
+  showEol: false
   dashboard:
     enabled: false
     workspaceNamespace: "dev-ws-{username}"

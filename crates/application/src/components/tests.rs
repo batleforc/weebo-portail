@@ -116,6 +116,8 @@ struct FakeForge {
     calls: Mutex<Vec<String>>,
     /// Head commit per repository (default `a1b2c3d`).
     heads: Mutex<BTreeMap<String, String>>,
+    /// Root files (RFC 0008 phase 2) by `slug path`; absent by default.
+    root: Mutex<BTreeMap<String, Result<FileRead, ForgeFailure>>>,
 }
 
 impl Forge for &FakeForge {
@@ -145,6 +147,23 @@ impl Forge for &FakeForge {
             .get(&slug.to_string())
             .cloned()
             .unwrap_or_else(|| "a1b2c3d".into()))
+    }
+    async fn root_file(
+        &self,
+        slug: &Slug,
+        rev: &str,
+        file: RootFile,
+    ) -> Result<FileRead, ForgeFailure> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("root {slug} {} @{rev}", file.path()));
+        self.root
+            .lock()
+            .unwrap()
+            .get(&format!("{slug} {}", file.path()))
+            .cloned()
+            .unwrap_or(Ok(FileRead::Absent))
     }
 }
 
@@ -194,6 +213,7 @@ fn forge() -> FakeForge {
         .into(),
         calls: Mutex::default(),
         heads: Mutex::default(),
+        root: Mutex::default(),
     }
 }
 
@@ -777,3 +797,5 @@ async fn the_mirror_gap_follows_the_heads_of_both_forges() {
     // The mirror is a location of a declared project: not unclaimed.
     assert!(s.unclaimed.lock().unwrap().is_empty());
 }
+
+mod technologies;

@@ -11,6 +11,7 @@
 use catalog_adapters_outbound::forgejo::{ForgeToken, ForgejoForge};
 use catalog_application::components::{FileRead, Forge, ForgeFailure};
 use catalog_domain::slug::Slug;
+use catalog_domain::technologies::RootFile;
 use testkit::forgejo::RecordedForgejo;
 
 const DESCRIPTOR: &str = include_str!("../../testkit/fixtures/forgejo/catalog-info.yaml");
@@ -29,6 +30,33 @@ async fn every_answer_of_the_table_reads_as_the_rfc_says() {
     )
     .unwrap();
     let image = slug("batleforc-org/WeeboDevImage");
+
+    // RFC 0008 phase 2: root files at the head commit; absent is 404;
+    // a commit that could move the path is refused before any call.
+    let head = testkit::forgejo::HEAD;
+    assert_eq!(
+        forge
+            .root_file(&image, head, RootFile::MiseLock)
+            .await
+            .unwrap(),
+        FileRead::Found(testkit::forgejo::MISE_LOCK.as_bytes().to_vec())
+    );
+    assert_eq!(
+        forge
+            .root_file(&image, head, RootFile::DotMiseToml)
+            .await
+            .unwrap(),
+        FileRead::Absent
+    );
+    assert!(
+        forge
+            .root_file(&image, "../x", RootFile::MiseLock)
+            .await
+            .is_err()
+    );
+    assert!(recorded.seen().iter().any(|r| r.starts_with(&format!(
+        "GET batleforc-org/WeeboDevImage/raw/.mise.toml?ref={head}"
+    ))));
 
     // 200: repository, descriptor, head.
     let meta = forge.repo(&image).await.unwrap();

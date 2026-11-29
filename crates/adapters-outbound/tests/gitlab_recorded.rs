@@ -12,6 +12,7 @@ use catalog_adapters_outbound::forgejo::ForgeToken;
 use catalog_adapters_outbound::gitlab::GitlabForge;
 use catalog_application::components::{FileRead, Forge, ForgeFailure};
 use catalog_domain::slug::Slug;
+use catalog_domain::technologies::RootFile;
 use testkit::gitlab::RecordedGitlab;
 
 fn slug(s: &str) -> Slug {
@@ -28,6 +29,18 @@ async fn every_answer_of_the_table_reads_as_the_rfc_says() {
     )
     .unwrap();
     let test = slug("batleforc/weebo-test");
+    // RFC 0008 phase 2: a root file at the head commit, raw.
+    assert_eq!(
+        forge
+            .root_file(
+                &test,
+                "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+                RootFile::DotMiseToml
+            )
+            .await
+            .unwrap(),
+        FileRead::Found(b"[tools]\npython = \"3.12\"\n".to_vec())
+    );
     let meta = forge.repo(&test).await.unwrap();
     assert_eq!(meta.default_branch, "main");
     assert!(!meta.private && !meta.archived);

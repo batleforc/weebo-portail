@@ -12,9 +12,10 @@ use std::collections::BTreeSet;
 use axum::Json;
 use axum::extract::{Path, State};
 use catalog_api::{
-    Check, CheckValue, Component, LABEL_ORIGIN, LABEL_SOURCE, ORIGIN_PUBLISHED, Visibility,
-    safe_link,
+    Check, CheckValue, Component, LABEL_ORIGIN, LABEL_SOURCE, ORIGIN_PUBLISHED, Support,
+    Visibility, safe_link,
 };
+
 use jiff::Timestamp;
 use kube::ResourceExt;
 use portal_auth::Viewer;
@@ -26,6 +27,8 @@ use crate::error::{ApiError, ErrorBody};
 use crate::relay::KubeClient;
 use crate::routes::api::{Freshness, freshness_of, read_index};
 
+/// The check drawn from endoflife.date's data (RFC 0008 §4.2).
+pub(crate) const RUNTIME_EOL: &str = "runtime-eol";
 /// Most objects shared by name read per namespace.
 const MAX_SHARED: usize = 100;
 /// Most apiserver reads one page costs (lists, reviews, gets): past it the
@@ -120,6 +123,38 @@ pub struct Project {
     /// The checks read in this object (RFC 0008 §4.2): the health is
     /// their count, for what the viewer could read.
     pub checks: Vec<ProjectCheck>,
+    /// Code tab (RFC 0008 phase 2): tools and images, each with its source.
+    pub technologies: Vec<ProjectTechnology>,
+    /// The end-of-life data (`support`, `eolFrom`, `runtime-eol`) is in
+    /// this answer: its source is credited on the page.
+    pub eol_shown: bool,
+}
+
+/// What endoflife.date says of a version.
+#[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TechSupport {
+    Maintained,
+    Eol,
+    Unknown,
+}
+
+/// A tool or an image of the project, as its repository says it.
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectTechnology {
+    pub name: String,
+    /// Exact, asked (`latest`), or the image's tag.
+    pub version: String,
+    /// The file it was read from: `mise.lock`, `mise.toml`,
+    /// `Containerfile`, `Dockerfile`, or `catalog-info.yaml` (annotation).
+    pub source: String,
+    /// The endoflife.date product it is judged against.
+    pub product: Option<String>,
+    /// Absent: not judged, or the end-of-life data is not shown.
+    pub support: Option<TechSupport>,
+    /// End of life of its cycle, `YYYY-MM-DD`.
+    pub eol_from: Option<String>,
 }
 
 /// `todo`, `watch`, `unknown` or `ok` (RFC 0008 §4.2).
@@ -253,6 +288,8 @@ impl From<&Component> for Project {
             locations: Vec::new(),
             deployments: Vec::new(),
             checks: Vec::new(),
+            technologies: Vec::new(),
+            eol_shown: true,
         };
         let Some(status) = c.status.as_ref().filter(|_| ready == Some(true)) else {
             return p;
@@ -314,7 +351,39 @@ impl From<&Component> for Project {
             })
             .collect();
         p.checks = status.checks.iter().map(ProjectCheck::from).collect();
+        p.technologies = status
+            .technologies
+            .iter()
+            .map(|t| ProjectTechnology {
+                name: t.name.clone(),
+                version: t.version.clone(),
+                source: t.source.file().to_owned(),
+                product: t.product.clone(),
+                support: t.support.map(|s| match s {
+                    Support::Maintained => TechSupport::Maintained,
+                    Support::Eol => TechSupport::Eol,
+                    Support::Unknown => TechSupport::Unknown,
+                }),
+                eol_from: t.eol_from.clone(),
+            })
+            .collect();
         p
+    }
+}
+
+impl Project {
+    /// Leaves endoflife.date's data out unless `show` (`[catalog]
+    /// show_eol`, RFC 0008 §15: its licence is to confirm before display).
+    pub(crate) fn eol(mut self, show: bool) -> Self {
+        if !show {
+            self.checks.retain(|c| c.name != RUNTIME_EOL);
+            for t in &mut self.technologies {
+                t.support = None;
+                t.eol_from = None;
+            }
+        }
+        self.eol_shown = show;
+        self
     }
 }
 
@@ -477,7 +546,7 @@ pub async fn get_component(
     }
     let client = client(&state, &viewer)?;
     match client.get_component(&namespace, &name).await {
-        Ok(c) => return Ok(Json(Project::from(&c))),
+        Ok(c) => return Ok(Json(Project::from(&c).eol(state.show_eol))),
         Err(e) => refused_or(&e)?,
     }
     // RFC 0007 §5.4: the public copy, `catalog-public/<namespace>.<name>`.
@@ -488,7 +557,7 @@ pub async fn get_component(
     client
         .get_component(&state.public_namespace, &copy)
         .await
-        .map(|c| Json(Project::from(&c)))
+        .map(|c| Json(Project::from(&c).eol(state.show_eol)))
         .map_err(|e| ApiError::from_kube(&e))
 }
 
@@ -585,6 +654,42 @@ mod tests {
         assert_eq!(p.checks[0].value, CheckState::Todo);
         assert_eq!(p.title.as_deref(), Some("<b>x</b>"));
         assert_eq!(summary(&component(true), true).forges, ["forgejo"]);
+    }
+
+    /// RFC 0008 §15: endoflife.date's data leaves the API only when shown;
+    /// the technologies themselves (read in the repository) always do.
+    #[test]
+    fn eol_data_is_left_out_unless_shown() {
+        let mut c = component(true);
+        let status = c.status.as_mut().unwrap();
+        status.technologies = vec![catalog_api::Technology {
+            name: "rust".into(),
+            version: "1.84".into(),
+            source: catalog_api::TechSource::Descriptor,
+            product: Some("rust".into()),
+            support: Some(Support::Eol),
+            eol_from: Some("2025-02-20".into()),
+        }];
+        status.checks.push(Check {
+            name: RUNTIME_EOL.into(),
+            value: CheckValue::Todo,
+            reason: "EolPastGrace".into(),
+            message: String::new(),
+        });
+        let shown = Project::from(&c).eol(true);
+        assert!(shown.eol_shown);
+        assert_eq!(shown.technologies[0].support, Some(TechSupport::Eol));
+        assert_eq!(shown.technologies[0].source, "catalog-info.yaml");
+        assert_eq!(shown.checks.len(), 2);
+        let hidden = Project::from(&c).eol(false);
+        assert!(!hidden.eol_shown);
+        let t = &hidden.technologies[0];
+        assert_eq!(
+            (t.version.as_str(), t.support, &t.eol_from),
+            ("1.84", None, &None)
+        );
+        assert_eq!(hidden.checks.len(), 1);
+        assert_eq!(hidden.checks[0].name, "argocd");
     }
 
     /// RFC 0007 §5.5: a public copy stands for its declaration; a copy

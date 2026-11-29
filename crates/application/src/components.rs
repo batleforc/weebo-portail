@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use catalog_api::{
-    CheckSummary, ComponentSpec, ComponentStatus, LABEL_ORIGIN, LABEL_WORKSPACE_NAMESPACE,
-    LocationRef, SOURCE_FORGEJO_CR,
+    Check, CheckSummary, ComponentSpec, ComponentStatus, Condition, LABEL_ORIGIN,
+    LABEL_WORKSPACE_NAMESPACE, LocationRef, SOURCE_FORGEJO_CR, reason,
 };
 use catalog_domain::component::{
     Confirmation, ForgeView, LocationRead, MirrorView, NamespaceGrants, RepoMeta, UserView,
@@ -26,10 +26,15 @@ use catalog_domain::component::{
 use catalog_domain::deploy::{argocd_check, argocd_facets};
 use catalog_domain::descriptor::Hints;
 use catalog_domain::slug::Slug;
+use catalog_domain::technologies::{
+    Files, RUNTIME_EOL, RUNTIME_PINNED, RootFile, collect, runtime_eol, runtime_pinned,
+};
 use catalog_domain::{ApplicationView, ArgocdSettings};
+use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 
 use crate::PortError;
+use crate::technologies::{EolSource, NoEol, Technologies};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NamespaceView {
@@ -131,6 +136,14 @@ pub trait Forge {
         slug: &Slug,
         branch: &str,
     ) -> impl Future<Output = Result<String, ForgeFailure>> + Send;
+    /// A root file at commit `rev` (RFC 0008 §5.3): one of five exact
+    /// names, 64 KiB at most.
+    fn root_file(
+        &self,
+        slug: &Slug,
+        rev: &str,
+        file: RootFile,
+    ) -> impl Future<Output = Result<FileRead, ForgeFailure>> + Send;
 }
 
 /// The `forgejo-cr` source: the `ForgejoRepository` objects.
@@ -150,6 +163,9 @@ pub struct ForgeEntry<F> {
     cache: BTreeMap<(String, String), LocationRead>,
     /// The last finished poll had no failure: the forge beats.
     healthy: bool,
+    /// `(slug, head commit)` → its root files: a commit never changes, so
+    /// they are read again only when the head moves (RFC 0008 §6.6).
+    files: BTreeMap<(String, String), Files>,
 }
 
 impl<F> ForgeEntry<F> {
@@ -162,6 +178,7 @@ impl<F> ForgeEntry<F> {
             blocked_until: None,
             cache: BTreeMap::new(),
             healthy: false,
+            files: BTreeMap::new(),
         }
     }
 }
@@ -178,6 +195,8 @@ struct Poll {
     due: Vec<bool>,
     used: Vec<BTreeSet<(String, String)>>,
     failed: Vec<bool>,
+    /// `(slug, head)` whose root files this pass used.
+    files_used: Vec<BTreeSet<(String, String)>>,
 }
 
 /// A copy to keep: its source (`<namespace>.<name>`), spec and status.
@@ -192,10 +211,13 @@ pub struct ComponentReport {
     pub forge_calls: usize,
 }
 
-pub struct ComponentPass<S, F, M> {
+pub struct ComponentPass<S, F, M, E = NoEol> {
     store: S,
     forges: Vec<ForgeEntry<F>>,
     mirrors: Option<Mirrors<M>>,
+    /// `[features.technologies]` (RFC 0008 phase 2); `None`: off, nothing
+    /// is read and nothing is left in the status.
+    technologies: Option<Technologies<E>>,
 }
 
 fn quota_wait(poll: SignedDuration, retry: Option<u64>) -> SignedDuration {
@@ -218,15 +240,34 @@ fn carry_times(new: &mut ComponentStatus, old: Option<&ComponentStatus>, now: Ti
     }
 }
 
-impl<S: ComponentStore, F: Forge, M: MirrorSource> ComponentPass<S, F, M> {
+impl<S, F, M> ComponentPass<S, F, M, NoEol> {
     pub fn new(store: S, forges: Vec<ForgeEntry<F>>, mirrors: Option<Mirrors<M>>) -> Self {
         Self {
             store,
             forges,
             mirrors,
+            technologies: None,
         }
     }
+}
 
+impl<S, F, M, E> ComponentPass<S, F, M, E> {
+    /// Turns the technologies on (RFC 0008 phase 2), or keeps them off
+    /// (`None`) with the source's type fixed.
+    pub fn with_technologies<E2>(
+        self,
+        technologies: Option<Technologies<E2>>,
+    ) -> ComponentPass<S, F, M, E2> {
+        ComponentPass {
+            store: self.store,
+            forges: self.forges,
+            mirrors: self.mirrors,
+            technologies,
+        }
+    }
+}
+
+impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S, F, M, E> {
     /// A pass without the Argo CD Applications: facets and checks keep
     /// their last state.
     pub async fn run(&mut self, now: Timestamp) -> ComponentReport {
@@ -250,6 +291,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource> ComponentPass<S, F, M> {
                 .collect(),
             used: vec![BTreeSet::new(); self.forges.len()],
             failed: vec![false; self.forges.len()],
+            files_used: vec![BTreeSet::new(); self.forges.len()],
         };
 
         let namespaces = match self.store.namespaces().await {
@@ -404,7 +446,10 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource> ComponentPass<S, F, M> {
                     }
                 };
                 let mirror = mirror_check(&mut status, &links);
-                status.checks = mirror.into_iter().chain(argocd).collect();
+                let code = self
+                    .code_checks(c, &mut status, &reads, now, &mut poll, &mut report)
+                    .await;
+                status.checks = mirror.into_iter().chain(code).chain(argocd).collect();
                 status.summary = CheckSummary::of(&status.checks);
             }
             carry_times(&mut status, c.status.as_ref(), now);
@@ -518,6 +563,8 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource> ComponentPass<S, F, M> {
         for (i, f) in self.forges.iter_mut().enumerate() {
             let set = poll.used.get(i).cloned().unwrap_or_default();
             f.cache.retain(|k, _| set.contains(k));
+            let set = poll.files_used.get(i).cloned().unwrap_or_default();
+            f.files.retain(|k, _| set.contains(k));
             let had_failure = poll.failed.get(i).copied().unwrap_or(false);
             if poll.due.get(i).copied().unwrap_or(false) {
                 f.last_poll = Some(now);
@@ -578,6 +625,109 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource> ComponentPass<S, F, M> {
         }
     }
 
+    /// The technologies of a confirmed project and the Code checks drawn
+    /// from them (RFC 0008 §4.2, phase 2), read on its first location at
+    /// its head commit. Without an answer (forge unreachable, quota), the
+    /// last technologies, checks and warning are kept.
+    async fn code_checks(
+        &mut self,
+        c: &ComponentView,
+        status: &mut ComponentStatus,
+        reads: &BTreeMap<LocationRef, LocationRead>,
+        now: Timestamp,
+        poll: &mut Poll,
+        report: &mut ComponentReport,
+    ) -> Vec<Check> {
+        let Some(tech) = self.technologies.as_mut() else {
+            return Vec::new();
+        };
+        let first = c.spec.locations.first();
+        let found = match first.and_then(|l| reads.get(l).map(|r| (l, r))) {
+            Some((
+                l,
+                LocationRead::Confirmed {
+                    head: Some(head),
+                    hints,
+                    ..
+                },
+            )) => match (
+                self.forges.iter().position(|f| f.view.id == l.forge),
+                Slug::parse(&l.slug),
+            ) {
+                (Some(i), Ok(slug)) => Some((i, slug, head.clone(), hints.eol.clone())),
+                _ => None,
+            },
+            _ => None,
+        };
+        let files = match found {
+            Some((i, slug, head, eol)) => {
+                let key = (slug.to_string(), head.clone());
+                if let Some(set) = poll.files_used.get_mut(i) {
+                    set.insert(key.clone());
+                }
+                match self.forges.get_mut(i) {
+                    Some(entry) => match entry.files.get(&key) {
+                        Some(f) => Some((f.clone(), eol)),
+                        None => {
+                            let read = read_files(entry, &slug, &head, now, report).await;
+                            if read.is_none()
+                                && let Some(f) = poll.failed.get_mut(i)
+                            {
+                                *f = true;
+                            }
+                            read.map(|f| {
+                                entry.files.insert(key, f.clone());
+                                (f, eol)
+                            })
+                        }
+                    },
+                    None => None,
+                }
+            }
+            None => None,
+        };
+        let old = c.status.clone().unwrap_or_default();
+        let Some((files, eol)) = files else {
+            status.technologies = old.technologies;
+            status.conditions.extend(
+                old.conditions
+                    .into_iter()
+                    .filter(|k| k.type_ == reason::FILE_UNREADABLE),
+            );
+            return old
+                .checks
+                .into_iter()
+                .filter(|k| k.name == RUNTIME_EOL || k.name == RUNTIME_PINNED)
+                .collect();
+        };
+        let mut techs = collect(&files, &eol);
+        let products: BTreeSet<String> = techs.iter().filter_map(|t| t.product.clone()).collect();
+        for p in &products {
+            if let Some(e) = tech.refresh(p, now).await {
+                report.errors.push(e);
+            }
+        }
+        let today = now.to_zoned(TimeZone::UTC).date();
+        let eol_check = runtime_eol(
+            &mut techs,
+            |p| tech.releases(p, now),
+            today,
+            tech.settings.grace_days,
+        );
+        let pinned = runtime_pinned(&techs);
+        status.technologies = techs;
+        if !files.unreadable.is_empty() {
+            status.conditions.push(Condition {
+                type_: reason::FILE_UNREADABLE.to_owned(),
+                status: "True".to_owned(),
+                reason: reason::FILE_UNREADABLE.to_owned(),
+                message: format!("ignored: {}", files.unreadable.join("; ")),
+                last_transition_time: None,
+            });
+        }
+        eol_check.into_iter().chain(pinned).collect()
+    }
+
     /// Reads `locations` for `team`, once per poll and forge, from the
     /// cache between two polls; the answers land in `reads`.
     async fn read_all(
@@ -619,6 +769,39 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource> ComponentPass<S, F, M> {
             }
         }
     }
+}
+
+/// The five root files of `slug` at `head`; `None` on a failure or while a
+/// quota waits (the last state is kept).
+async fn read_files<F: Forge>(
+    entry: &mut ForgeEntry<F>,
+    slug: &Slug,
+    head: &str,
+    now: Timestamp,
+    report: &mut ComponentReport,
+) -> Option<Files> {
+    if entry.blocked_until.is_some_and(|t| t > now) {
+        return None;
+    }
+    let mut files = Files::default();
+    for file in RootFile::ALL {
+        report.forge_calls = report.forge_calls.saturating_add(1);
+        match entry.client.root_file(slug, head, file).await {
+            Ok(FileRead::Absent) => files.add(file, None),
+            Ok(FileRead::Found(bytes)) => files.add(file, Some(&bytes)),
+            Ok(FileRead::TooLarge) => files.too_large(file),
+            Err(f) => {
+                let label = format!("{}:{slug}", entry.view.id);
+                if let LocationRead::Unreachable(m) = failure(entry, now, f) {
+                    report
+                        .errors
+                        .push(format!("{} of {label}: {m}", file.path()));
+                }
+                return None;
+            }
+        }
+    }
+    Some(files)
 }
 
 fn failure(entry: &mut ForgeEntry<impl Forge>, now: Timestamp, f: ForgeFailure) -> LocationRead {

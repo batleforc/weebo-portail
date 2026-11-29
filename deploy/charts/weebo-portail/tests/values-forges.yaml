@@ -24,6 +24,9 @@ operator:
   forgejoCr:
     enabled: true
     forge: forgejo
+  # RFC 0008 phase 2: endoflife.date by FQDN, 443 (same assertions).
+  technologies:
+    enabled: true
 # RFC 0009: the dashboard on (no right added to the portal: same assertions).
 portal:
   dashboard:

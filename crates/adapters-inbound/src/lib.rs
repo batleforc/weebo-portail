@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use catalog_application::components::{ComponentPass, ComponentStore, Forge, MirrorSource};
+use catalog_application::technologies::EolSource;
 use catalog_application::{ApplicationSource, CatalogPass, CatalogStore};
 use jiff::Timestamp;
 use weebo_kit_runtime::{Health, Shutdown};
@@ -17,9 +18,9 @@ pub const COMPONENT: &str = "catalog-pass";
 /// first (phase 2, when forges are configured), then the bricks and the
 /// index, with the beats of the projects' sources and forges. Ready after
 /// the first pass that wrote the index; live while passes keep succeeding.
-pub async fn run<A, C, S, F, M>(
+pub async fn run<A, C, S, F, M, E>(
     mut pass: CatalogPass<A, C>,
-    mut components: Option<ComponentPass<S, F, M>>,
+    mut components: Option<ComponentPass<S, F, M, E>>,
     every: Duration,
     health: Arc<Health>,
     shutdown: Shutdown,
@@ -29,6 +30,7 @@ pub async fn run<A, C, S, F, M>(
     S: ComponentStore,
     F: Forge,
     M: MirrorSource,
+    E: EolSource,
 {
     let mut ticker = tokio::time::interval(every);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

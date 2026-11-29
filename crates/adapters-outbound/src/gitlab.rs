@@ -18,6 +18,7 @@ use catalog_application::components::{FileRead, Forge, ForgeFailure};
 use catalog_domain::component::RepoMeta;
 use catalog_domain::descriptor::MAX_BYTES;
 use catalog_domain::slug::Slug;
+use catalog_domain::technologies::{self, RootFile};
 use reqwest::Url;
 use reqwest::header::HeaderMap;
 use serde::Deserialize;
@@ -80,6 +81,24 @@ impl GitlabForge {
     }
 }
 
+impl GitlabForge {
+    /// A file of the root at `rev`, raw; `path` is a closed name.
+    async fn raw(
+        &self,
+        slug: &Slug,
+        rev: &str,
+        path: &str,
+        limit: usize,
+    ) -> Result<FileRead, ForgeFailure> {
+        if !branch_ok(rev) {
+            return Err(ForgeFailure::Unreachable("unusable branch".into()));
+        }
+        let mut url = self.url(slug, &format!("/repository/files/{path}/raw"))?;
+        url.query_pairs_mut().append_pair("ref", rev);
+        Ok(file(self.client.get(url, self.headers(), limit).await?))
+    }
+}
+
 impl Forge for GitlabForge {
     async fn repo(&self, slug: &Slug) -> Result<RepoMeta, ForgeFailure> {
         let p: ProjectJson = self
@@ -99,12 +118,17 @@ impl Forge for GitlabForge {
     }
 
     async fn descriptor(&self, slug: &Slug, branch: &str) -> Result<FileRead, ForgeFailure> {
-        if !branch_ok(branch) {
-            return Err(ForgeFailure::Unreachable("unusable branch".into()));
-        }
-        let mut url = self.url(slug, &format!("/repository/files/{DESCRIPTOR}/raw"))?;
-        url.query_pairs_mut().append_pair("ref", branch);
-        Ok(file(self.client.get(url, self.headers(), MAX_BYTES).await?))
+        self.raw(slug, branch, DESCRIPTOR, MAX_BYTES).await
+    }
+
+    async fn root_file(
+        &self,
+        slug: &Slug,
+        rev: &str,
+        name: RootFile,
+    ) -> Result<FileRead, ForgeFailure> {
+        self.raw(slug, rev, name.path(), technologies::MAX_FILE)
+            .await
     }
 
     async fn head(&self, slug: &Slug, branch: &str) -> Result<String, ForgeFailure> {

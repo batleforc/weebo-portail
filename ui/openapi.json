@@ -753,7 +753,9 @@
           "links",
           "locations",
           "deployments",
-          "checks"
+          "checks",
+          "technologies",
+          "eolShown"
         ],
         "properties": {
           "checks": {
@@ -775,6 +777,10 @@
               "string",
               "null"
             ]
+          },
+          "eolShown": {
+            "type": "boolean",
+            "description": "The end-of-life data (`support`, `eolFrom`, `runtime-eol`) is in\nthis answer: its source is credited on the page."
           },
           "lifecycle": {
             "type": [
@@ -841,6 +847,13 @@
               "string",
               "null"
             ]
+          },
+          "technologies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectTechnology"
+            },
+            "description": "Code tab (RFC 0008 phase 2): tools and images, each with its source."
           },
           "title": {
             "type": [
@@ -1093,6 +1106,53 @@
           }
         }
       },
+      "ProjectTechnology": {
+        "type": "object",
+        "description": "A tool or an image of the project, as its repository says it.",
+        "required": [
+          "name",
+          "version",
+          "source"
+        ],
+        "properties": {
+          "eolFrom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "End of life of its cycle, `YYYY-MM-DD`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "product": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The endoflife.date product it is judged against."
+          },
+          "source": {
+            "type": "string",
+            "description": "The file it was read from: `mise.lock`, `mise.toml`,\n`Containerfile`, `Dockerfile`, or `catalog-info.yaml` (annotation)."
+          },
+          "support": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TechSupport",
+                "description": "Absent: not judged, or the end-of-life data is not shown."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "string",
+            "description": "Exact, asked (`latest`), or the image's tag."
+          }
+        }
+      },
       "Requested": {
         "type": "object",
         "description": "What the devfile asks for; what was granted is the hardening's to write\n(H4), not the portal's to guess.",
@@ -1150,6 +1210,15 @@
             "description": "The namespace held more than one page (100) of projects."
           }
         }
+      },
+      "TechSupport": {
+        "type": "string",
+        "description": "What endoflife.date says of a version.",
+        "enum": [
+          "maintained",
+          "eol",
+          "unknown"
+        ]
       },
       "TodoProject": {
         "type": "object",

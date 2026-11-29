@@ -229,6 +229,12 @@ async fn recorded(State(gh): State<RecordedGithub>, req: Request) -> Response {
         "batleforc/WeeboDevImage/contents/catalog-info.yaml" if raw => DESCRIPTOR.into_response(),
         "x/big/contents/catalog-info.yaml" if raw => "x".repeat(65 * 1024).into_response(),
         "batleforc/WeeboDevImage/branches/main" => json(StatusCode::OK, BRANCH),
+        // RFC 0008 phase 2: a root file at the head commit.
+        "batleforc/WeeboDevImage/contents/Containerfile"
+            if raw && query == "ref=f0e1d2c3b4a5968778695a4b3c2d1e0f12345678" =>
+        {
+            "FROM node:26-slim\n".into_response()
+        }
         "x/quota" => (
             StatusCode::FORBIDDEN,
             [("x-ratelimit-remaining", "0"), ("retry-after", "120")],

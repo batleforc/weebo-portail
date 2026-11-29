@@ -26,7 +26,7 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
 | 2 — Projets | vert | `53b599c` | 12 Gio (+1,8 Gio `fuzz/target`) |
 | 3 — Santé de base | vert, **non signé** | `b9fefa8` | 13 Gio |
 | 4 — Mes workspaces | vert, **non signé** | `37088e4` | 14 Gio |
-| 5 — GitHub, GitLab, public | vert, **non signé** | voir ci-dessous | 8 Gio après `cargo clean` (+1,8 Gio `fuzz/target`) |
+| 5 — GitHub, GitLab, public | vert, **non signé** | `f3d27b8` | 8 Gio après `cargo clean` (+1,8 Gio `fuzz/target`) |
 
 ### Lot 0 — Socle
 
@@ -139,6 +139,13 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
 - weebo-si (non commité) : forges `github`/`gitlab` **en commentaire** dans
   `2.argo/helm/portal/values.yaml` ; ExternalSecret à une clé par forge.
 - Détail : `docs/forges-et-public.md`.
+- Incident orchestrateur : gitleaks a signalé `private-key` sur
+  `github.rs:65` mais le commit est passé (le code de sortie était masqué
+  par un `tail` dans ma commande). C'était un faux positif — la chaîne
+  d'armure PEM `-----BEGIN RSA PRIVATE KEY-----` utilisée pour lire la clé,
+  aucune clé réelle. Annotée `// gitleaks:allow` avec sa raison, commit
+  amendé ; `gitleaks git` sur `main..HEAD` est propre. Le contrôle gitleaks
+  bloque désormais vraiment le commit.
 
 ## Gestes du réveil
 

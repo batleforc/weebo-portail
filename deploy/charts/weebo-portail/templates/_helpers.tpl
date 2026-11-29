@@ -57,6 +57,17 @@ poll_seconds = {{ int (.pollSeconds | default 900) }}
 enabled = true
 forge = {{ .Values.operator.forgejoCr.forge | quote }}
 {{- end }}
+{{- with .Values.operator.technologies }}
+{{- if .enabled }}
+
+[features.technologies]
+enabled = true
+eol_url = {{ .eolUrl | quote }}
+eol_refresh = {{ .eolRefresh | quote }}
+eol_max_age = {{ .eolMaxAge | quote }}
+eol_grace = {{ .eolGrace | quote }}
+{{- end }}
+{{- end }}
 {{- end }}
 
 {{/* The portal's TOML (RFC 0007 §4.1); secrets are files, never values. */}}
@@ -83,6 +94,7 @@ ca_file = "/run/kube/ca.crt"
 
 [catalog]
 public_namespace = {{ .Values.catalog.publicNamespace | quote }}
+show_eol = {{ .Values.portal.showEol }}
 {{- with .Values.portal.dashboard }}
 
 [features.dashboard]

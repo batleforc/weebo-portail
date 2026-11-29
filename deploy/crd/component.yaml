@@ -113,7 +113,7 @@
                 "nullable": true,
                 "properties": {
                   "checks": {
-                    "description": "Judgements of the tabs written in this object (RFC 0008 §4.2):\nCode (`mirror`), Interfaces, Déploiement (`argocd`). Never Build's\n(threat T1).",
+                    "description": "Judgements of the tabs written in this object (RFC 0008 §4.2):\nCode (`mirror`, `runtime-eol`, `runtime-pinned`), Interfaces,\nDéploiement (`argocd`). Never Build's\n(threat T1).",
                     "items": {
                       "description": "A named judgement: the operator writes the name, the value and the\nreason; the sentence and the gesture are the portal's (RFC 0008 §4.2).",
                       "properties": {
@@ -373,6 +373,65 @@
                     "description": "The team of the namespace (its `platform.weebo.io/team` label).",
                     "nullable": true,
                     "type": "string"
+                  },
+                  "technologies": {
+                    "description": "Code tab (RFC 0008 phase 2): what `mise.lock`, `mise.toml`, the\n`Containerfile` / `Dockerfile` and the `endoflife.date/products`\nannotation say, each with its source. Bounded (threat T13).",
+                    "items": {
+                      "description": "One tool or image of a project, as its repository says it.",
+                      "properties": {
+                        "eolFrom": {
+                          "description": "End of life of its cycle (`YYYY-MM-DD`), when it has one.",
+                          "maxLength": 10,
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "The mise tool (`rust`, `aqua:jqlang/jq`) or the image (`rust`).",
+                          "maxLength": 128,
+                          "type": "string"
+                        },
+                        "product": {
+                          "description": "The endoflife.date product it is judged against (`nodejs`); absent:\nlisted, not judged.",
+                          "maxLength": 63,
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "source": {
+                          "enum": [
+                            "MiseLock",
+                            "MiseToml",
+                            "Containerfile",
+                            "Dockerfile",
+                            "Descriptor"
+                          ],
+                          "type": "string"
+                        },
+                        "support": {
+                          "description": "What the end-of-life source says of this version.",
+                          "enum": [
+                            "Maintained",
+                            "Eol",
+                            "Unknown",
+                            null
+                          ],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "version": {
+                          "description": "Exact (`mise.lock`), asked (`mise.toml`, `latest`), or the image tag.",
+                          "maxLength": 64,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "source",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 64,
+                    "type": "array"
                   }
                 },
                 "type": "object"

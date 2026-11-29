@@ -8,6 +8,7 @@ pub mod component;
 pub mod deploy;
 pub mod descriptor;
 pub mod slug;
+pub mod technologies;
 
 use std::collections::BTreeMap;
 

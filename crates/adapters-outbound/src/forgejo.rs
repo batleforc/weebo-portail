@@ -3,7 +3,8 @@
 //! `forgejo-client`, which exposes every write (threat T11).
 //!
 //! - three `GET`s: the repository, its `catalog-info.yaml` (raw) on the
-//!   default branch, the head commit of that branch;
+//!   default branch, the head commit of that branch; and (RFC 0008 phase 2)
+//!   five root files of closed names at that commit;
 //! - the host is the configured one, the path is built from a [`Slug`] and a
 //!   checked branch name (threat T8); redirects are not followed;
 //! - 10 s per call, 64 KiB for the descriptor, conditional requests
@@ -22,6 +23,7 @@ use catalog_application::components::{FileRead, Forge, ForgeFailure};
 use catalog_domain::component::RepoMeta;
 use catalog_domain::descriptor::MAX_BYTES;
 use catalog_domain::slug::Slug;
+use catalog_domain::technologies::{self, RootFile};
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use serde::Deserialize;
 
@@ -142,6 +144,23 @@ impl ForgejoForge {
     fn headers(&self) -> HeaderMap {
         ForgeToken::headers(self.token.as_ref(), "token")
     }
+
+    /// A file of the root at `rev` (a branch or a commit), raw. `path` is
+    /// one of the closed names (the descriptor, a [`RootFile`]).
+    async fn raw(
+        &self,
+        slug: &Slug,
+        rev: &str,
+        path: &str,
+        limit: usize,
+    ) -> Result<FileRead, ForgeFailure> {
+        if !branch_ok(rev) {
+            return Err(ForgeFailure::Unreachable("unusable branch".into()));
+        }
+        let mut url = self.url(slug, &format!("/raw/{path}"))?;
+        url.query_pairs_mut().append_pair("ref", rev);
+        Ok(file(self.client.get(url, self.headers(), limit).await?))
+    }
 }
 
 impl Forge for ForgejoForge {
@@ -154,12 +173,17 @@ impl Forge for ForgejoForge {
     }
 
     async fn descriptor(&self, slug: &Slug, branch: &str) -> Result<FileRead, ForgeFailure> {
-        if !branch_ok(branch) {
-            return Err(ForgeFailure::Unreachable("unusable branch".into()));
-        }
-        let mut url = self.url(slug, &format!("/raw/{DESCRIPTOR}"))?;
-        url.query_pairs_mut().append_pair("ref", branch);
-        Ok(file(self.client.get(url, self.headers(), MAX_BYTES).await?))
+        self.raw(slug, branch, DESCRIPTOR, MAX_BYTES).await
+    }
+
+    async fn root_file(
+        &self,
+        slug: &Slug,
+        rev: &str,
+        name: RootFile,
+    ) -> Result<FileRead, ForgeFailure> {
+        self.raw(slug, rev, name.path(), technologies::MAX_FILE)
+            .await
     }
 
     async fn head(&self, slug: &Slug, branch: &str) -> Result<String, ForgeFailure> {

@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.2.1",
+  "generated_at": "2026-11-28T00:12:41+00:00",
+  "last_modified": "2026-10-28T08:00:00+00:00",
+  "result": {
+    "name": "nodejs",
+    "aliases": ["node"],
+    "label": "Node.js",
+    "category": "framework",
+    "tags": ["javascript-runtime"],
+    "versionCommand": "node --version",
+    "identifiers": [],
+    "labels": { "eoas": "Active Support", "discontinued": null, "eol": "Security Support", "eoes": null },
+    "links": { "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/nodedotjs.svg", "html": "https://endoflife.date/nodejs", "releasePolicy": "https://github.com/nodejs/release#release-schedule" },
+    "releases": [
+      { "name": "26", "codename": null, "label": "26", "releaseDate": "2026-04-22", "isLts": true, "ltsFrom": "2026-10-28", "isEoas": false, "eoasFrom": "2027-10-20", "isEol": false, "eolFrom": "2029-04-30", "isMaintained": true, "latest": { "name": "26.12.0", "date": "2026-11-10", "link": "https://nodejs.org/" } },
+      { "name": "24", "codename": "Krypton", "label": "24 (Krypton)", "releaseDate": "2025-05-06", "isLts": true, "ltsFrom": "2025-10-28", "isEoas": true, "eoasFrom": "2026-10-20", "isEol": false, "eolFrom": "2028-04-30", "isMaintained": true, "latest": { "name": "24.11.0", "date": "2026-11-01", "link": "https://nodejs.org/" } }
+    ]
+  }
+}

@@ -85,6 +85,12 @@ async fn recorded(State(gl): State<RecordedGitlab>, req: Request) -> Response {
         | "batleforc%2Fweebo-test/repository/branches/release%2F1.0" => {
             json(StatusCode::OK, BRANCH)
         }
+        // RFC 0008 phase 2: a root file at the head commit.
+        "batleforc%2Fweebo-test/repository/files/.mise.toml/raw"
+            if query == "ref=0a1b2c3d4e5f60718293a4b5c6d7e8f901234567" =>
+        {
+            "[tools]\npython = \"3.12\"\n".into_response()
+        }
         "x%2Fquota" => (
             StatusCode::TOO_MANY_REQUESTS,
             [("ratelimit-remaining", "0"), ("retry-after", "30")],

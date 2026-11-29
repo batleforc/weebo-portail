@@ -105,6 +105,22 @@ export const messages = {
     pendingTitle: "Pas encore lu",
     pendingBody: "L'opérateur de catalogue n'a pas encore écrit l'état de ce projet.",
   },
+  // RFC 0008 §4.5 (phase 2): the technologies of the Code tab.
+  tech: {
+    title: "Technologies",
+    colName: "Technologie",
+    colVersion: "Version",
+    colSource: "Source",
+    colSupport: "Fin de vie",
+    none: "Technologies inconnues : ni mise.toml, ni mise.lock, ni Containerfile, ni Dockerfile",
+    unpinned: "non épinglé",
+    maintained: "maintenu",
+    eol: (since: string | null | undefined) => (since ? `fin de vie depuis le ${since}` : "fin de vie"),
+    unknown: "inconnu",
+    notJudged: "non suivi",
+    credit: "Données de fin de vie :",
+    creditLink: "endoflife.date (licence MIT, nouvel onglet)",
+  },
   checks: {
     value: { todo: "À faire", watch: "À surveiller", unknown: "Inconnu", ok: "Bon" },
     health: (todo: number, watch: number, ok: number) =>
@@ -123,6 +139,26 @@ export const messages = {
         gesture: "attendre la prochaine passe du miroir, ou la lancer dans Forgejo",
       },
       ok: { text: "tous les emplacements sont au même commit" },
+    },
+    runtimeEol: {
+      pastGrace: {
+        text: "une version est en fin de vie depuis plus longtemps que le délai accordé",
+        gesture: "passer à une version suivie",
+      },
+      withinGrace: {
+        text: "une version vient de passer en fin de vie",
+        gesture: "prévoir la montée de version",
+      },
+      maintained: { text: "les versions suivies sont maintenues" },
+      noAnswer: { text: "la source de fin de vie ne répond pas" },
+      unknownVersion: { text: "une version ne correspond à aucun cycle connu de la source de fin de vie" },
+    },
+    runtimePinned: {
+      unpinned: {
+        text: "un outil ou une image est demandé en « latest », sans version fixée",
+        gesture: "lancer « mise lock », ou fixer le tag de l'image",
+      },
+      pinned: { text: "toutes les versions sont fixées" },
     },
     workspace: {
       failed: { text: "le workspace est en échec", gesture: "lire le message du cluster, puis le relancer dans Che" },

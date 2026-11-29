@@ -88,6 +88,11 @@ pub struct Kube {
 #[serde(deny_unknown_fields)]
 pub struct Catalog {
     pub public_namespace: String,
+    /// RFC 0008 phase 2: show endoflife.date's data (each technology's
+    /// support, `runtime-eol`). Off by default: its licence is to confirm
+    /// before display (RFC 0008 §15).
+    #[serde(default)]
+    pub show_eol: bool,
 }
 
 #[derive(Debug, thiserror::Error)]

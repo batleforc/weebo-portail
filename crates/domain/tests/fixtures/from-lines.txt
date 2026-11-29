@@ -1,0 +1,11 @@
+# Forms relevées localement [R1] (RFC 0008 §17).
+FROM rust:1.98-slim-bookworm AS build
+WORKDIR /src
+FROM --platform=$BUILDPLATFORM node:24-slim AS ui
+FROM build AS test
+FROM docker.io/library/rust:1.100-slim-trixie
+FROM scratch
+FROM ghcr.io/batleforc/weebodevimage/che-min-mise:main
+FROM @@BASE_UBUNTU_IMAGE@@
+FROM ubuntu:26.04
+from golang@sha256:0000000000000000000000000000000000000000000000000000000000000000

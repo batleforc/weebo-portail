@@ -10,6 +10,7 @@
 //! | `x/big` | 200, descriptor of 65 KiB |
 //! | `x/private` | 401 · `x/denied` 403 · `x/quota` 403 + `x-ratelimit-remaining: 0` |
 //! | `x/busy` | 429 · `x/broken` 502 · `x/moved` 302 · `x/badbranch` `default_branch: ../../admin` |
+//! | `batleforc-org/WeeboDevImage` root files (RFC 0008 phase 2) | `mise.lock` (weebo-base's [R1]) and `Containerfile` at commit `a1b2c3…`; the others 404 |
 //! | anything else | 404 |
 #![expect(
     clippy::unwrap_used,
@@ -29,6 +30,11 @@ const DESCRIPTOR: &str = include_str!("../fixtures/forgejo/catalog-info.yaml");
 const DESCRIPTOR_MOBILE: &str = include_str!("../fixtures/forgejo/catalog-info-mobile.yaml");
 const NOT_FOUND: &str = include_str!("../fixtures/forgejo/not-found.json");
 const UNAUTHORIZED: &str = include_str!("../fixtures/forgejo/unauthorized.json");
+/// RFC 0008 phase 2: weebo-base's `mise.lock` [R1] and a `Containerfile`.
+pub const MISE_LOCK: &str = include_str!("../../domain/tests/fixtures/weebo-base.mise.lock");
+pub const CONTAINERFILE: &str = "FROM rust:1.98-slim-bookworm AS build\nFROM rust:latest\n";
+/// The head commit of `branch.json`.
+pub const HEAD: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 
 /// The recorded forge, and what it was asked.
 #[derive(Clone)]
@@ -98,6 +104,12 @@ async fn recorded(State(forge): State<RecordedForgejo>, req: Request) -> Respons
         "batleforc-org/WeeboDevImage/branches/main"
         | "weebo-si-operator/weebo-forgejo/branches/main" => json(StatusCode::OK, BRANCH),
         "x/big/raw/catalog-info.yaml" => "x".repeat(65 * 1024).into_response(),
+        "batleforc-org/WeeboDevImage/raw/mise.lock" if query == format!("ref={HEAD}") => {
+            MISE_LOCK.into_response()
+        }
+        "batleforc-org/WeeboDevImage/raw/Containerfile" if query == format!("ref={HEAD}") => {
+            CONTAINERFILE.into_response()
+        }
         "x/private" => json(StatusCode::UNAUTHORIZED, UNAUTHORIZED),
         "x/quota" => (
             StatusCode::FORBIDDEN,

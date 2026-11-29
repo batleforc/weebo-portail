@@ -5,6 +5,7 @@
 //! forges, behind one [`AnyForge`], and the public copies (`components`).
 
 pub mod components;
+pub mod eol;
 pub mod forgejo;
 pub mod github;
 pub mod gitlab;
@@ -13,6 +14,7 @@ mod http;
 use catalog_application::components::{FileRead, Forge, ForgeFailure};
 use catalog_domain::component::RepoMeta;
 use catalog_domain::slug::Slug;
+use catalog_domain::technologies::RootFile;
 
 /// One configured forge, whatever its `kind`: the projects pass holds one
 /// list of them.
@@ -44,6 +46,19 @@ impl Forge for AnyForge {
             Self::Forgejo(f) => f.head(slug, branch).await,
             Self::Github(f) => f.head(slug, branch).await,
             Self::Gitlab(f) => f.head(slug, branch).await,
+        }
+    }
+
+    async fn root_file(
+        &self,
+        slug: &Slug,
+        rev: &str,
+        file: RootFile,
+    ) -> Result<FileRead, ForgeFailure> {
+        match self {
+            Self::Forgejo(f) => f.root_file(slug, rev, file).await,
+            Self::Github(f) => f.root_file(slug, rev, file).await,
+            Self::Gitlab(f) => f.root_file(slug, rev, file).await,
         }
     }
 }

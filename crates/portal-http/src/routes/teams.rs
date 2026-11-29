@@ -14,7 +14,7 @@ use utoipa::ToSchema;
 use crate::AppState;
 use crate::error::{ApiError, ErrorBody};
 use crate::routes::api::{Freshness, freshness_of, read_index};
-use crate::routes::projects::{CheckState, ProjectCheck, client, dns};
+use crate::routes::projects::{CheckState, ProjectCheck, RUNTIME_EOL, client, dns};
 
 /// A project with something to do or to watch.
 #[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
@@ -86,6 +86,8 @@ pub async fn team_todo(
                 .iter()
                 .map(ProjectCheck::from)
                 .filter(|c| matches!(c.value, CheckState::Todo | CheckState::Watch))
+                // RFC 0008 §15: endoflife.date's data only once shown.
+                .filter(|c| state.show_eol || c.name != RUNTIME_EOL)
                 .collect();
             checks.sort_by(|a, b| (a.value, &a.name).cmp(&(b.value, &b.name)));
             (!checks.is_empty()).then(|| TodoProject {

@@ -3,12 +3,14 @@
 // reason and its message, nothing else: the denial sits where the project
 // would have been (DESIGN.md, « Rule beside its row »). A ready project
 // reads in tabs, always in the same order (RFC 0008 §4.5): Code and
-// Déploiement in phase 1, both read with the project.
+// Déploiement in phase 1, both read with the project. Phase 2: the
+// technologies of the Code tab; their end of life only when the portal
+// shows endoflife.date's data (`eolShown`).
 import type { Project } from "../client";
 import { safeHref } from "../bricks";
 import { CODE_CHECKS, countChecks } from "../health";
 import { messages } from "../messages";
-import { mirrorNote, shortCommit } from "../projects";
+import { mirrorNote, shortCommit, supportNote, versionNote } from "../projects";
 import { projectHref, todoHref, type Tab } from "../route";
 import CheckList from "./CheckList.vue";
 import StateMatrix from "./StateMatrix.vue";
@@ -266,6 +268,87 @@ function kindLine(p: Project): string {
         </table>
       </div>
 
+      <section aria-labelledby="tech-title">
+        <h3 id="tech-title">
+          {{ messages.tech.title }}
+        </h3>
+        <p v-if="project.technologies.length === 0">
+          {{ messages.tech.none }}
+        </p>
+        <div
+          v-else
+          class="table-wrap"
+        >
+          <table>
+            <caption class="visually-hidden">
+              {{ messages.tech.title }}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">
+                  {{ messages.tech.colName }}
+                </th>
+                <th scope="col">
+                  {{ messages.tech.colVersion }}
+                </th>
+                <th
+                  v-if="project.eolShown"
+                  scope="col"
+                >
+                  {{ messages.tech.colSupport }}
+                </th>
+                <th scope="col">
+                  {{ messages.tech.colSource }}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="(x, i) in project.technologies"
+                :key="`${x.source}:${x.name}:${String(i)}`"
+              >
+                <th
+                  scope="row"
+                  class="slug"
+                >
+                  {{ x.name }}
+                </th>
+                <td class="slug">
+                  <code>{{ x.version }}</code>
+                  <span
+                    v-if="versionNote(x)"
+                    class="mirror behind"
+                  >{{ versionNote(x) }}</span>
+                </td>
+                <td v-if="project.eolShown">
+                  <!-- Three Channel: pattern, word and hue for an end of life. -->
+                  <StateMatrix
+                    v-if="supportNote(x).eol"
+                    kind="attention"
+                    :word="supportNote(x).text"
+                  />
+                  <template v-else>
+                    {{ supportNote(x).text }}
+                  </template>
+                </td>
+                <td><code>{{ x.source }}</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p
+          v-if="project.eolShown"
+          class="credit"
+        >
+          {{ messages.tech.credit }}
+          <a
+            href="https://endoflife.date"
+            target="_blank"
+            rel="noopener noreferrer"
+          >{{ messages.tech.creditLink }}</a>
+        </p>
+      </section>
+
       <section
         v-if="codeChecks(project).length > 0"
         aria-labelledby="code-checks-title"
@@ -395,5 +478,6 @@ tbody th, tbody td {
 .mirror { display: block; font-size: var(--t-meta); color: var(--ink-dim); }
 .mirror.behind { color: var(--copper); }
 .warnings li { color: var(--copper); }
+.credit { font-size: var(--t-meta); color: var(--ink-dim); margin: var(--s2) 0 0; }
 ul { margin: 0; padding-left: var(--s5); }
 </style>

@@ -167,7 +167,8 @@ pub struct ComponentStatus {
     #[schemars(length(max = 32))]
     pub facets: Vec<Facet>,
     /// Judgements of the tabs written in this object (RFC 0008 §4.2):
-    /// Code (`mirror`), Interfaces, Déploiement (`argocd`). Never Build's
+    /// Code (`mirror`, `runtime-eol`, `runtime-pinned`), Interfaces,
+    /// Déploiement (`argocd`). Never Build's
     /// (threat T1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = 32))]
@@ -175,6 +176,73 @@ pub struct ComponentStatus {
     /// The counts of `checks`, for `kubectl get` (RFC 0008 §6.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<CheckSummary>,
+    /// Code tab (RFC 0008 phase 2): what `mise.lock`, `mise.toml`, the
+    /// `Containerfile` / `Dockerfile` and the `endoflife.date/products`
+    /// annotation say, each with its source. Bounded (threat T13).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 64))]
+    pub technologies: Vec<Technology>,
+}
+
+/// Most technologies in a `Component` (RFC 0008 §6.1).
+pub const MAX_TECHNOLOGIES: usize = 64;
+
+/// One tool or image of a project, as its repository says it.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Technology {
+    /// The mise tool (`rust`, `aqua:jqlang/jq`) or the image (`rust`).
+    #[schemars(length(max = 128))]
+    pub name: String,
+    /// Exact (`mise.lock`), asked (`mise.toml`, `latest`), or the image tag.
+    #[schemars(length(max = 64))]
+    pub version: String,
+    pub source: TechSource,
+    /// The endoflife.date product it is judged against (`nodejs`); absent:
+    /// listed, not judged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 63))]
+    pub product: Option<String>,
+    /// What the end-of-life source says of this version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub support: Option<Support>,
+    /// End of life of its cycle (`YYYY-MM-DD`), when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 10))]
+    pub eol_from: Option<String>,
+}
+
+#[derive(
+    Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, JsonSchema,
+)]
+pub enum TechSource {
+    MiseLock,
+    MiseToml,
+    Containerfile,
+    Dockerfile,
+    /// The `endoflife.date/products` annotation of the descriptor.
+    Descriptor,
+}
+
+impl TechSource {
+    /// The file it was read from, for the messages.
+    pub const fn file(self) -> &'static str {
+        match self {
+            Self::MiseLock => "mise.lock",
+            Self::MiseToml => "mise.toml",
+            Self::Containerfile => "Containerfile",
+            Self::Dockerfile => "Dockerfile",
+            Self::Descriptor => "catalog-info.yaml",
+        }
+    }
+}
+
+/// `Unknown`: no answer from the source, or no cycle for this version.
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, JsonSchema)]
+pub enum Support {
+    Maintained,
+    Eol,
+    Unknown,
 }
 
 /// Most facets and checks in a `Component` (RFC 0008 §6.1, threat T13).
@@ -349,6 +417,8 @@ pub mod reason {
     pub const FORGE_UNREACHABLE: &str = "ForgeUnreachable";
     pub const UNKNOWN_TEAM: &str = "UnknownTeam";
     pub const LOCATION_NOT_CONFIRMED: &str = "LocationNotConfirmed";
+    /// RFC 0008 §4.3: a `mise.*` or `Containerfile` unreadable or too big.
+    pub const FILE_UNREADABLE: &str = "FileUnreadable";
 }
 
 /// `https://` links only: anything else (`javascript:`, `data:`, relative)

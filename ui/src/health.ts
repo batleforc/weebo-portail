@@ -44,11 +44,34 @@ export function phraseOf(check: ProjectCheck): { text: string; gesture?: string 
         return messages.checks.mirror.ok;
     }
   }
-  return workspacePhrase(check) ?? { text: check.reason };
+  return codePhrase(check) ?? workspacePhrase(check) ?? { text: check.reason };
 }
 
 /** Checks of the Code tab (RFC 0008 §4.2); the others are Déploiement's. */
-export const CODE_CHECKS: readonly string[] = ["mirror"];
+export const CODE_CHECKS: readonly string[] = ["mirror", "runtime-eol", "runtime-pinned"];
+
+/** The technologies checks (RFC 0008 phase 2). */
+function codePhrase(check: ProjectCheck): { text: string; gesture?: string } | undefined {
+  const e = messages.checks.runtimeEol;
+  const p = messages.checks.runtimePinned;
+  switch (`${check.name}/${check.reason}`) {
+    case "runtime-eol/EolPastGrace":
+      return e.pastGrace;
+    case "runtime-eol/EolWithinGrace":
+      return e.withinGrace;
+    case "runtime-eol/Maintained":
+      return e.maintained;
+    case "runtime-eol/NoAnswer":
+      return e.noAnswer;
+    case "runtime-eol/UnknownVersion":
+      return e.unknownVersion;
+    case "runtime-pinned/Unpinned":
+      return p.unpinned;
+    case "runtime-pinned/Pinned":
+      return p.pinned;
+  }
+  return undefined;
+}
 
 /** The personal checks of a workspace (RFC 0009 §4.2). */
 function workspacePhrase(check: ProjectCheck): { text: string; gesture?: string } | undefined {

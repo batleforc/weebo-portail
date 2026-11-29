@@ -1,6 +1,13 @@
 target/
 artifacts/
 coverage/
-# The seed corpus is the four real descriptors; what libFuzzer adds stays local.
+# The seed corpus is the four real descriptors (and the seeds below); what
+# libFuzzer adds stays local.
 corpus/*/*
 !corpus/descriptor/*.catalog-info.yaml
+# RFC 0008 phase 2 seeds: weebo-base's mise files [R1], the local FROM
+# forms, the recorded endoflife.date answers.
+!corpus/mise_toml/weebo-base.mise.toml
+!corpus/mise_lock/weebo-base.mise.lock
+!corpus/containerfile/from-lines.txt
+!corpus/eol/eol-*.json

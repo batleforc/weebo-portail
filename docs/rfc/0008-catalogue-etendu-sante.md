@@ -905,7 +905,7 @@ Aucun secret nouveau. La source de fin de vie se lit sans identifiant.
 
 | Dépendance / image / outil | Version | Pourquoi celle-ci | Licence | CVE (`task audit`) | Maintenance |
 | --- | --- | --- | --- | --- | --- |
-| analyseur TOML (candidat : `toml`) | dernière sans CVE | lire `mise.toml` et `mise.lock` ; à vérifier s'il est déjà dans l'arbre | à relever | à relever | à relever |
+| analyseur TOML : `toml` | 1.2.3 (lot 6) | lire `mise.toml` et `mise.lock` ; déjà dans l'arbre (configurations de l'opérateur et du portail), profondeur bornée par l'analyseur | MIT OR Apache-2.0 | aucune (`task audit`, 2026-11-29) | active (toml-rs) |
 | analyseur de `Containerfile` | aucun | une douzaine de lignes pour `FROM` | — | — | — |
 | données de fin de vie (endoflife.date) | API v1, schéma `1.2.1` le 2026-11-28 | seule source ouverte qui couvre tous les langages ; en bêta, « breaking changes can happen » [R8] | à confirmer avant d'afficher les données (§15) | — | active |
 

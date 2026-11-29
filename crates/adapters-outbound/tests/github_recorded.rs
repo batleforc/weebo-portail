@@ -14,6 +14,7 @@
 use catalog_adapters_outbound::github::{AppKey, GithubForge};
 use catalog_application::components::{FileRead, Forge, ForgeFailure};
 use catalog_domain::slug::Slug;
+use catalog_domain::technologies::RootFile;
 use testkit::github::{APP_ID, INSTALLATION_TOKEN, RecordedGithub, app_key};
 
 const DESCRIPTOR: &str = include_str!("../../testkit/fixtures/forgejo/catalog-info.yaml");
@@ -34,6 +35,23 @@ async fn every_answer_of_the_table_reads_as_the_rfc_says() {
     )
     .unwrap();
     let image = slug("batleforc/WeeboDevImage");
+
+    // RFC 0008 phase 2: a root file at the head commit, raw.
+    let head = "f0e1d2c3b4a5968778695a4b3c2d1e0f12345678";
+    assert_eq!(
+        forge
+            .root_file(&image, head, RootFile::Containerfile)
+            .await
+            .unwrap(),
+        FileRead::Found(b"FROM node:26-slim\n".to_vec())
+    );
+    assert_eq!(
+        forge
+            .root_file(&image, head, RootFile::Dockerfile)
+            .await
+            .unwrap(),
+        FileRead::Absent
+    );
 
     let meta = forge.repo(&image).await.unwrap();
     assert_eq!(meta.default_branch, "main");

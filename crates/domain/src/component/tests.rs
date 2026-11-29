@@ -427,6 +427,7 @@ fn candidates_come_from_mirrors_and_annotations_and_are_allowed() {
             loc("gitlab", "batleforc/x"),
             loc("github", "batleforc/dev-cli"),
         ],
+        ..Hints::default()
     };
     let got = candidates(&[loc("forgejo", IMAGE)], &hints, &image_links(), &forges());
     assert_eq!(

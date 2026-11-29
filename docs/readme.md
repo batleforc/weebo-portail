@@ -9,4 +9,5 @@ Every project keeps its documentation here, either as plain markdown or as a
 - [La santé de base (lot 3)](sante.md)
 - [Mes workspaces (lot 4)](workspaces.md)
 - [GitHub, GitLab et le public (lot 5)](forges-et-public.md)
+- [Les technologies (lot 6)](technologies.md)
 - [Plan d'implémentation](plan-implementation.md), [rapport de nuit](rapport-nuit.md)

@@ -33,6 +33,7 @@ use catalog_application::components::{FileRead, Forge, ForgeFailure};
 use catalog_domain::component::RepoMeta;
 use catalog_domain::descriptor::MAX_BYTES;
 use catalog_domain::slug::Slug;
+use catalog_domain::technologies::{self, RootFile};
 use jiff::{SignedDuration, Timestamp};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use reqwest::Url;
@@ -266,6 +267,31 @@ impl GithubForge {
         Ok(header)
     }
 
+    /// A file of the root at `rev`, raw (`contents`); `path` is a closed name.
+    async fn raw(
+        &self,
+        slug: &Slug,
+        rev: &str,
+        path: &str,
+        limit: usize,
+    ) -> Result<FileRead, ForgeFailure> {
+        if !branch_ok(rev) {
+            return Err(ForgeFailure::Unreachable("unusable branch".into()));
+        }
+        let auth = self.token(slug).await?;
+        let mut url = self.url(&Self::repo_path(slug, &format!("/contents/{path}")))?;
+        url.query_pairs_mut().append_pair("ref", rev);
+        let body = self
+            .client
+            .get(
+                url,
+                Self::headers(auth, "application/vnd.github.raw+json"),
+                limit,
+            )
+            .await?;
+        Ok(file(body))
+    }
+
     fn repo_path(slug: &Slug, rest: &str) -> String {
         format!("/repos/{}/{}{rest}", slug.owner(), slug.repo())
     }
@@ -285,21 +311,17 @@ impl Forge for GithubForge {
     }
 
     async fn descriptor(&self, slug: &Slug, branch: &str) -> Result<FileRead, ForgeFailure> {
-        if !branch_ok(branch) {
-            return Err(ForgeFailure::Unreachable("unusable branch".into()));
-        }
-        let auth = self.token(slug).await?;
-        let mut url = self.url(&Self::repo_path(slug, &format!("/contents/{DESCRIPTOR}")))?;
-        url.query_pairs_mut().append_pair("ref", branch);
-        let body = self
-            .client
-            .get(
-                url,
-                Self::headers(auth, "application/vnd.github.raw+json"),
-                MAX_BYTES,
-            )
-            .await?;
-        Ok(file(body))
+        self.raw(slug, branch, DESCRIPTOR, MAX_BYTES).await
+    }
+
+    async fn root_file(
+        &self,
+        slug: &Slug,
+        rev: &str,
+        name: RootFile,
+    ) -> Result<FileRead, ForgeFailure> {
+        self.raw(slug, rev, name.path(), technologies::MAX_FILE)
+            .await
     }
 
     async fn head(&self, slug: &Slug, branch: &str) -> Result<String, ForgeFailure> {

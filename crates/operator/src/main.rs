@@ -2,7 +2,9 @@
 //! the platform bricks, and every pass beats in `catalog-index`. Phase 2:
 //! with `[[forges]]`, the declared projects, their rights, and the mirrors
 //! of `[features.forgejo-cr]`. Phase 3: the `github` (GitHub App) and
-//! `gitlab` forges, and the public copies.
+//! `gitlab` forges, and the public copies. RFC 0008 phase 2: with
+//! `[features.technologies]`, the technologies of the projects and their
+//! end of life.
 //! Usage: `catalog-operator [--config <file.toml>]` (default
 //! `/etc/catalog-operator/config.toml`), `catalog-operator --version`.
 
@@ -12,12 +14,14 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use catalog_adapters_outbound::components::{ForgejoMirrors, KubeComponents};
+use catalog_adapters_outbound::eol::EndOfLife;
 use catalog_adapters_outbound::forgejo::{ForgeToken, ForgejoForge};
 use catalog_adapters_outbound::github::{AppKey, GithubForge, api_url};
 use catalog_adapters_outbound::gitlab::GitlabForge;
 use catalog_adapters_outbound::{AnyForge, ArgoApplications, FIELD_MANAGER, KubeCatalog};
 use catalog_application::CatalogPass;
 use catalog_application::components::{ComponentPass, ForgeEntry, Mirrors};
+use catalog_application::technologies::{EolSettings, Technologies};
 use catalog_domain::ArgocdSettings;
 use catalog_domain::component::ForgeView;
 use jiff::SignedDuration;
@@ -56,6 +60,69 @@ struct Features {
     argocd: Option<ArgocdFeature>,
     #[serde(rename = "forgejo-cr")]
     forgejo_cr: Option<ForgejoCrFeature>,
+    technologies: Option<TechnologiesFeature>,
+}
+
+/// `[features.technologies]` (RFC 0008 §4.1): `eol_url` is the only
+/// external host it adds; durations are friendly (`24h`, `7d`).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TechnologiesFeature {
+    #[serde(default)]
+    enabled: bool,
+    eol_url: String,
+    #[serde(default = "default_eol_refresh")]
+    eol_refresh: String,
+    #[serde(default = "default_eol_max_age")]
+    eol_max_age: String,
+    #[serde(default = "default_eol_grace")]
+    eol_grace: String,
+}
+
+fn default_eol_refresh() -> String {
+    "24h".into()
+}
+
+fn default_eol_max_age() -> String {
+    "7d".into()
+}
+
+fn default_eol_grace() -> String {
+    "90d".into()
+}
+
+/// A positive friendly duration, days of 24 hours.
+fn duration(text: &str, what: &str) -> anyhow::Result<SignedDuration> {
+    text.parse::<jiff::Span>()
+        .ok()
+        .and_then(|s| {
+            s.to_duration(jiff::SpanRelativeTo::days_are_24_hours())
+                .ok()
+        })
+        .filter(|d| d.is_positive())
+        .with_context(|| format!("features.technologies.{what} is not a positive duration"))
+}
+
+/// Closed at start (RFC 0008 §4.3): `eol_url` not `https://`, no forge to
+/// read, a duration that is not one.
+fn eol_settings(config: &Config) -> anyhow::Result<Option<(String, EolSettings)>> {
+    let Some(t) = config.features.technologies.as_ref().filter(|t| t.enabled) else {
+        return Ok(None);
+    };
+    if !t.eol_url.starts_with("https://") || t.eol_url.len() <= "https://".len() {
+        bail!("features.technologies.eol_url must be https://<host>");
+    }
+    if config.forges.is_empty() {
+        bail!("features.technologies needs a forge to read");
+    }
+    let grace = duration(&t.eol_grace, "eol_grace")?;
+    let settings = EolSettings {
+        refresh: duration(&t.eol_refresh, "eol_refresh")?,
+        max_age: duration(&t.eol_max_age, "eol_max_age")?,
+        grace_days: i32::try_from(grace.as_hours() / 24)
+            .context("features.technologies.eol_grace is too long")?,
+    };
+    Ok(Some((t.eol_url.clone(), settings)))
 }
 
 /// `[[forges]]` (RFC 0007 §4.1, §4.3): `forgejo` and `gitlab` with a read
@@ -187,6 +254,7 @@ fn parse(text: &str) -> anyhow::Result<(Config, ArgocdSettings)> {
         url: argocd.url.clone(),
     };
     check_forges(&config)?;
+    eol_settings(&config)?;
     Ok((config, settings))
 }
 
@@ -268,7 +336,7 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
     Ok(())
 }
 
-type Components = ComponentPass<KubeComponents, AnyForge, ForgejoMirrors>;
+type Components = ComponentPass<KubeComponents, AnyForge, ForgejoMirrors, EndOfLife>;
 
 /// The lower-case host of an `https://` base URL (checked by `check_forges`).
 fn host_of(base_url: &str) -> String {
@@ -338,15 +406,23 @@ fn components(config: &Config, client: &Client) -> anyhow::Result<Option<Compone
             source: ForgejoMirrors::new(client.clone()),
             forge: c.forge.clone(),
         });
-    Ok(Some(ComponentPass::new(
-        KubeComponents::new(
-            client.clone(),
-            config.catalog.public_namespace.clone(),
-            config.catalog.unclaimed_namespace.clone(),
-        ),
-        entries,
-        mirrors,
-    )))
+    let technologies = eol_settings(config)?
+        .map(|(url, settings)| -> anyhow::Result<_> {
+            Ok(Technologies::new(EndOfLife::new(&url, None)?, settings))
+        })
+        .transpose()?;
+    Ok(Some(
+        ComponentPass::new(
+            KubeComponents::new(
+                client.clone(),
+                config.catalog.public_namespace.clone(),
+                config.catalog.unclaimed_namespace.clone(),
+            ),
+            entries,
+            mirrors,
+        )
+        .with_technologies(technologies),
+    ))
 }
 
 #[cfg(test)]
@@ -430,6 +506,40 @@ forge = "forgejo"
         );
     }
 
+    const TECHNOLOGIES: &str = r#"
+[features.technologies]
+enabled = true
+eol_url = "https://endoflife.date"
+eol_refresh = "24h"
+eol_max_age = "7d"
+eol_grace = "90d"
+"#;
+
+    /// RFC 0008 §4.1, §4.3: the documented section parses; `eol_url` not
+    /// https, no forge, a broken duration or a typo is refused at start.
+    #[test]
+    fn technologies_are_closed_at_start() {
+        let ok = format!("{OK}{FORGE}{TECHNOLOGIES}");
+        let (config, _) = parse(&ok).unwrap();
+        let (url, s) = eol_settings(&config).unwrap().unwrap();
+        assert_eq!(url, "https://endoflife.date");
+        assert_eq!(s.grace_days, 90);
+        assert_eq!(s.max_age, SignedDuration::from_hours(168));
+        for (from, to) in [
+            ("https://endoflife.date", "http://endoflife.date"),
+            ("https://endoflife.date", "https://"),
+            ("eol_grace = \"90d\"", "eol_grace = \"soon\""),
+            ("eol_max_age = \"7d\"", "eol_max_age = \"-7d\""),
+            ("eol_refresh", "eol_refres"),
+        ] {
+            assert!(parse(&ok.replace(from, to)).is_err(), "{to}");
+        }
+        assert!(parse(&format!("{OK}{TECHNOLOGIES}")).is_err(), "no forge");
+        // Off: nothing checked, nothing built.
+        let off = ok.replace("enabled = true\neol_url", "enabled = false\neol_url");
+        assert!(eol_settings(&parse(&off).unwrap().0).unwrap().is_none());
+    }
+
     const GITHUB: &str = r#"
 [[forges]]
 id = "github"
@@ -506,6 +616,7 @@ allowed_owners = ["batleforc"]
             "operator.forges[2].baseUrl=https://gitlab.com",
             "operator.forges[2].allowedOwners={batleforc}",
             "operator.forgeCaConfigMap=weebo.poc",
+            "operator.technologies.enabled=true",
         ])
         .unwrap();
         let toml = objects
@@ -521,5 +632,7 @@ allowed_owners = ["batleforc"]
         assert_eq!(config.forges[1].app_id, Some(123_456));
         assert!(config.forges[1].token_file.is_none() && config.forges[1].ca_file.is_none());
         assert!(config.forges[0].ca_file.is_some());
+        let (url, s) = eol_settings(&config).unwrap().unwrap();
+        assert_eq!((url.as_str(), s.grace_days), ("https://endoflife.date", 90));
     }
 }

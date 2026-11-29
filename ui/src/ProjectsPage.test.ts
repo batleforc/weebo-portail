@@ -49,6 +49,8 @@ const card: Project = {
     { source: "argocd", name: "evil", sync: "Synced", health: "Healthy", link: "javascript:alert(1)" },
   ],
   checks: [{ name: "argocd", value: "todo", reason: "Degraded", message: "che-user-batleforc-test is OutOfSync/Degraded" }],
+  technologies: [],
+  eolShown: false,
 };
 
 beforeEach(() => {
@@ -105,6 +107,42 @@ test("a project card shows its locations, an unconfirmed one empty, and https li
   // T9: the javascript: link is no link.
   expect(wrapper.find("a[href^='javascript']").exists()).toBe(false);
   expect(document.title).toBe("weebodevimage — Code · Weebo-SI");
+});
+
+test("RFC 0008 §6.P.1/§6.P.2: the Code tab lists each technology with its source; end of life only when shown", async () => {
+  const techs: Project = {
+    ...card,
+    technologies: [
+      { name: "rust", version: "1.99.1", source: "mise.lock", product: "rust", support: "eol", eolFrom: "2026-11-12" },
+      { name: "rust", version: "latest", source: "Containerfile", product: "rust" },
+      { name: "jq", version: "1.8.2", source: "mise.lock" },
+    ],
+    checks: [{ name: "runtime-pinned", value: "watch", reason: "Unpinned", message: "rust latest (Containerfile)" }],
+  };
+  api.fetchProject.mockResolvedValue({ ok: true, value: techs });
+  let wrapper = await at("#/projets/team-weebo/weebodevimage");
+  const table = wrapper.findAll("table")[1];
+  const rows = table?.findAll("tbody tr") ?? [];
+  expect(rows).toHaveLength(3);
+  expect(rows[0]?.text()).toContain("1.99.1");
+  expect(rows[0]?.text()).toContain("mise.lock");
+  expect(rows[1]?.text()).toContain("non épinglé");
+  // show_eol off: no column, no credit.
+  expect(table?.text()).not.toContain("Fin de vie");
+  expect(wrapper.text()).not.toContain("endoflife.date");
+  expect(wrapper.text()).toContain("demandé en « latest »");
+  wrapper.unmount();
+  api.fetchProject.mockResolvedValue({ ok: true, value: { ...techs, eolShown: true } });
+  wrapper = await at("#/projets/team-weebo/weebodevimage");
+  const shown = wrapper.findAll("table")[1];
+  expect(shown?.text()).toContain("Fin de vie");
+  expect(shown?.findAll("tbody tr")[0]?.text()).toContain("fin de vie depuis le 2026-11-12");
+  expect(shown?.findAll("tbody tr")[2]?.text()).toContain("non suivi");
+  expect(wrapper.get("a[href='https://endoflife.date']").attributes("rel")).toContain("noopener");
+  wrapper.unmount();
+  api.fetchProject.mockResolvedValue({ ok: true, value: { ...card, technologies: [] } });
+  wrapper = await at("#/projets/team-weebo/weebodevimage");
+  expect(wrapper.text()).toContain("Technologies inconnues");
 });
 
 test("§6.P.4: a mirror behind GitHub says so on the card, with the mirror check in Code", async () => {

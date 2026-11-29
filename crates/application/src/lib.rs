@@ -3,6 +3,7 @@
 //! the declared projects (`components`).
 
 pub mod components;
+pub mod technologies;
 
 use std::collections::BTreeSet;
 use std::future::Future;

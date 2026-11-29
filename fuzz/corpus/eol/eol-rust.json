@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.2.1",
+  "generated_at": "2026-11-28T00:12:41+00:00",
+  "last_modified": "2026-11-12T19:03:10+00:00",
+  "result": {
+    "name": "rust",
+    "aliases": [],
+    "label": "Rust",
+    "category": "lang",
+    "tags": ["lang"],
+    "versionCommand": "rustc --version",
+    "identifiers": [],
+    "labels": { "eoas": null, "discontinued": null, "eol": "Security Support", "eoes": null },
+    "links": { "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/rust.svg", "html": "https://endoflife.date/rust", "releasePolicy": null },
+    "releases": [
+      { "name": "1.100", "codename": null, "label": "1.100", "releaseDate": "2026-11-12", "isLts": false, "ltsFrom": null, "isEol": false, "eolFrom": null, "isMaintained": true, "latest": { "name": "1.100.0", "date": "2026-11-12", "link": "https://blog.rust-lang.org/" } },
+      { "name": "1.99", "codename": null, "label": "1.99", "releaseDate": "2026-10-01", "isLts": false, "ltsFrom": null, "isEol": true, "eolFrom": "2026-11-12", "isMaintained": false, "latest": { "name": "1.99.1", "date": "2026-10-15", "link": "https://blog.rust-lang.org/" } },
+      { "name": "1.98", "codename": null, "label": "1.98", "releaseDate": "2026-08-20", "isLts": false, "ltsFrom": null, "isEol": true, "eolFrom": "2026-10-01", "isMaintained": false, "latest": { "name": "1.98.0", "date": "2026-08-20", "link": "https://blog.rust-lang.org/" } },
+      { "name": "1.84", "codename": null, "label": "1.84", "releaseDate": "2025-01-09", "isLts": false, "ltsFrom": null, "isEol": true, "eolFrom": "2025-02-20", "isMaintained": false, "latest": { "name": "1.84.1", "date": "2025-01-30", "link": "https://blog.rust-lang.org/" } }
+    ]
+  }
+}

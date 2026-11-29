@@ -71,6 +71,10 @@ pub struct AppState {
     pub limiter: Arc<AuthLimiter>,
     /// `[features.dashboard]`; `None`: off, the home page stays the catalog.
     pub dashboard: Option<Arc<dashboard::Dashboard>>,
+    /// `[catalog] show_eol`: endoflife.date's data leaves the API (RFC
+    /// 0008 phase 2); off, the support of each technology and
+    /// `runtime-eol` are left out.
+    pub show_eol: bool,
 }
 
 /// `/api/v1` and `/auth`, and the spec they describe.

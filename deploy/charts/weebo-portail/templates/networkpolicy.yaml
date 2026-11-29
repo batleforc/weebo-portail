@@ -6,7 +6,8 @@
 # and Traefik when it reads a forgejo forge (git.weebo.poc, threat T7: the
 # pod that reads YAML from the Internet can reach Traefik), and by FQDN the
 # API host of each github and gitlab forge (decision Q9: api.github.com,
-# gitlab.com), 443 only. Both resolve names through kube-dns; the
+# gitlab.com), and the host of the end-of-life source when the
+# technologies are on (RFC 0008 §6.7), 443 only. Both resolve names through kube-dns; the
 # operator's DNS goes through Cilium's proxy when an FQDN rule exists.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -45,6 +46,10 @@ spec:
 {{- $fqdns = append $fqdns (ternary "api.github.com" $host (eq $host "github.com")) }}
 {{- end }}
 {{- if eq $kind "gitlab" }}{{ $fqdns = append $fqdns (urlParse .baseUrl).host }}{{ end }}
+{{- end }}
+{{- /* RFC 0008 §6.7: the end-of-life source, its host only. */}}
+{{- if and .Values.operator.technologies.enabled .Values.operator.forges }}
+{{- $fqdns = append $fqdns (urlParse .Values.operator.technologies.eolUrl).host }}
 {{- end }}
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

@@ -617,9 +617,12 @@ name = "catalog-domain"
 version = "0.1.0"
 dependencies = [
  "catalog-api",
+ "jiff",
  "serde",
  "serde-saphyr",
  "serde_json",
+ "thiserror",
+ "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]

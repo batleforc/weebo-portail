@@ -11,6 +11,10 @@ catalog-api = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde-saphyr = { workspace = true }
+jiff = { workspace = true }
+thiserror = { workspace = true }
+# Already in the graph (the operator's and the portal's configs): mise.toml, mise.lock.
+toml = { workspace = true }
 
 [lints]
 workspace = true

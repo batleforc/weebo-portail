@@ -66,6 +66,8 @@ pub struct Hints {
     pub github: Option<Slug>,
     /// `catalog.weebo.io/locations`, 8 at most.
     pub locations: Vec<LocationRef>,
+    /// `endoflife.date/products` (RFC 0008 §4.2): `(product, cycle)`.
+    pub eol: Vec<crate::technologies::Entry>,
 }
 
 fn forge_id(s: &str) -> bool {
@@ -92,6 +94,9 @@ fn hints(annotations: &BTreeMap<String, serde_json::Value>) -> Hints {
             })
             .take(MAX_HINTS)
             .collect(),
+        eol: text(crate::technologies::ANNOTATION_EOL)
+            .map(crate::technologies::parse_annotation)
+            .unwrap_or_default(),
     }
 }
 
@@ -263,6 +268,8 @@ mod tests {
         assert_eq!(d.system.as_deref(), Some("infra"));
         assert_eq!(d.tags.len(), 4);
         assert_eq!(d.links.len(), 2);
+        // RFC 0008 §6.P.4: the annotation read since 2025 [R2].
+        assert_eq!(p.hints.eol, [("rust".to_owned(), "1.84".to_owned())]);
         let p = parse(WEEBO4.as_bytes()).unwrap();
         assert_eq!(p.descriptor.unwrap().links.len(), 6);
     }

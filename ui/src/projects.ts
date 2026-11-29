@@ -1,4 +1,4 @@
-import type { ProjectLocation, ProjectSummary } from "./client";
+import type { ProjectLocation, ProjectSummary, ProjectTechnology } from "./client";
 import { messages } from "./messages";
 
 /** Ready first? No: refused ones first, they ask for action; then by team and name. */
@@ -33,4 +33,24 @@ export function mirrorNote(l: ProjectLocation): string | undefined {
     return `${t.mirror} · ${l.behind ? t.behind(forgeOf(l.behind)) : t.inSync}`;
   }
   return l.behind ? t.notSame(forgeOf(l.behind)) : undefined;
+}
+
+/** What the card says of a technology's version: `non épinglé` for a `latest` not locked. */
+export function versionNote(t: ProjectTechnology): string | undefined {
+  return t.version.toLowerCase() === "latest" && t.source !== "mise.lock" ? messages.tech.unpinned : undefined;
+}
+
+/** The end of life of a technology, in words (RFC 0008 §4.5); not judged: `non suivi`. */
+export function supportNote(t: ProjectTechnology): { text: string; eol: boolean } {
+  const support = t.support ?? "none";
+  switch (support) {
+    case "maintained":
+      return { text: messages.tech.maintained, eol: false };
+    case "eol":
+      return { text: messages.tech.eol(t.eolFrom), eol: true };
+    case "unknown":
+      return { text: messages.tech.unknown, eol: false };
+    case "none":
+      return { text: messages.tech.notJudged, eol: false };
+  }
 }
