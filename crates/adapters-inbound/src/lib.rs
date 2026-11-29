@@ -5,7 +5,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use catalog_application::components::{ComponentPass, ComponentStore, Forge, MirrorSource};
+use catalog_application::components::{
+    ComponentPass, ComponentStore, Forge, MirrorSource, ObjectSource, ObjectsRead,
+};
 use catalog_application::technologies::EolSource;
 use catalog_application::usage::{UsagePass, UsageStore};
 use catalog_application::{ApplicationSource, CatalogPass, CatalogStore};
@@ -19,11 +21,14 @@ pub const COMPONENT: &str = "catalog-pass";
 /// first (phase 2, when forges are configured), then the bricks and the
 /// index, with the beats of the projects' sources and forges, and of
 /// `longhorn` when the `WorkspaceUsage` pass read its sources (RFC 0009
-/// §6.2; off, that pass sweeps every `WorkspaceUsage`). Ready after
+/// §6.2; off, that pass sweeps every `WorkspaceUsage`). The CRs of the
+/// other bricks (`objects`, RFC 0007 phase 4) are listed once per pass for
+/// the projects, each source beating when its list succeeded. Ready after
 /// the first pass that wrote the index; live while passes keep succeeding.
-pub async fn run<A, C, S, F, M, E, U>(
+pub async fn run<A, C, S, F, M, E, U, O>(
     mut pass: CatalogPass<A, C>,
     mut components: Option<ComponentPass<S, F, M, E>>,
+    objects: Vec<O>,
     usage: UsagePass<U>,
     every: Duration,
     health: Arc<Health>,
@@ -36,6 +41,7 @@ pub async fn run<A, C, S, F, M, E, U>(
     M: MirrorSource,
     E: EolSource,
     U: UsageStore,
+    O: ObjectSource,
 {
     let mut ticker = tokio::time::interval(every);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -52,7 +58,18 @@ pub async fn run<A, C, S, F, M, E, U>(
         let apps = pass.applications().await;
         if let Some(c) = components.as_mut() {
             let deployments = apps.as_ref().ok().map(|a| (a.as_slice(), pass.settings()));
-            let r = c.run_with(now, deployments).await;
+            let mut listed = ObjectsRead::new();
+            for o in &objects {
+                let list = match o.list().await {
+                    Ok(list) => Some(list),
+                    Err(error) => {
+                        tracing::warn!(%error, source = o.source().as_str(), "objects list");
+                        None
+                    }
+                };
+                listed.insert(o.source(), list);
+            }
+            let r = c.run_all(now, deployments, &listed).await;
             for error in &r.errors {
                 tracing::warn!(%error, "components pass");
             }
@@ -62,6 +79,12 @@ pub async fn run<A, C, S, F, M, E, U>(
                 "components pass done"
             );
             beats = r.beats;
+            beats.extend(
+                listed
+                    .iter()
+                    .filter(|(_, l)| l.is_some())
+                    .map(|(s, _)| s.as_str().to_owned()),
+            );
         }
         let u = usage.run().await;
         for error in &u.errors {

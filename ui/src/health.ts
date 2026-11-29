@@ -36,6 +36,16 @@ export function phraseOf(check: ProjectCheck): { text: string; gesture?: string 
         return a.ok;
     }
   }
+  if (check.name === "objects") {
+    switch (check.reason) {
+      case "Failed":
+        return messages.checks.objects.failed;
+      case "Unknown":
+        return messages.checks.objects.unknown;
+      case "Ready":
+        return messages.checks.objects.ready;
+    }
+  }
   if (check.name === "mirror") {
     switch (check.reason) {
       case "NotSameCommit":

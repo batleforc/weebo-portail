@@ -8,6 +8,8 @@
 //! the head commits in `CatalogBuild`s, and the Build rights of `tabs`.
 //! RFC 0009 phase 3: with `[features.workspace_usage]`, one
 //! `WorkspaceUsage` per workspace namespace (Longhorn volumes, quotas).
+//! RFC 0007 phase 4: with `[features.angos]`, `[features.batlehub]`,
+//! `[features.authentik]`, their CRs as facets of the projects they name.
 //! Usage: `catalog-operator [--config <file.toml>]` (default
 //! `/etc/catalog-operator/config.toml`), `catalog-operator --version`.
 
@@ -21,8 +23,10 @@ use catalog_adapters_outbound::eol::EndOfLife;
 use catalog_adapters_outbound::forgejo::{ForgeToken, ForgejoForge};
 use catalog_adapters_outbound::github::{AppKey, GithubForge, api_url};
 use catalog_adapters_outbound::gitlab::GitlabForge;
+use catalog_adapters_outbound::objects::KubeObjects;
 use catalog_adapters_outbound::usage::KubeUsage;
 use catalog_adapters_outbound::{AnyForge, ArgoApplications, FIELD_MANAGER, KubeCatalog};
+use catalog_api::Source;
 use catalog_application::CatalogPass;
 use catalog_application::components::{BuildSettings, ComponentPass, ForgeEntry, Mirrors};
 use catalog_application::technologies::{EolSettings, Technologies};
@@ -116,6 +120,33 @@ struct Features {
     technologies: Option<TechnologiesFeature>,
     build: Option<BuildFeature>,
     workspace_usage: Option<WorkspaceUsageFeature>,
+    angos: Option<SourceFeature>,
+    batlehub: Option<SourceFeature>,
+    authentik: Option<SourceFeature>,
+}
+
+/// `[features.angos]`, `[features.batlehub]`, `[features.authentik]` (RFC
+/// 0007 §4.1, phase 4): one CR kind each, read cluster-wide. Absent: off.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SourceFeature {
+    #[serde(default)]
+    enabled: bool,
+}
+
+/// The CR sources that are on (their projects' facets need forges: without
+/// a project nothing is read).
+fn object_sources(config: &Config) -> Vec<Source> {
+    let f = &config.features;
+    [
+        (Source::Angos, &f.angos),
+        (Source::Batlehub, &f.batlehub),
+        (Source::Authentik, &f.authentik),
+    ]
+    .into_iter()
+    .filter(|(_, feature)| feature.as_ref().is_some_and(|x| x.enabled))
+    .map(|(s, _)| s)
+    .collect()
 }
 
 /// `[features.workspace_usage]` (RFC 0009 §4.1).
@@ -407,6 +438,10 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
     });
 
     let components = components(&config, &client)?;
+    let objects: Vec<KubeObjects> = object_sources(&config)
+        .into_iter()
+        .filter_map(|s| KubeObjects::new(client.clone(), s))
+        .collect();
     let longhorn = usage_settings(&config)?;
     let usage = UsagePass::new(
         KubeUsage::new(client.clone(), longhorn.clone().unwrap_or_default()),
@@ -436,6 +471,7 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
     catalog_adapters_inbound::run(
         pass,
         components,
+        objects,
         usage,
         Duration::from_secs(config.catalog.resync_seconds),
         health,
@@ -564,6 +600,19 @@ url = "https://argo.weebo.poc"
         assert!(parse(&OK.replace("enabled = true", "enabled = false")).is_err());
         assert!(parse(&OK.replace("https://argo", "http://argo")).is_err());
         assert!(parse(&OK.replace("= 600", "= 1")).is_err());
+    }
+
+    /// RFC 0007 §4.1: a `[features.<name>]` absent is off; a typo refused.
+    #[test]
+    fn the_brick_sources_are_off_unless_enabled() {
+        let (config, _) = parse(OK).unwrap();
+        assert!(object_sources(&config).is_empty());
+        let on = format!(
+            "{OK}\n[features.angos]\nenabled = true\n[features.batlehub]\nenabled = false\n[features.authentik]\nenabled = true\n"
+        );
+        let (config, _) = parse(&on).unwrap();
+        assert_eq!(object_sources(&config), [Source::Angos, Source::Authentik]);
+        assert!(parse(&format!("{OK}\n[features.angos]\nenable = true\n")).is_err());
     }
 
     const FORGE: &str = r#"

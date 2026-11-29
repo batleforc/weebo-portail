@@ -93,6 +93,34 @@ pub async fn install_longhorn(admin: &Client) -> Result<(), CrdError> {
     serve(admin, &crd, "longhorn.io", "v1beta2", "Volume").await
 }
 
+/// RFC 0007 phase 4: weebo-angos's `AngosRepository`, weebo-batlehub's
+/// `BatleHubNamespaceClaim` and weebo-authentik's `AuthentikApplication`
+/// (`v1alpha1`), from the reduced copies in `fixtures/crd/` (kit
+/// `status.conditions` typed, status subresource).
+pub async fn install_bricks(admin: &Client) -> Result<(), CrdError> {
+    for (text, group, kind) in [
+        (
+            include_str!("../fixtures/crd/angosrepositories.angos.weebo.io.yaml"),
+            "angos.weebo.io",
+            "AngosRepository",
+        ),
+        (
+            include_str!("../fixtures/crd/batlehubnamespaceclaims.batlehub.weebo.io.yaml"),
+            "batlehub.weebo.io",
+            "BatleHubNamespaceClaim",
+        ),
+        (
+            include_str!("../fixtures/crd/authentikapplications.authentik.weebo.io.yaml"),
+            "authentik.weebo.io",
+            "AuthentikApplication",
+        ),
+    ] {
+        let crd: CustomResourceDefinition = serde_saphyr::from_str(text)?;
+        serve(admin, &crd, group, "v1alpha1", kind).await?;
+    }
+    Ok(())
+}
+
 /// `WeeboSiUser`, `WeeboSiTeam` (cluster-wide) and `ForgejoRepository`.
 pub async fn install_phase2(admin: &Client) -> Result<(), CrdError> {
     install(

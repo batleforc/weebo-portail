@@ -32,6 +32,13 @@ operator:
   # RFC 0008 phase 3: the Build tab (no egress added: same assertions).
   build:
     enabled: true
+  # RFC 0007 phase 4: the three brick sources (read-only rules, no egress).
+  angos:
+    enabled: true
+  batlehub:
+    enabled: true
+  authentik:
+    enabled: true
 # RFC 0009: the dashboard on (no right added to the portal: same assertions).
 portal:
   dashboard:

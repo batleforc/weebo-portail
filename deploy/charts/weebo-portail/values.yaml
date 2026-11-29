@@ -85,6 +85,19 @@ operator:
   workspaceUsage:
     enabled: false
     longhornNamespace: longhorn
+  # RFC 0007 phase 4: the CRs of the other bricks (AngosRepository,
+  # BatleHubNamespaceClaim, AuthentikApplication), read cluster-wide (get,
+  # list, watch only; the rule is rendered only when on). A CR labelled
+  # catalog.weebo.io/component: <namespace>.<name> becomes a facet of that
+  # project, if it lives in the project's team namespace or in a namespace
+  # without team (threat T12), and the `objects` check is drawn from them.
+  # Needs forges (no project is read without). No egress added.
+  angos:
+    enabled: false
+  batlehub:
+    enabled: false
+  authentik:
+    enabled: false
   logLevel: info
   resources:
     requests: { cpu: 10m, memory: 64Mi }

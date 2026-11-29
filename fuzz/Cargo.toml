@@ -74,3 +74,10 @@ name = "clone_log"
 path = "fuzz_targets/clone_log.rs"
 test = false
 doc = false
+
+# RFC 0007 phase 4: a CR of angos, BatleHub or Authentik (T7, T12).
+[[bin]]
+name = "brick_object"
+path = "fuzz_targets/brick_object.rs"
+test = false
+doc = false

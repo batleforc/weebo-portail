@@ -2353,6 +2353,7 @@ dependencies = [
  "axum",
  "catalog-adapters-inbound",
  "catalog-adapters-outbound",
+ "catalog-api",
  "catalog-application",
  "catalog-domain",
  "jiff",

@@ -82,6 +82,13 @@ lint_contexts = {{ .Values.operator.build.lintContexts | toJson }}
 enabled = true
 longhorn_namespace = {{ .Values.operator.workspaceUsage.longhornNamespace | quote }}
 {{- end }}
+{{- range $source := list "angos" "batlehub" "authentik" }}
+{{- if (index $.Values.operator $source).enabled }}
+
+[features.{{ $source }}]
+enabled = true
+{{- end }}
+{{- end }}
 {{- end }}
 
 {{/* The portal's TOML (RFC 0007 §4.1); secrets are files, never values. */}}

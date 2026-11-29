@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow = { workspace = true }
 axum = { workspace = true }
+catalog-api = { workspace = true }
 catalog-domain = { workspace = true }
 catalog-application = { workspace = true }
 catalog-adapters-inbound = { workspace = true }

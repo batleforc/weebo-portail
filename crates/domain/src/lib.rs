@@ -2,12 +2,14 @@
 //! becomes in the catalog (RFC 0007 §4.2, « Briques de plateforme »).
 //! Phase 2: the declared projects (`component`), their descriptor and
 //! their slugs. RFC 0008 phase 1: the Argo CD facets of a project and the
-//! `argocd` check (`deploy`).
+//! `argocd` check (`deploy`). RFC 0007 phase 4: the CRs of angos, BatleHub
+//! and Authentik as facets, and the `objects` check (`objects`).
 
 pub mod build;
 pub mod component;
 pub mod deploy;
 pub mod descriptor;
+pub mod objects;
 pub mod slug;
 pub mod technologies;
 pub mod usage;

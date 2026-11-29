@@ -75,7 +75,8 @@ export const messages = {
     noTeam: "aucune",
     truncated: "La liste est tronquée : il y a plus de projets que ce que le portail lit en une page.",
     empty: "Aucun projet lisible pour vous : ni public, ni de votre team, ni partagé avec vous.",
-    emptyHint: "Une team déclare un projet par un Component dans son dépôt de déclaration.",
+    emptyHint:
+      "Une team déclare un projet par un Component dans son dépôt de déclaration : voir « Décrire son projet » dans le User Guide (user-guide/decrire-son-projet).",
   },
   project: {
     back: "Tous les projets",
@@ -132,6 +133,11 @@ export const messages = {
       outOfSync: { text: "une Application Argo CD n'est pas synchronisée", gesture: "synchroniser l'Application" },
       noAnswer: { text: "Argo CD ne dit pas encore l'état d'une Application" },
       ok: { text: "les Applications Argo CD sont synchronisées et saines" },
+    },
+    objects: {
+      failed: { text: "un objet du projet dans une brique est en échec (Failed)", gesture: "lire sa condition Ready avec kubectl" },
+      unknown: { text: "une brique ne dit pas encore l'état d'un objet du projet" },
+      ready: { text: "les objets du projet dans les briques sont prêts" },
     },
     mirror: {
       behind: {
@@ -307,11 +313,25 @@ export const messages = {
     warnings: "Avertissements",
   },
   deploy: {
-    title: "Applications Argo CD",
-    colApp: "Application",
+    title: "Briques du projet",
+    colApp: "Objet",
+    colSource: "Brique",
     colSync: "Sync",
     colHealth: "Santé",
-    none: "Aucune Application Argo CD ne déploie ce projet.",
+    noSync: "pas de Sync",
+    none: "Aucune brique ne connaît ce projet (Argo CD, angos, BatleHub, Authentik).",
+    source: (s: string): string => {
+      switch (s) {
+        case "argocd":
+          return "Argo CD";
+        case "batlehub":
+          return "BatleHub";
+        case "authentik":
+          return "Authentik";
+        default:
+          return s;
+      }
+    },
     checks: "Contrôles",
     linkLabel: (name: string) => `${name} dans Argo CD (nouvel onglet)`,
   },

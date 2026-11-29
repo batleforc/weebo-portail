@@ -653,6 +653,98 @@ async fn the_argocd_check_follows_the_applications_of_confirmed_projects() {
     assert_eq!(status_of(&s, "weebodevimage").checks, st.checks);
 }
 
+fn object(source: Source, ns: &str, name: &str, target: &str, state: &'static str) -> ObjectView {
+    ObjectView {
+        source,
+        namespace: ns.into(),
+        name: name.into(),
+        component: Some(target.into()),
+        state,
+    }
+}
+
+/// RFC 0007 phase 4: the CRs of angos, BatleHub and Authentik tied by
+/// label become facets next to the Applications, with the `objects` check
+/// in the Déploiement tab. Threat T12: a CR labelled from another team's
+/// namespace (or a workspace's) is not tied. A failed list keeps the facets
+/// of its source; a source off takes them away.
+#[tokio::test]
+async fn the_objects_check_follows_the_tied_crs() {
+    use catalog_domain::objects::{FAILED, READY};
+    let f = forge();
+    let s = store(vec![component(
+        "team-weebo",
+        "weebodevimage",
+        &[IMAGE],
+        &[],
+    )]);
+    let target = "team-weebo.weebodevimage";
+    let mut objects = ObjectsRead::new();
+    objects.insert(
+        Source::Angos,
+        Some(vec![
+            object(Source::Angos, "argocd", "image", target, READY),
+            object(Source::Angos, "team-mobile", "steal", target, FAILED),
+            object(Source::Angos, "dev-ws-max", "ws", target, FAILED),
+        ]),
+    );
+    objects.insert(
+        Source::Authentik,
+        Some(vec![object(
+            Source::Authentik,
+            "team-weebo",
+            "sso",
+            target,
+            FAILED,
+        )]),
+    );
+    let apps = [app("che-user-batleforc-test", "argocd", target, "Healthy")];
+    let settings = argo();
+    let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>);
+    pass.run_all(
+        at("2026-11-29T21:00:00Z"),
+        Some((&apps, &settings)),
+        &objects,
+    )
+    .await;
+    let st = status_of(&s, "weebodevimage");
+    let names: Vec<(Source, &str)> = st
+        .facets
+        .iter()
+        .map(|f| (f.source, f.name.as_str()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            (Source::Argocd, "che-user-batleforc-test"),
+            (Source::Angos, "argocd/image"),
+            (Source::Authentik, "sso"),
+        ]
+    );
+    let check = st.checks.iter().find(|c| c.name == "objects").unwrap();
+    assert_eq!(check.value, catalog_api::CheckValue::Todo);
+    assert_eq!(check.message, "authentik sso is Failed");
+
+    // Authentik's list fails: its facet stays; angos is turned off: gone.
+    let mut failed = ObjectsRead::new();
+    failed.insert(Source::Authentik, None);
+    pass.run_all(
+        at("2026-11-29T21:10:00Z"),
+        Some((&apps, &settings)),
+        &failed,
+    )
+    .await;
+    let st = status_of(&s, "weebodevimage");
+    let sources: Vec<Source> = st.facets.iter().map(|f| f.source).collect();
+    assert_eq!(sources, [Source::Argocd, Source::Authentik]);
+    // Every source off: no object facet, no `objects` check.
+    pass.run_with(at("2026-11-29T21:20:00Z"), Some((&apps, &settings)))
+        .await;
+    let st = status_of(&s, "weebodevimage");
+    assert_eq!(st.facets.len(), 1);
+    assert!(st.checks.iter().all(|c| c.name != "objects"));
+}
+
 /// Threat T13 (RFC 0008): the status stays bounded (32 facets, one check),
 /// and two identical passes write it once.
 #[tokio::test]

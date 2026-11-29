@@ -72,16 +72,27 @@ pub struct ResourceStatus {
     pub conditions: Vec<Condition>,
 }
 
-#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, Hash, JsonSchema)]
+/// A source of the operator (RFC 0007 §6.2): Argo CD's Applications, and
+/// since phase 4 the CRs of weebo-angos, weebo-batlehub and
+/// weebo-authentik, which are facets of a project, never bricks.
+#[derive(
+    Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, JsonSchema,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     Argocd,
+    Angos,
+    Batlehub,
+    Authentik,
 }
 
 impl Source {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Argocd => "argocd",
+            Self::Angos => "angos",
+            Self::Batlehub => "batlehub",
+            Self::Authentik => "authentik",
         }
     }
 }
@@ -301,11 +312,14 @@ pub const MAX_CHECKS: usize = 32;
 /// project it deploys (RFC 0007 §4.2, « Facettes »).
 pub const LABEL_COMPONENT: &str = "catalog.weebo.io/component";
 
-/// The state of a project in one brick: an Argo CD Application.
+/// The state of a project in one brick: an Argo CD Application, or a CR
+/// of angos, BatleHub or Authentik (phase 4: `health` is then `Ready`,
+/// `Failed` or `Unknown`, from its kit `Ready` condition, and `sync` is
+/// absent).
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Facet {
-    /// The brick's source (`argocd`).
+    /// The brick's source (`argocd`, `angos`, `batlehub`, `authentik`).
     pub source: Source,
     #[schemars(length(max = 253))]
     pub name: String,

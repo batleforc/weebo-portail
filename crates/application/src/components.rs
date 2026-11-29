@@ -19,9 +19,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use catalog_api::{
-    CatalogBuildStatus, Check, CheckSummary, ComponentSpec, ComponentStatus, Condition,
-    LABEL_ORIGIN, LABEL_WORKSPACE_NAMESPACE, LocationRef, ResourceStatus, SOURCE_FORGEJO_CR,
-    TabTarget, reason,
+    CatalogBuildStatus, Check, CheckSummary, ComponentSpec, ComponentStatus, Condition, Facet,
+    LABEL_ORIGIN, LABEL_WORKSPACE_NAMESPACE, LocationRef, MAX_FACETS, ResourceStatus,
+    SOURCE_FORGEJO_CR, Source, TabTarget, reason,
 };
 use catalog_domain::build::{StatusBody, StatusWriter, Tab};
 use catalog_domain::component::{
@@ -31,6 +31,7 @@ use catalog_domain::component::{
 };
 use catalog_domain::deploy::{argocd_check, argocd_facets};
 use catalog_domain::descriptor::Hints;
+use catalog_domain::objects::{ObjectView, object_facets, objects_check};
 use catalog_domain::slug::Slug;
 use catalog_domain::technologies::{
     Files, RUNTIME_EOL, RUNTIME_PINNED, RootFile, collect, runtime_eol, runtime_pinned,
@@ -270,6 +271,17 @@ struct Poll {
     heads_used: Vec<BTreeSet<String>>,
 }
 
+/// The CRs of the other bricks listed this pass (RFC 0007 phase 4): one
+/// key per source on, `None` when its list failed.
+pub type ObjectsRead = BTreeMap<Source, Option<Vec<ObjectView>>>;
+
+/// The CRs of one brick (`angos`, `batlehub`, `authentik`), read with the
+/// operator's account, cluster-wide.
+pub trait ObjectSource {
+    fn source(&self) -> Source;
+    fn list(&self) -> impl Future<Output = Result<Vec<ObjectView>, PortError>> + Send;
+}
+
 /// A copy to keep: its source (`<namespace>.<name>`), spec and status.
 type Wanted = BTreeMap<String, (String, ComponentSpec, ComponentStatus)>;
 
@@ -363,6 +375,17 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
         &mut self,
         now: Timestamp,
         deployments: Option<(&[ApplicationView], &ArgocdSettings)>,
+    ) -> ComponentReport {
+        self.run_all(now, deployments, &ObjectsRead::new()).await
+    }
+
+    /// A pass with the CRs of the other bricks (RFC 0007 phase 4): each
+    /// source on is a key of `objects`, `None` when its list failed.
+    pub async fn run_all(
+        &mut self,
+        now: Timestamp,
+        deployments: Option<(&[ApplicationView], &ArgocdSettings)>,
+        objects: &ObjectsRead,
     ) -> ComponentReport {
         let mut report = ComponentReport::default();
         let mut poll = Poll {
@@ -520,6 +543,16 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                         .iter()
                         .map(|l| (l.forge.clone(), l.slug.to_lowercase())),
                 );
+                // The platform's, or the team's own namespace; never a
+                // workspace's (threats T12 and T13 of RFC 0007).
+                let label_allowed = |ns: &str| match labels.get(ns) {
+                    Some(l) if !l.contains_key(LABEL_WORKSPACE_NAMESPACE) => {
+                        team_of(l).is_none_or(|t| Some(t) == team)
+                    }
+                    _ => false,
+                };
+                let empty = ComponentStatus::default();
+                let old = c.status.as_ref().unwrap_or(&empty);
                 let argocd = match deployments {
                     Some((apps, settings)) => {
                         status.facets = argocd_facets(
@@ -528,23 +561,36 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                             &status,
                             apps,
                             settings,
-                            // The platform's, or the team's own namespace;
-                            // never a workspace's (threat T13 of RFC 0007).
-                            |ns| match labels.get(ns) {
-                                Some(l) if !l.contains_key(LABEL_WORKSPACE_NAMESPACE) => {
-                                    team_of(l).is_none_or(|t| Some(t) == team)
-                                }
-                                _ => false,
-                            },
+                            label_allowed,
                         );
                         argocd_check(&status.facets)
                     }
                     None => {
-                        let old = c.status.clone().unwrap_or_default();
-                        status.facets = old.facets;
-                        old.checks.into_iter().find(|k| k.name == "argocd")
+                        status.facets = old
+                            .facets
+                            .iter()
+                            .filter(|f| f.source == Source::Argocd)
+                            .cloned()
+                            .collect();
+                        old.checks.iter().find(|k| k.name == "argocd").cloned()
                     }
                 };
+                // RFC 0007 phase 4: each source on, listed or not (its
+                // facets then keep their last state); a source off leaves.
+                let mut tied: Vec<Facet> = Vec::new();
+                for (source, listed) in objects {
+                    match listed {
+                        Some(list) => {
+                            tied.extend(object_facets(&c.namespace, &c.name, list, label_allowed))
+                        }
+                        None => {
+                            tied.extend(old.facets.iter().filter(|f| f.source == *source).cloned())
+                        }
+                    }
+                }
+                let objects_judged = objects_check(&tied);
+                status.facets.extend(tied);
+                status.facets.truncate(MAX_FACETS);
                 let mirror = mirror_check(&mut status, &links);
                 let code = self
                     .code_checks(c, &mut status, &reads, now, &mut poll, &mut report)
@@ -555,7 +601,9 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                 writer
                     .for_tab(Tab::Code)
                     .extend(mirror.into_iter().chain(code));
-                writer.for_tab(Tab::Deployment).extend(argocd);
+                writer
+                    .for_tab(Tab::Deployment)
+                    .extend(argocd.into_iter().chain(objects_judged));
                 let build = match (team, self.build.is_some()) {
                     (Some(team), true) => {
                         let ctx = build::Ctx {

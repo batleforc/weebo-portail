@@ -285,7 +285,7 @@
                   "facets": {
                     "description": "The project in each brick (RFC 0007 §4.2); phase 1 of RFC 0008:\nits Argo CD Applications. Bounded (threat T13 of RFC 0008).",
                     "items": {
-                      "description": "The state of a project in one brick: an Argo CD Application.",
+                      "description": "The state of a project in one brick: an Argo CD Application, or a CR\nof angos, BatleHub or Authentik (phase 4: `health` is then `Ready`,\n`Failed` or `Unknown`, from its kit `Ready` condition, and `sync` is\nabsent).",
                       "properties": {
                         "health": {
                           "maxLength": 64,
@@ -304,9 +304,12 @@
                           "type": "string"
                         },
                         "source": {
-                          "description": "The brick's source (`argocd`).",
+                          "description": "The brick's source (`argocd`, `angos`, `batlehub`, `authentik`).",
                           "enum": [
-                            "argocd"
+                            "argocd",
+                            "angos",
+                            "batlehub",
+                            "authentik"
                           ],
                           "type": "string"
                         },

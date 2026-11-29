@@ -13,4 +13,5 @@ Every project keeps its documentation here, either as plain markdown or as a
 - [Build et accès par onglet (lot 7)](build-et-onglets.md)
 - [Volumes et quotas (lot 8)](volumes-et-quotas.md)
 - [Vérifier le clone (lot 9)](verifier-le-clone.md)
+- [Les autres briques (lot 10)](autres-briques.md)
 - [Plan d'implémentation](plan-implementation.md), [rapport de nuit](rapport-nuit.md)

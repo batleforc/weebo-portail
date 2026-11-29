@@ -47,8 +47,12 @@ const card: Project = {
   deployments: [
     { source: "argocd", name: "che-user-batleforc-test", sync: "OutOfSync", health: "Degraded", link: "https://argo.weebo.poc/applications/argocd/che-user-batleforc-test" },
     { source: "argocd", name: "evil", sync: "Synced", health: "Healthy", link: "javascript:alert(1)" },
+    { source: "angos", name: "angos/weebodevimage", health: "Failed" },
   ],
-  checks: [{ name: "argocd", value: "todo", reason: "Degraded", message: "che-user-batleforc-test is OutOfSync/Degraded" }],
+  checks: [
+    { name: "argocd", value: "todo", reason: "Degraded", message: "che-user-batleforc-test is OutOfSync/Degraded" },
+    { name: "objects", value: "todo", reason: "Failed", message: "angos angos/weebodevimage is Failed" },
+  ],
   technologies: [],
   eolShown: false,
 };
@@ -210,7 +214,7 @@ test("following the hash changes page without reloading", async () => {
 test("a project card counts its checks and opens on Code; Déploiement lists its Applications", async () => {
   api.fetchProject.mockResolvedValue({ ok: true, value: card });
   const wrapper = await at("#/projets/team-weebo/weebodevimage");
-  expect(wrapper.text()).toContain("1 à faire · 0 à surveiller · 0 bon");
+  expect(wrapper.text()).toContain("2 à faire · 0 à surveiller · 0 bon");
   const tabs = wrapper.get("nav[aria-label='Onglets du projet']");
   expect(tabs.get("[aria-current='page']").text()).toBe("Code");
   expect(wrapper.get("a[href='#/teams/weebo/a-faire']").text()).toBe("Ce que la team weebo a à faire");
@@ -220,7 +224,11 @@ test("a project card counts its checks and opens on Code; Déploiement lists its
   await flushPromises();
   expect(wrapper.get("nav[aria-label='Onglets du projet'] [aria-current='page']").text()).toBe("Déploiement");
   const rows = wrapper.findAll("tbody tr");
-  expect(rows).toHaveLength(2);
+  expect(rows).toHaveLength(3);
+  // RFC 0007 phase 4: an angos CR, named with its brick, no sync column.
+  expect(rows[2]?.text()).toContain("angos/weebodevimage");
+  expect(rows[2]?.text()).toContain("pas de Sync");
+  expect(wrapper.text()).toContain("un objet du projet dans une brique est en échec (Failed)");
   expect(rows[0]?.get("a").attributes("href")).toBe("https://argo.weebo.poc/applications/argocd/che-user-batleforc-test");
   // T9: the javascript: link is no link.
   expect(rows[1]?.find("a").exists()).toBe(false);

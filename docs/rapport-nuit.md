@@ -30,6 +30,7 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
 | 6 — Technologies | vert, **non signé** | `4984951` | 11 Gio (+2,2 Gio `fuzz/target`) |
 | 7 — Build et onglets | vert, **non signé** | `3da46ff` | 12 Gio (+2,3 Gio `fuzz/target`) |
 | 8 — Volumes et quotas | vert, **non signé** | `3829c34` | 13 Gio (+2,4 Gio `fuzz/target`) |
+| 9 — Vérifier le clone | vert, **non signé** | `836f8b6` | 5,4 Gio après `cargo clean` à 16 Gio (+2,4 Gio `fuzz/target`) |
 
 ### Lot 0 — Socle
 
@@ -212,6 +213,24 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
   dans `2.argo/helm/portal/values.yaml`.
 - Détail : `docs/volumes-et-quotas.md`.
 
+### Lot 9 — Vérifier le clone
+
+- Barrière rejouée : verte du premier coup ; fuzz `clone_log` 60 s :
+  926 342 exécutions, aucun plantage. `target/` à 16 Gio → `cargo clean`.
+- Le client du tableau de bord a désormais ses cinq lectures. Sur clic,
+  log de `project-clone` lu avec le jeton de l'utilisateur (64 Kio max),
+  identifiants masqués dans les URL, diagnostic `clone-volume-full`, rien
+  gardé, 6 vérifications par minute et par utilisateur. Le compte du
+  portail ne lit toujours pas `pods/log`.
+- Écarts : **fixture reconstruite**, pas provoquée (cluster interdit) ;
+  envtest n'a pas de kubelet, le contenu du log vient d'un faux apiserver ;
+  masquage plus large que `://nom:jeton@` ; masquage dans `catalog-api` ;
+  bouton affiché sur tout workspace non arrêté ; issue `noClone` ajoutée ;
+  `futures` ajouté à `portal-http` (déjà tiré par kube). Risque résiduel
+  accepté par la RFC : un secret affiché autrement qu'en URL n'est pas
+  masqué.
+- Rien hors dépôt. Détail : `docs/verifier-le-clone.md`.
+
 ## Gestes du réveil
 
 1. `task image:build TARGET=portal` et `TARGET=operator`, puis
@@ -260,4 +279,8 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
 10. Lot 8 : appliquer le `RoleBinding` de `user-app`, puis
     `operator.workspaceUsage.enabled: true` ; vérifier Longhorn en
     `v1beta2` ; observations 4 et 10 de la RFC 0009 §6.P.
-11. Si un commit est noté non signé : `git rebase --signoff -S main`.
+11. Lot 9 : sur un workspace de test, remplir le volume, redémarrer, lancer
+    la vérification ; garder le vrai log comme fixture et graine de fuzz et
+    corriger le motif s'il diffère ; observations 3, 8, 9 de la RFC 0009
+    §6.P (l'audit doit montrer `get pods/log` au nom de l'utilisateur).
+12. Si un commit est noté non signé : `git rebase --signoff -S main`.

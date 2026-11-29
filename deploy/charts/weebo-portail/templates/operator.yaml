@@ -5,7 +5,8 @@
 # The catalog operator: one pod, one account (RFC 0007 §6.2). Its rights,
 # listed one by one (clusterSecrets: false): read the Argo CD Applications,
 # the namespaces, the catalog, the WeeboSiUser/WeeboSiTeam and the
-# ForgejoRepository mirrors cluster-wide, write the status of the
+# ForgejoRepository mirrors cluster-wide (and, phase 4, the AngosRepository,
+# BatleHubNamespaceClaim and AuthentikApplication when on), write the status of the
 # Components and patch them (the finalizer of a public copy, phase 3: the
 # policy catalog-operator-components refuses any other change); write the
 # WorkspaceUsage of each workspace namespace (RFC 0009, bounded by the
@@ -92,6 +93,22 @@ rules:
   {{- if .Values.operator.forgejoCr.enabled }}
   - apiGroups: [forgejo.weebo.io]
     resources: [forgejorepositories]
+    verbs: [get, list, watch]
+  {{- end }}
+  # RFC 0007 phase 4: the CRs of the other bricks, read only, when on.
+  {{- if .Values.operator.angos.enabled }}
+  - apiGroups: [angos.weebo.io]
+    resources: [angosrepositories]
+    verbs: [get, list, watch]
+  {{- end }}
+  {{- if .Values.operator.batlehub.enabled }}
+  - apiGroups: [batlehub.weebo.io]
+    resources: [batlehubnamespaceclaims]
+    verbs: [get, list, watch]
+  {{- end }}
+  {{- if .Values.operator.authentik.enabled }}
+  - apiGroups: [authentik.weebo.io]
+    resources: [authentikapplications]
     verbs: [get, list, watch]
   {{- end }}
 ---

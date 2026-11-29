@@ -22,12 +22,15 @@
 #     workspaceusages only and the chart never binds it (weebo-si's user-app
 #     does); catalog-operator-workspace-usage exists, fails closed, and is
 #     bound with Deny;
+#   - the operator's cluster-wide ClusterRole only reads what it observes:
+#     every rule outside catalog.weebo.io is get/list/watch (RFC 0007 phase
+#     4: the angos, BatleHub and Authentik CRs are read, never written);
 #   - the portal's CiliumNetworkPolicy lets nothing out to the Internet
 #     (no FQDN, CIDR or world entity, §6.P.11); the operator has one too.
 # Prints one line per violation and exits with their count (0: clean).
 # Usage: assert-render.sh <rendered.yaml>
 #        assert-render.sh --self-test   (the checks can fail: a fixture that
-#        breaks each rule once must give exactly 26 violations)
+#        breaks each rule once must give exactly 27 violations)
 set -euo pipefail
 
 if [ "${1:-}" = --self-test ]; then
@@ -133,6 +136,9 @@ rules:
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [rolebindings]
     verbs: [create]
+  - apiGroups: [angos.weebo.io]
+    resources: [angosrepositories]
+    verbs: [get, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -153,9 +159,10 @@ FIXTURE
   # missing, catalog-operator-components unbound, operator FQDN pattern,
   # catalog-build-reader missing, operator RBAC cluster-wide,
   # workspace-usage-reader missing, workspace-usage-reader bound by the
-  # chart, catalog-operator-workspace-usage missing and unbound.
-  [ "$n" = 26 ] || { echo "self-test: $n violations in the fixture, expected 26" >&2; exit 1; }
-  echo "self-test: the 26 violations of the fixture are found"
+  # chart, catalog-operator-workspace-usage missing and unbound, the
+  # operator writing a brick it observes.
+  [ "$n" = 27 ] || { echo "self-test: $n violations in the fixture, expected 27" >&2; exit 1; }
+  echo "self-test: the 27 violations of the fixture are found"
   exit 0
 fi
 
@@ -214,6 +221,11 @@ violations=$(yq -o=json -I=0 '.' "$1" | jq -rs '
   (named("ClusterRole"; "catalog-operator") | .rules[]
       | select(any((.resources // [])[]; . == "roles" or . == "rolebindings"))
       | "catalog-operator writes RBAC cluster-wide"),
+  (named("ClusterRole"; "catalog-operator") | .rules[]
+      | select((.apiGroups | index("catalog.weebo.io") | not)
+               and (.apiGroups | index("rbac.authorization.k8s.io") | not)
+               and any(.verbs[]; . != "get" and . != "list" and . != "watch"))
+      | "catalog-operator writes \(.resources | join(",")) it only observes"),
   require("ClusterRole"; "workspace-usage-reader"),
   (named("ClusterRole"; "workspace-usage-reader") | .rules[]
       | select(.apiGroups != ["catalog.weebo.io"] or .resources != ["workspaceusages"]

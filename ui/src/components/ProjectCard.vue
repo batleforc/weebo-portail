@@ -173,6 +173,9 @@ function kindLine(p: Project): string {
                 {{ messages.deploy.colApp }}
               </th>
               <th scope="col">
+                {{ messages.deploy.colSource }}
+              </th>
+              <th scope="col">
                 {{ messages.deploy.colSync }}
               </th>
               <th scope="col">
@@ -183,7 +186,7 @@ function kindLine(p: Project): string {
           <tbody>
             <tr
               v-for="d in project.deployments"
-              :key="d.name"
+              :key="`${d.source}/${d.name}`"
             >
               <th
                 scope="row"
@@ -200,8 +203,11 @@ function kindLine(p: Project): string {
                   {{ d.name }}
                 </template>
               </th>
+              <td>
+                {{ messages.deploy.source(d.source) }}
+              </td>
               <td :lang="d.sync ? 'en' : undefined">
-                {{ d.sync ?? messages.bricks.unknown }}
+                {{ d.sync ?? (d.source === "argocd" ? messages.bricks.unknown : messages.deploy.noSync) }}
               </td>
               <td :lang="d.health ? 'en' : undefined">
                 {{ d.health ?? messages.bricks.unknown }}
