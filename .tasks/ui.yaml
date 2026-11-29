@@ -31,6 +31,13 @@ tasks:
     cmds:
       - mise exec -- pnpm run test
 
+  ui:stub:
+    desc: "Serve the UI on http://localhost:5173 with stub API answers (ui/src/stub/data.ts), no backend or cluster"
+    dir: ui
+    deps: [ui:generate]
+    cmds:
+      - mise exec -- pnpm exec vite --mode stub --host 127.0.0.1
+
   ui:build:
     desc: "Build the SPA into ui/dist (client generated first)"
     dir: ui

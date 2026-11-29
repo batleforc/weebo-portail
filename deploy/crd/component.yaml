@@ -457,17 +457,17 @@
                     "properties": {
                       "ok": {
                         "format": "uint32",
-                        "minimum": 0.0,
+                        "minimum": 0,
                         "type": "integer"
                       },
                       "todo": {
                         "format": "uint32",
-                        "minimum": 0.0,
+                        "minimum": 0,
                         "type": "integer"
                       },
                       "watch": {
                         "format": "uint32",
-                        "minimum": 0.0,
+                        "minimum": 0,
                         "type": "integer"
                       }
                     },

@@ -60,7 +60,7 @@
                         "percent": {
                           "description": "Allocated bytes over `size`, rounded to the percent (above 100 with snapshots).",
                           "format": "uint32",
-                          "minimum": 0.0,
+                          "minimum": 0,
                           "type": "integer"
                         },
                         "pvc": {
@@ -70,7 +70,7 @@
                         "size": {
                           "description": "Bytes.",
                           "format": "uint64",
-                          "minimum": 0.0,
+                          "minimum": 0,
                           "type": "integer"
                         }
                       },

@@ -4,13 +4,40 @@
 use anyhow::{Context, bail};
 use kube::CustomResourceExt;
 
+/// schemars writes `minimum: 0.0` for unsigned integers; trivy's Kubernetes
+/// parser wants an integer there and skips the whole file otherwise.
+fn integral_bounds(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, v) in map.iter_mut() {
+                if matches!(key.as_str(), "minimum" | "maximum")
+                    && let Some(f) = v.as_f64()
+                    && f.fract() == 0.0
+                    && let Ok(i) = format!("{f}").parse::<i64>()
+                {
+                    *v = i.into();
+                } else {
+                    integral_bounds(v);
+                }
+            }
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(integral_bounds),
+        _ => {}
+    }
+}
+
+fn render(mut value: serde_json::Value) -> anyhow::Result<String> {
+    integral_bounds(&mut value);
+    Ok(serde_json::to_string_pretty(&value)?)
+}
+
 /// `(file name, YAML)` of every CRD. JSON is valid YAML: no YAML encoder.
 fn crds() -> anyhow::Result<Vec<(&'static str, String)>> {
-    let resource = serde_json::to_string_pretty(&catalog_api::Resource::crd())?;
-    let component = serde_json::to_string_pretty(&catalog_api::Component::crd())?;
-    let build = serde_json::to_string_pretty(&catalog_api::CatalogBuild::crd())?;
-    let usage = serde_json::to_string_pretty(&catalog_api::WorkspaceUsage::crd())?;
-    let operations = serde_json::to_string_pretty(&catalog_api::CatalogOperations::crd())?;
+    let resource = render(serde_json::to_value(catalog_api::Resource::crd())?)?;
+    let component = render(serde_json::to_value(catalog_api::Component::crd())?)?;
+    let build = render(serde_json::to_value(catalog_api::CatalogBuild::crd())?)?;
+    let usage = render(serde_json::to_value(catalog_api::WorkspaceUsage::crd())?)?;
+    let operations = render(serde_json::to_value(catalog_api::CatalogOperations::crd())?)?;
     Ok(vec![
         ("resource.yaml", format!("{resource}\n")),
         ("component.yaml", format!("{component}\n")),
@@ -50,6 +77,10 @@ mod tests {
     fn committed_crds_match_the_code() {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../deploy");
         for (name, yaml) in super::crds().unwrap() {
+            assert!(
+                !yaml.contains(": 0.0"),
+                "{name}: float bound left for trivy"
+            );
             for dir in ["crd", "charts/weebo-portail/crds"] {
                 let committed = std::fs::read_to_string(format!("{root}/{dir}/{name}")).unwrap();
                 assert_eq!(committed, yaml, "{dir}/{name} is stale: run `task recu`");
