@@ -81,3 +81,24 @@ name = "brick_object"
 path = "fuzz_targets/brick_object.rs"
 test = false
 doc = false
+
+# RFC 0008 phase 4: a `$text` path from a descriptor (T4).
+[[bin]]
+name = "repo_path"
+path = "fuzz_targets/repo_path.rs"
+test = false
+doc = false
+
+# RFC 0008 phase 4: an API definition read from a repository (T5, T6).
+[[bin]]
+name = "api_spec"
+path = "fuzz_targets/api_spec.rs"
+test = false
+doc = false
+
+# RFC 0008 phase 4: an IngressRoute and its Traefik `match` rules (T12).
+[[bin]]
+name = "ingress_route"
+path = "fuzz_targets/ingress_route.rs"
+test = false
+doc = false

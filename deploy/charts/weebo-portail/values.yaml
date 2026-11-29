@@ -98,6 +98,24 @@ operator:
     enabled: false
   authentik:
     enabled: false
+  # RFC 0008 phase 4: the Interfaces tab. The `kind: API` documents of each
+  # confirmed project's catalog-info.yaml; a definition given by a `$text`
+  # relative path is read on its forge (1 MiB at most, never a URL, never
+  # out of the repository), and only « readable or not » is kept. The
+  # IngressRoutes (traefik.io) labelled catalog.weebo.io/component give the
+  # exposed hosts (read-only rule, rendered only when on). Needs forges. No
+  # egress added.
+  interfaces:
+    enabled: false
+  # RFC 0008 phase 5: the Exploitation tab, one CatalogOperations per
+  # confirmed project (and per brick that has a Build) holding the link of
+  # its supervision: dashboardUrl with {component} encoded. A link built,
+  # never called: no egress added. Read by the owning team, then by what
+  # its tabs.operations says. Off: every CatalogOperations and Exploitation
+  # right is swept. Needs forges.
+  operations:
+    enabled: false
+    dashboardUrl: "https://clickstack.weebo.poc/search?service={component}"
   logLevel: info
   resources:
     requests: { cpu: 10m, memory: 64Mi }

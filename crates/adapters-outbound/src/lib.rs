@@ -11,11 +11,13 @@ pub mod github;
 pub mod gitlab;
 mod http;
 pub mod objects;
+pub mod routes;
 pub mod usage;
 
 use catalog_application::components::{FileRead, Forge, ForgeFailure};
 use catalog_domain::build::StatusBody;
 use catalog_domain::component::RepoMeta;
+use catalog_domain::interfaces::RepoPath;
 use catalog_domain::slug::Slug;
 use catalog_domain::technologies::RootFile;
 
@@ -74,6 +76,19 @@ impl Forge for AnyForge {
             Self::Forgejo(f) => f.commit_statuses(slug, rev).await,
             Self::Github(f) => f.commit_statuses(slug, rev).await,
             Self::Gitlab(f) => f.commit_statuses(slug, rev).await,
+        }
+    }
+
+    async fn repo_file(
+        &self,
+        slug: &Slug,
+        rev: &str,
+        path: &RepoPath,
+    ) -> Result<FileRead, ForgeFailure> {
+        match self {
+            Self::Forgejo(f) => f.repo_file(slug, rev, path).await,
+            Self::Github(f) => f.repo_file(slug, rev, path).await,
+            Self::Gitlab(f) => f.repo_file(slug, rev, path).await,
         }
     }
 }

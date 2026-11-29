@@ -19,6 +19,8 @@ struct Store {
     builds: Mutex<BTreeMap<(String, String), BuildWant>>,
     build_writes: Mutex<usize>,
     resources: Mutex<BTreeMap<String, ResourceStatus>>,
+    /// RFC 0008 phase 5: the CatalogOperations by `(namespace, name)`.
+    operations: Mutex<BTreeMap<(String, String), OperationsWant>>,
 }
 
 impl ComponentStore for &Store {
@@ -166,6 +168,33 @@ impl ComponentStore for &Store {
             .insert(name.to_owned(), status.clone());
         Ok(())
     }
+    async fn operations(&self) -> Result<Vec<BuildView<CatalogOperationsStatus>>, PortError> {
+        Ok(self
+            .operations
+            .lock()
+            .unwrap()
+            .values()
+            .map(|o| BuildView {
+                namespace: o.namespace.clone(),
+                name: o.name.clone(),
+                status: Some(o.status.clone()),
+            })
+            .collect())
+    }
+    async fn apply_operations(&self, o: &OperationsWant) -> Result<(), PortError> {
+        self.operations
+            .lock()
+            .unwrap()
+            .insert((o.namespace.clone(), o.name.clone()), o.clone());
+        Ok(())
+    }
+    async fn delete_operations(&self, namespace: &str, name: &str) -> Result<(), PortError> {
+        self.operations
+            .lock()
+            .unwrap()
+            .remove(&(namespace.to_owned(), name.to_owned()));
+        Ok(())
+    }
 }
 
 /// Recorded answers per repository, and every call made.
@@ -180,6 +209,8 @@ struct FakeForge {
     root: Mutex<BTreeMap<String, Result<FileRead, ForgeFailure>>>,
     /// Commit statuses (phase 3) by slug; none by default.
     statuses: Mutex<BTreeMap<String, Result<Vec<catalog_api::CommitStatus>, ForgeFailure>>>,
+    /// Repository files (phase 4) by `slug path`; absent by default.
+    repo_files: Mutex<BTreeMap<String, Result<FileRead, ForgeFailure>>>,
 }
 
 impl Forge for &FakeForge {
@@ -264,6 +295,23 @@ impl Forge for &FakeForge {
             format!(r#"{{"statuses":[{}]}}"#, items.join(",")).into_bytes(),
         )])
     }
+    async fn repo_file(
+        &self,
+        slug: &Slug,
+        rev: &str,
+        path: &catalog_domain::interfaces::RepoPath,
+    ) -> Result<FileRead, ForgeFailure> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("repo_file {slug} {} @{rev}", path.as_str()));
+        self.repo_files
+            .lock()
+            .unwrap()
+            .get(&format!("{slug} {}", path.as_str()))
+            .cloned()
+            .unwrap_or(Ok(FileRead::Absent))
+    }
 }
 
 struct NoMirrors;
@@ -314,6 +362,7 @@ fn forge() -> FakeForge {
         heads: Mutex::default(),
         root: Mutex::default(),
         statuses: Mutex::default(),
+        repo_files: Mutex::default(),
     }
 }
 
@@ -386,6 +435,7 @@ fn store(components: Vec<ComponentView>) -> Store {
         builds: Mutex::default(),
         build_writes: Mutex::default(),
         resources: Mutex::default(),
+        operations: Mutex::default(),
     }
 }
 
@@ -996,4 +1046,5 @@ async fn the_mirror_gap_follows_the_heads_of_both_forges() {
 }
 
 mod build;
+mod interfaces;
 mod technologies;

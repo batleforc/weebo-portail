@@ -9,6 +9,7 @@ pub mod build;
 pub mod component;
 pub mod deploy;
 pub mod descriptor;
+pub mod interfaces;
 pub mod objects;
 pub mod slug;
 pub mod technologies;

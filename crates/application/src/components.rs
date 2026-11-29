@@ -11,6 +11,12 @@
 //! and `lint` checks in a `CatalogBuild` per project and per brick, and who
 //! reads them (`spec.tabs`).
 //!
+//! RFC 0008 phase 4 (`interfaces`): the `kind: API` of the descriptor,
+//! their definitions read by a `$text` relative path (never a URL), the
+//! hosts of the tied `IngressRoute`s, `api-spec` and `api-exposure`.
+//! Phase 5 (`operations`): one `CatalogOperations` per project, the link
+//! of its supervision, read like the Build tab (`tabs.operations`).
+//!
 //! A forge is read at its own cadence (`poll`), never more: between two
 //! polls the answers come from a cache. A location first seen between two
 //! polls (a new declaration) is read once, then waits for the next poll.
@@ -19,9 +25,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use catalog_api::{
-    CatalogBuildStatus, Check, CheckSummary, ComponentSpec, ComponentStatus, Condition, Facet,
-    LABEL_ORIGIN, LABEL_WORKSPACE_NAMESPACE, LocationRef, MAX_FACETS, ResourceStatus,
-    SOURCE_FORGEJO_CR, Source, TabTarget, reason,
+    CatalogBuildStatus, CatalogOperationsStatus, Check, CheckSummary, ComponentSpec,
+    ComponentStatus, Condition, Facet, LABEL_ORIGIN, LABEL_WORKSPACE_NAMESPACE, LocationRef,
+    MAX_FACETS, ResourceStatus, SOURCE_FORGEJO_CR, Source, TabTarget, reason,
 };
 use catalog_domain::build::{StatusBody, StatusWriter, Tab};
 use catalog_domain::component::{
@@ -31,6 +37,7 @@ use catalog_domain::component::{
 };
 use catalog_domain::deploy::{argocd_check, argocd_facets};
 use catalog_domain::descriptor::Hints;
+use catalog_domain::interfaces::RouteView;
 use catalog_domain::objects::{ObjectView, object_facets, objects_check};
 use catalog_domain::slug::Slug;
 use catalog_domain::technologies::{
@@ -44,7 +51,10 @@ use crate::PortError;
 use crate::technologies::{EolSource, NoEol, Technologies};
 
 mod build;
+mod interfaces;
+mod operations;
 pub use build::BuildSettings;
+pub use operations::{OperationsSettings, OperationsWant};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NamespaceView {
@@ -130,6 +140,19 @@ pub trait ComponentStore {
         name: &str,
         status: &ResourceStatus,
     ) -> impl Future<Output = Result<(), PortError>> + Send;
+    /// Every `CatalogOperations` this operator wrote (RFC 0008 phase 5).
+    fn operations(
+        &self,
+    ) -> impl Future<Output = Result<Vec<BuildView<CatalogOperationsStatus>>, PortError>> + Send;
+    fn apply_operations(
+        &self,
+        want: &OperationsWant,
+    ) -> impl Future<Output = Result<(), PortError>> + Send;
+    fn delete_operations(
+        &self,
+        namespace: &str,
+        name: &str,
+    ) -> impl Future<Output = Result<(), PortError>> + Send;
 }
 
 /// An object of the catalog as listed: where it is and its status.
@@ -205,6 +228,21 @@ pub trait Forge {
         slug: &Slug,
         rev: &str,
     ) -> impl Future<Output = Result<Vec<StatusBody>, ForgeFailure>> + Send;
+    /// A file of the repository at commit `rev`, for a `$text` relative
+    /// (RFC 0008 §5.3): only a [`RepoPath`], so never a URL nor a path out
+    /// of the repository (threat T4); 1 MiB at most.
+    fn repo_file(
+        &self,
+        slug: &Slug,
+        rev: &str,
+        path: &catalog_domain::interfaces::RepoPath,
+    ) -> impl Future<Output = Result<FileRead, ForgeFailure>> + Send;
+}
+
+/// The `IngressRoute`s of the cluster (RFC 0008 §6.5), read with the
+/// operator's account.
+pub trait RouteSource {
+    fn list(&self) -> impl Future<Output = Result<Vec<RouteView>, PortError>> + Send;
 }
 
 /// The `forgejo-cr` source: the `ForgejoRepository` objects.
@@ -233,6 +271,9 @@ pub struct ForgeEntry<F> {
     /// `slug` → `(default branch, head)` of a global brick's repository,
     /// read without a team to confirm (RFC 0008 §4.2).
     heads: BTreeMap<String, (String, String)>,
+    /// `(slug, head, path, type)` → whether that definition is readable: a
+    /// commit never changes, so it is read again only when the head moves.
+    definitions: BTreeMap<interfaces::DefKey, catalog_api::SpecState>,
 }
 
 impl<F> ForgeEntry<F> {
@@ -248,6 +289,7 @@ impl<F> ForgeEntry<F> {
             files: BTreeMap::new(),
             statuses: BTreeMap::new(),
             heads: BTreeMap::new(),
+            definitions: BTreeMap::new(),
         }
     }
 }
@@ -269,6 +311,8 @@ struct Poll {
     /// `(slug, head)` whose statuses, and `slug` whose head, it used.
     statuses_used: Vec<BTreeSet<(String, String)>>,
     heads_used: Vec<BTreeSet<String>>,
+    /// The definitions this pass used.
+    defs_used: Vec<BTreeSet<interfaces::DefKey>>,
 }
 
 /// The CRs of the other bricks listed this pass (RFC 0007 phase 4): one
@@ -304,6 +348,12 @@ pub struct ComponentPass<S, F, M, E = NoEol> {
     /// `[features.build]` (RFC 0008 phase 3); `None`: off, every
     /// `CatalogBuild` and Build right is swept (§6.6).
     build: Option<BuildSettings>,
+    /// `[features.interfaces]` (RFC 0008 phase 4); off: nothing is read
+    /// and nothing is left in the status.
+    interfaces: bool,
+    /// `[features.operations]` (RFC 0008 phase 5); `None`: off, every
+    /// `CatalogOperations` and Exploitation right is swept.
+    operations: Option<OperationsSettings>,
 }
 
 fn quota_wait(poll: SignedDuration, retry: Option<u64>) -> SignedDuration {
@@ -334,6 +384,8 @@ impl<S, F, M> ComponentPass<S, F, M, NoEol> {
             mirrors,
             technologies: None,
             build: None,
+            interfaces: false,
+            operations: None,
         }
     }
 }
@@ -351,7 +403,21 @@ impl<S, F, M, E> ComponentPass<S, F, M, E> {
             mirrors: self.mirrors,
             technologies,
             build: self.build,
+            interfaces: self.interfaces,
+            operations: self.operations,
         }
+    }
+
+    /// Turns the Interfaces tab on (RFC 0008 phase 4), or keeps it off.
+    pub fn with_interfaces(mut self, on: bool) -> Self {
+        self.interfaces = on;
+        self
+    }
+
+    /// Turns the Exploitation tab on (RFC 0008 phase 5), or keeps it off.
+    pub fn with_operations(mut self, operations: Option<OperationsSettings>) -> Self {
+        self.operations = operations;
+        self
     }
 
     /// Turns the Build tab on (RFC 0008 phase 3), or keeps it off (`None`).
@@ -387,6 +453,19 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
         deployments: Option<(&[ApplicationView], &ArgocdSettings)>,
         objects: &ObjectsRead,
     ) -> ComponentReport {
+        self.run_full(now, deployments, objects, None).await
+    }
+
+    /// A pass with the `IngressRoute`s listed this pass (RFC 0008 phase
+    /// 4); `None`: not listed (failed), the exposed hosts keep their last
+    /// state.
+    pub async fn run_full(
+        &mut self,
+        now: Timestamp,
+        deployments: Option<(&[ApplicationView], &ArgocdSettings)>,
+        objects: &ObjectsRead,
+        routes: Option<&[RouteView]>,
+    ) -> ComponentReport {
         let mut report = ComponentReport::default();
         let mut poll = Poll {
             due: self
@@ -399,6 +478,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             files_used: vec![BTreeSet::new(); self.forges.len()],
             statuses_used: vec![BTreeSet::new(); self.forges.len()],
             heads_used: vec![BTreeSet::new(); self.forges.len()],
+            defs_used: vec![BTreeSet::new(); self.forges.len()],
         };
 
         let namespaces = match self.store.namespaces().await {
@@ -454,6 +534,15 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             .flatten()
             .filter_map(|b| Some(((b.namespace.clone(), b.name.clone()), b.status.clone()?)))
             .collect();
+        let existing_operations = match self.store.operations().await {
+            Ok(o) => Some(o),
+            Err(e) => {
+                report.errors.push(format!("catalog operations: {e}"));
+                None
+            }
+        };
+        let mut operations: Vec<OperationsWant> = Vec::new();
+        let mut operations_shares: BTreeMap<String, Vec<(String, Vec<String>)>> = BTreeMap::new();
         let mut builds: Vec<BuildWant> = Vec::new();
         let mut build_shares: BTreeMap<String, Vec<(String, Vec<String>)>> = BTreeMap::new();
         let mut ready: BTreeMap<String, Vec<(String, Vec<String>)>> = BTreeMap::new();
@@ -595,12 +684,24 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                 let code = self
                     .code_checks(c, &mut status, &reads, now, &mut poll, &mut report)
                     .await;
+                let interfaces = self
+                    .interface_checks(
+                        c,
+                        &mut status,
+                        &reads,
+                        routes.map(|r| (r, &label_allowed as &dyn Fn(&str) -> bool)),
+                        now,
+                        &mut poll,
+                        &mut report,
+                    )
+                    .await;
                 // Every check through the writer of its tab (RFC 0008
                 // §5.1): the Build ones end in the CatalogBuild, never here.
                 let mut writer = StatusWriter::default();
                 writer
                     .for_tab(Tab::Code)
                     .extend(mirror.into_iter().chain(code));
+                writer.for_tab(Tab::Interfaces).extend(interfaces);
                 writer
                     .for_tab(Tab::Deployment)
                     .extend(argocd.into_iter().chain(objects_judged));
@@ -643,6 +744,23 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                             .push((c.name.clone(), b.teams));
                     }
                     builds.push(want);
+                }
+                if let (Some(team), Some(settings)) = (team, self.operations.as_ref()) {
+                    let o = operations::project(c, team, &known, settings);
+                    status.conditions.extend(o.warning);
+                    if let Some(want) = o.want {
+                        if o.public && published(&c.spec, &status) {
+                            operations.extend(operations::public_copy(&want, settings));
+                        }
+                        if status.ready().is_some_and(|r| r.status == "True") && !o.teams.is_empty()
+                        {
+                            operations_shares
+                                .entry(c.namespace.clone())
+                                .or_default()
+                                .push((c.name.clone(), o.teams));
+                        }
+                        operations.push(want);
+                    }
                 }
             }
             carry_times(&mut status, c.status.as_ref(), now);
@@ -698,7 +816,14 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             self.brick_builds(apps, &namespaces, &ctx, &mut poll, &mut report, &mut builds)
                 .await;
         }
+        // A brick's Exploitation follows its Build: written only where its
+        // Build may be (decision V1, the closed hypothesis of this lot).
+        if let Some(settings) = &self.operations {
+            operations.extend(operations::bricks(&builds, settings));
+        }
         self.sweep_builds(&builds, existing_builds.as_deref(), &mut report)
+            .await;
+        self.sweep_operations(&operations, existing_operations.as_deref(), &mut report)
             .await;
 
         // Rights change only on a complete picture: a failed listing of the
@@ -720,6 +845,16 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                         (g.build_readers, g.build_shares) = build_grants(
                             team,
                             build_shares.get(&ns.name).map_or(&[][..], Vec::as_slice),
+                            users,
+                        );
+                    }
+                    // Exploitation rights only while the feature is on.
+                    if self.operations.is_some() {
+                        (g.operations_readers, g.operations_shares) = build_grants(
+                            team,
+                            operations_shares
+                                .get(&ns.name)
+                                .map_or(&[][..], Vec::as_slice),
                             users,
                         );
                     }
@@ -780,6 +915,8 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             f.statuses.retain(|k, _| set.contains(k));
             let set = poll.heads_used.get(i).cloned().unwrap_or_default();
             f.heads.retain(|k, _| set.contains(k));
+            let set = poll.defs_used.get(i).cloned().unwrap_or_default();
+            f.definitions.retain(|k, _| set.contains(k));
             let had_failure = poll.failed.get(i).copied().unwrap_or(false);
             if poll.due.get(i).copied().unwrap_or(false) {
                 f.last_poll = Some(now);

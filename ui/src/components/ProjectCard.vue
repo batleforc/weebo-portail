@@ -7,15 +7,19 @@
 // technologies of the Code tab; their end of life only when the portal
 // shows endoflife.date's data (`eolShown`). Phase 3: the Build tab, only
 // when the apiserver let the viewer read it (absent, not greyed), with a
-// padlock and its words; its checks count in the health line.
+// padlock and its words; its checks count in the health line. Phase 4:
+// the Interfaces tab, read with the project. Phase 5: the Exploitation
+// tab, like Build only when the apiserver let the viewer read it.
 import type { Project } from "../client";
 import { safeHref } from "../bricks";
-import { CODE_CHECKS, countChecks } from "../health";
+import { CODE_CHECKS, INTERFACE_CHECKS, countChecks } from "../health";
 import { messages } from "../messages";
 import { mirrorNote, shortCommit, supportNote, versionNote } from "../projects";
 import { projectHref, todoHref, type Tab } from "../route";
 import BuildTab from "./BuildTab.vue";
 import CheckList from "./CheckList.vue";
+import InterfacesTab from "./InterfacesTab.vue";
+import OperationsTab from "./OperationsTab.vue";
 import StateMatrix from "./StateMatrix.vue";
 
 defineProps<{ project: Project; tab: Tab }>();
@@ -23,7 +27,19 @@ const t = messages.project;
 
 /** Always in the same order; a tab one cannot read is absent. */
 function tabsOf(p: Project): Tab[] {
-  return p.build ? ["code", "build", "deploiement"] : ["code", "deploiement"];
+  const all: [Tab, boolean][] = [
+    ["code", true],
+    ["build", p.build != null],
+    ["interfaces", true],
+    ["deploiement", true],
+    ["exploitation", p.operations != null],
+  ];
+  return all.filter(([, shown]) => shown).map(([k]) => k);
+}
+
+/** Build and Exploitation are objects of their own, not read by everyone. */
+function restricted(k: Tab): boolean {
+  return k === "build" || k === "exploitation";
 }
 
 /** Every check read: the project's and its Build's. */
@@ -35,8 +51,12 @@ function codeChecks(p: Project): Project["checks"] {
   return p.checks.filter((c) => CODE_CHECKS.includes(c.name));
 }
 
+function interfaceChecks(p: Project): Project["checks"] {
+  return p.checks.filter((c) => INTERFACE_CHECKS.includes(c.name));
+}
+
 function deployChecks(p: Project): Project["checks"] {
-  return p.checks.filter((c) => !CODE_CHECKS.includes(c.name));
+  return p.checks.filter((c) => !CODE_CHECKS.includes(c.name) && !INTERFACE_CHECKS.includes(c.name));
 }
 
 /** `1 à faire · 0 à surveiller · 2 bons`, unknown apart; what was read. */
@@ -135,7 +155,7 @@ function kindLine(p: Project): string {
         :class="{ current: tab === k }"
         :href="projectHref(project.namespace, project.name, k)"
         :aria-current="tab === k ? 'page' : undefined"
-      >{{ messages.tabs[k] }}<template v-if="k === 'build'"><span aria-hidden="true"> 🔒</span><span class="visually-hidden"> ({{ messages.tabs.restricted }})</span></template></a>
+      >{{ messages.tabs[k] }}<template v-if="restricted(k)"><span aria-hidden="true"> 🔒</span><span class="visually-hidden"> ({{ messages.tabs.restricted }})</span></template></a>
     </nav>
 
     <BuildTab
@@ -148,6 +168,24 @@ function kindLine(p: Project): string {
     >
       {{ messages.notFound.body }}
     </p>
+
+    <OperationsTab
+      v-else-if="tab === 'exploitation' && project.operations"
+      :operations="project.operations"
+      :name="project.title ?? project.name"
+    />
+    <p
+      v-else-if="tab === 'exploitation'"
+      class="refused"
+    >
+      {{ messages.notFound.body }}
+    </p>
+
+    <InterfacesTab
+      v-else-if="tab === 'interfaces'"
+      :project="project"
+      :checks="interfaceChecks(project)"
+    />
 
     <section
       v-else-if="tab === 'deploiement'"

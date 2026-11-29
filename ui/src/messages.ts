@@ -166,6 +166,14 @@ export const messages = {
       },
       pinned: { text: "toutes les versions sont fixées" },
     },
+    interfaces: {
+      unreadable: { text: "une interface déclarée n'a pas de spécification lisible", gesture: "corriger le chemin ou le contenu de la définition" },
+      notRead: { text: "une spécification n'a pas été lue (lien, ou chemin hors du dépôt)" },
+      readable: { text: "les spécifications déclarées sont lisibles" },
+      notExposed: { text: "ce projet déclare une interface et n'expose aucun hôte" },
+      notDeclared: { text: "ce projet expose des hôtes sans déclarer d'interface", gesture: "ajouter un « kind: API » au catalog-info.yaml" },
+      exposed: { text: "les interfaces déclarées et les hôtes exposés concordent" },
+    },
     build: {
       ciFailing: { text: "un statut de CI est en échec sur la branche principale", gesture: "ouvrir le run sur la forge" },
       ciPending: { text: "un statut de CI est en attente sur la branche principale" },
@@ -283,7 +291,9 @@ export const messages = {
     label: "Onglets du projet",
     code: "Code",
     build: "Build",
+    interfaces: "Interfaces",
     deploiement: "Déploiement",
+    exploitation: "Exploitation",
     /** Read by the owning team and whom it lets in: not by everyone. */
     restricted: "accès restreint",
   },
@@ -302,6 +312,28 @@ export const messages = {
     forgeRights: "Les journaux s'ouvrent sur la forge, avec vos droits sur le dépôt.",
     permissionMissing: "L'opérateur n'a pas le droit de lire les statuts de ce dépôt (ForgePermissionMissing). Prévenez un admin.",
     checks: "Contrôles",
+  },
+  interfaces: {
+    title: "Interfaces déclarées",
+    none: "Aucune interface déclarée.",
+    colName: "Interface",
+    colKind: "Type · cycle de vie",
+    colSpec: "Spécification",
+    spec: { readable: "lisible", unreadable: "illisible", unknown: "non lue" },
+    at: (path: string) => `lue dans ${path}`,
+    linkText: "lien déclaré",
+    linkLabel: (name: string) => `lien déclaré pour ${name}, jamais téléchargé (nouvel onglet)`,
+    exposed: "Exposé",
+    exposedNone: "aucun hôte exposé",
+    checks: "Contrôles",
+  },
+  operations: {
+    title: "Supervision",
+    link: "Ouvrir la supervision dans ClickStack",
+    // The visible text first, whole (RGAA 6.1.5, label in name).
+    linkLabel: (name: string) => `Ouvrir la supervision dans ClickStack : ${name} (nouvel onglet)`,
+    none: "Aucun lien de supervision pour ce projet.",
+    note: "La supervision s'ouvre dans ClickStack, avec vos droits.",
   },
   brick: {
     back: "Toutes les briques",

@@ -10,6 +10,9 @@
 //! `WorkspaceUsage` per workspace namespace (Longhorn volumes, quotas).
 //! RFC 0007 phase 4: with `[features.angos]`, `[features.batlehub]`,
 //! `[features.authentik]`, their CRs as facets of the projects they name.
+//! RFC 0008 phase 4: with `[features.interfaces]`, the `kind: API` of the
+//! descriptors and the hosts of the `IngressRoute`s; phase 5: with
+//! `[features.operations]`, one `CatalogOperations` per project (a link).
 //! Usage: `catalog-operator [--config <file.toml>]` (default
 //! `/etc/catalog-operator/config.toml`), `catalog-operator --version`.
 
@@ -24,11 +27,14 @@ use catalog_adapters_outbound::forgejo::{ForgeToken, ForgejoForge};
 use catalog_adapters_outbound::github::{AppKey, GithubForge, api_url};
 use catalog_adapters_outbound::gitlab::GitlabForge;
 use catalog_adapters_outbound::objects::KubeObjects;
+use catalog_adapters_outbound::routes::KubeRoutes;
 use catalog_adapters_outbound::usage::KubeUsage;
 use catalog_adapters_outbound::{AnyForge, ArgoApplications, FIELD_MANAGER, KubeCatalog};
 use catalog_api::Source;
 use catalog_application::CatalogPass;
-use catalog_application::components::{BuildSettings, ComponentPass, ForgeEntry, Mirrors};
+use catalog_application::components::{
+    BuildSettings, ComponentPass, ForgeEntry, Mirrors, OperationsSettings,
+};
 use catalog_application::technologies::{EolSettings, Technologies};
 use catalog_application::usage::UsagePass;
 use catalog_domain::ArgocdSettings;
@@ -123,6 +129,55 @@ struct Features {
     angos: Option<SourceFeature>,
     batlehub: Option<SourceFeature>,
     authentik: Option<SourceFeature>,
+    interfaces: Option<SourceFeature>,
+    operations: Option<OperationsFeature>,
+}
+
+/// `[features.operations]` (RFC 0008 §4.1): the link of the Exploitation
+/// tab, built and never called.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OperationsFeature {
+    #[serde(default)]
+    enabled: bool,
+    dashboard_url: String,
+}
+
+/// `[features.interfaces]` on: the projects' `kind: API` and the
+/// `IngressRoute`s are read. Closed at start without a forge.
+fn interfaces_on(config: &Config) -> anyhow::Result<bool> {
+    let on = config
+        .features
+        .interfaces
+        .as_ref()
+        .is_some_and(|f| f.enabled);
+    if on && config.forges.is_empty() {
+        bail!("features.interfaces needs a forge to read");
+    }
+    Ok(on)
+}
+
+/// Closed at start (RFC 0008 §7.3): a `dashboard_url` that is not
+/// `https://<host>…` with `{component}`, or no forge (no project to link).
+fn operations_settings(config: &Config) -> anyhow::Result<Option<OperationsSettings>> {
+    let Some(o) = config.features.operations.as_ref().filter(|o| o.enabled) else {
+        return Ok(None);
+    };
+    if config.forges.is_empty() {
+        bail!("features.operations needs a forge to read");
+    }
+    let host_ok = o
+        .dashboard_url
+        .strip_prefix("https://")
+        .and_then(|r| r.split(['/', '?', '#']).next())
+        .is_some_and(|h| !h.is_empty() && !h.contains(['@', '{']));
+    if !host_ok || !o.dashboard_url.contains("{component}") || o.dashboard_url.len() > 1024 {
+        bail!("features.operations.dashboard_url must be https://<host>… with {{component}}");
+    }
+    Ok(Some(OperationsSettings {
+        dashboard_url: o.dashboard_url.clone(),
+        public_namespace: config.catalog.public_namespace.clone(),
+    }))
 }
 
 /// `[features.angos]`, `[features.batlehub]`, `[features.authentik]` (RFC
@@ -382,6 +437,8 @@ fn parse(text: &str) -> anyhow::Result<(Config, ArgocdSettings)> {
     eol_settings(&config)?;
     build_settings(&config)?;
     usage_settings(&config)?;
+    interfaces_on(&config)?;
+    operations_settings(&config)?;
     Ok((config, settings))
 }
 
@@ -442,6 +499,7 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
         .into_iter()
         .filter_map(|s| KubeObjects::new(client.clone(), s))
         .collect();
+    let routes = interfaces_on(&config)?.then(|| KubeRoutes::new(client.clone()));
     let longhorn = usage_settings(&config)?;
     let usage = UsagePass::new(
         KubeUsage::new(client.clone(), longhorn.clone().unwrap_or_default()),
@@ -472,6 +530,7 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
         pass,
         components,
         objects,
+        routes,
         usage,
         Duration::from_secs(config.catalog.resync_seconds),
         health,
@@ -567,7 +626,9 @@ fn components(config: &Config, client: &Client) -> anyhow::Result<Option<Compone
             mirrors,
         )
         .with_technologies(technologies)
-        .with_build(build_settings(config)?),
+        .with_build(build_settings(config)?)
+        .with_interfaces(interfaces_on(config)?)
+        .with_operations(operations_settings(config)?),
     ))
 }
 
@@ -707,6 +768,39 @@ lint_contexts = ["lint", "clippy"]
 
     /// RFC 0008 §4.1, §4.3: the documented section parses; without a
     /// forge, or with no lint word, it is refused at start.
+    /// RFC 0008 §4.1, §7.3: interfaces and operations off unless enabled;
+    /// closed on no forge, a non-https link or one without `{component}`.
+    #[test]
+    fn interfaces_and_operations_are_closed_at_start() {
+        let (config, _) = parse(&format!("{OK}{FORGE}")).unwrap();
+        assert!(!interfaces_on(&config).unwrap());
+        assert!(operations_settings(&config).unwrap().is_none());
+        let on = format!(
+            "{OK}{FORGE}\n[features.interfaces]\nenabled = true\n[features.operations]\nenabled = true\ndashboard_url = \"https://clickstack.weebo.poc/search?service={{component}}\"\n"
+        );
+        let (config, _) = parse(&on).unwrap();
+        assert!(interfaces_on(&config).unwrap());
+        assert_eq!(
+            operations_settings(&config).unwrap().unwrap().dashboard_url,
+            "https://clickstack.weebo.poc/search?service={component}"
+        );
+        assert!(parse(&format!("{OK}\n[features.interfaces]\nenabled = true\n")).is_err());
+        for bad in [
+            "http://clickstack.weebo.poc/?s={component}",
+            "https://clickstack.weebo.poc/search",
+            "https://{component}.evil",
+            "https://user@clickstack.weebo.poc/{component}",
+            "javascript:{component}",
+        ] {
+            let text = on.replace(
+                "https://clickstack.weebo.poc/search?service={component}",
+                bad,
+            );
+            assert!(parse(&text).is_err(), "{bad}");
+        }
+        assert!(parse(&on.replace("dashboard_url", "dashboard")).is_err());
+    }
+
     #[test]
     fn build_is_closed_at_start() {
         let ok = format!("{OK}{FORGE}{BUILD}");
@@ -833,6 +927,8 @@ allowed_owners = ["batleforc"]
             "operator.technologies.enabled=true",
             "operator.build.enabled=true",
             "operator.workspaceUsage.enabled=true",
+            "operator.interfaces.enabled=true",
+            "operator.operations.enabled=true",
             "catalog.platformAppProjects={infra,monitoring}",
         ])
         .unwrap();
@@ -858,5 +954,7 @@ allowed_owners = ["batleforc"]
             usage_settings(&config).unwrap().as_deref(),
             Some("longhorn")
         );
+        assert!(interfaces_on(&config).unwrap());
+        assert!(operations_settings(&config).unwrap().is_some());
     }
 }

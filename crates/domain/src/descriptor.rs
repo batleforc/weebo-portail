@@ -68,6 +68,12 @@ pub struct Hints {
     pub locations: Vec<LocationRef>,
     /// `endoflife.date/products` (RFC 0008 §4.2): `(product, cycle)`.
     pub eol: Vec<crate::technologies::Entry>,
+    /// The `kind: API` documents (RFC 0008 phase 4), 16 at most, read from
+    /// the descriptor of the first location only.
+    pub apis: Vec<crate::interfaces::ApiDecl>,
+    /// The `kind: API` documents refused, by the field that failed
+    /// (warning `InterfaceInvalid`).
+    pub api_errors: Vec<String>,
 }
 
 fn forge_id(s: &str) -> bool {
@@ -97,6 +103,7 @@ fn hints(annotations: &BTreeMap<String, serde_json::Value>) -> Hints {
         eol: text(crate::technologies::ANNOTATION_EOL)
             .map(crate::technologies::parse_annotation)
             .unwrap_or_default(),
+        ..Hints::default()
     }
 }
 
@@ -167,14 +174,32 @@ pub fn parse(bytes: &[u8]) -> Result<Parsed, DescriptorError> {
     }
     let mut ignored = 0_usize;
     let mut component = None;
+    let mut apis = Vec::new();
+    let mut api_errors = Vec::new();
     for doc in docs {
-        let is_component = doc.get("kind").and_then(serde_json::Value::as_str) == Some("Component");
-        if is_component && component.is_none() {
+        let kind = doc.get("kind").and_then(serde_json::Value::as_str);
+        if kind == Some("Component") && component.is_none() {
             component = Some(doc);
+        } else if kind == Some("API") {
+            // RFC 0008 §4.3: an invalid one gets no entry, and a warning.
+            if apis.len().saturating_add(api_errors.len()) >= catalog_api::MAX_INTERFACES {
+                api_errors.push("more than 16 kind: API documents".to_owned());
+                continue;
+            }
+            match crate::interfaces::api(&doc) {
+                Ok(a) => apis.push(a),
+                Err(field) => api_errors.push(format!(
+                    "kind: API #{}: invalid {field}",
+                    apis.len()
+                        .saturating_add(api_errors.len())
+                        .saturating_add(1)
+                )),
+            }
         } else {
             ignored = ignored.saturating_add(1);
         }
     }
+    api_errors.dedup();
     let Some(doc) = component else {
         return Ok(Parsed {
             owner: None,
@@ -214,7 +239,11 @@ pub fn parse(bytes: &[u8]) -> Result<Parsed, DescriptorError> {
         }
     }
     let owner = bounded(doc.spec.owner, MAX_TITLE, "spec.owner")?;
-    let hints = hints(&doc.metadata.annotations);
+    let hints = Hints {
+        apis,
+        api_errors,
+        ..hints(&doc.metadata.annotations)
+    };
     Ok(Parsed {
         hints,
         owner,

@@ -12,8 +12,9 @@ use std::collections::BTreeSet;
 use axum::Json;
 use axum::extract::{Path, State};
 use catalog_api::{
-    CatalogBuild, Check, CheckValue, Component, LABEL_ORIGIN, LABEL_SOURCE, ORIGIN_PUBLISHED,
-    StatusState, Support, TargetKind, Visibility, reason, safe_link, tab_object_name,
+    CatalogBuild, CatalogOperations, Check, CheckValue, Component, LABEL_ORIGIN, LABEL_SOURCE,
+    ORIGIN_PUBLISHED, SpecState, StatusState, Support, TargetKind, Visibility, reason, safe_link,
+    tab_object_name,
 };
 
 use jiff::Timestamp;
@@ -132,6 +133,86 @@ pub struct Project {
     /// read it; absent otherwise: the tab is not shown, and its checks are
     /// not counted.
     pub build: Option<ProjectBuild>,
+    /// Interfaces tab (RFC 0008 phase 4): the declared interfaces, never
+    /// their definition.
+    pub interfaces: Vec<ProjectInterface>,
+    /// The hosts of the `IngressRoute`s tied to the project.
+    pub exposed_hosts: Vec<String>,
+    /// The Exploitation tab (RFC 0008 phase 5), when the apiserver let the
+    /// viewer read it; absent otherwise (the tab is not shown).
+    pub operations: Option<ProjectOperations>,
+}
+
+/// `readable`, `unreadable` or `unknown` (check `api-spec`).
+#[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum InterfaceSpec {
+    Readable,
+    Unreadable,
+    Unknown,
+}
+
+/// One `kind: API` of the project's descriptor.
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectInterface {
+    pub name: String,
+    /// `openapi`, `asyncapi`, `graphql`, `grpc`, or what the team wrote.
+    #[serde(rename = "type")]
+    pub type_: String,
+    pub lifecycle: String,
+    pub owner: String,
+    /// The path in the repository its definition was read at.
+    pub path: Option<String>,
+    /// A definition given as a URL: a link, never downloaded (`https://` only).
+    pub link: Option<String>,
+    pub spec: InterfaceSpec,
+}
+
+/// The Exploitation tab: a link to the project's supervision.
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectOperations {
+    /// `https://` only; absent when the operator could not build one.
+    pub dashboard_url: Option<String>,
+}
+
+impl From<&CatalogOperations> for ProjectOperations {
+    fn from(o: &CatalogOperations) -> Self {
+        Self {
+            dashboard_url: o
+                .status
+                .as_ref()
+                .and_then(|s| s.dashboard_url.as_deref())
+                .and_then(safe_link)
+                .map(str::to_owned),
+        }
+    }
+}
+
+/// The Exploitation tab of `namespace/name`, as the viewer may read it: in
+/// its namespace, else its public copy. A refusal is no tab.
+pub(crate) async fn read_operations(
+    client: &KubeClient,
+    public: &str,
+    namespace: &str,
+    name: &str,
+) -> Result<Option<ProjectOperations>, ApiError> {
+    let candidates = [
+        (namespace, tab_object_name(TargetKind::Component, name)),
+        (
+            public,
+            tab_object_name(TargetKind::Component, &format!("{namespace}.{name}")),
+        ),
+    ];
+    for (ns, object) in candidates {
+        let Some(object) = object else { continue };
+        match client.get_operations(ns, &object).await {
+            Ok(o) => return Ok(Some(ProjectOperations::from(&o))),
+            Err(e) => refused_or(&e)?,
+        }
+    }
+    Ok(None)
 }
 
 /// `failure`, `pending`, `other` or `success`.
@@ -390,6 +471,9 @@ impl From<&Component> for Project {
             technologies: Vec::new(),
             eol_shown: true,
             build: None,
+            interfaces: Vec::new(),
+            exposed_hosts: Vec::new(),
+            operations: None,
         };
         let Some(status) = c.status.as_ref().filter(|_| ready == Some(true)) else {
             return p;
@@ -467,6 +551,24 @@ impl From<&Component> for Project {
                 eol_from: t.eol_from.clone(),
             })
             .collect();
+        p.interfaces = status
+            .interfaces
+            .iter()
+            .map(|i| ProjectInterface {
+                name: i.name.clone(),
+                type_: i.type_.clone(),
+                lifecycle: i.lifecycle.clone(),
+                owner: i.owner.clone(),
+                path: i.path.clone(),
+                link: i.link.as_deref().and_then(safe_link).map(str::to_owned),
+                spec: match i.spec {
+                    SpecState::Readable => InterfaceSpec::Readable,
+                    SpecState::Unreadable => InterfaceSpec::Unreadable,
+                    SpecState::Unknown => InterfaceSpec::Unknown,
+                },
+            })
+            .collect();
+        p.exposed_hosts.clone_from(&status.exposed_hosts);
         p
     }
 }
@@ -663,7 +765,13 @@ pub async fn get_component(
     };
     // A project not ready has no tab at all (RFC 0007 §4.5).
     if project.ready == Some(true) {
-        project.build = read_build(&client, &state.public_namespace, &namespace, &name).await?;
+        // Two independent reads (RFC 0008 §5.4): side by side, not one after the other.
+        let (build, operations) = tokio::join!(
+            read_build(&client, &state.public_namespace, &namespace, &name),
+            read_operations(&client, &state.public_namespace, &namespace, &name),
+        );
+        project.build = build?;
+        project.operations = operations?;
     }
     Ok(Json(project))
 }

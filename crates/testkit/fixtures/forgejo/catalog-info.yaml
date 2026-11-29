@@ -21,3 +21,39 @@ spec:
   lifecycle: production
   owner: weebo
   system: infra
+---
+# RFC 0008 phase 4: one definition read by its relative path, and the two
+# refusals of §6.P: a URL towards the metadata service (never downloaded)
+# and a path out of the repository (never asked).
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: weebodevimage-api
+spec:
+  type: openapi
+  lifecycle: production
+  owner: weebo
+  definition:
+    $text: ./docs/openapi.yaml
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: metadata-service
+spec:
+  type: openapi
+  lifecycle: experimental
+  owner: weebo
+  definition:
+    $text: https://169.254.169.254/latest/meta-data
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: other-repository
+spec:
+  type: openapi
+  lifecycle: experimental
+  owner: weebo
+  definition:
+    $text: ../../autre-depot/secret

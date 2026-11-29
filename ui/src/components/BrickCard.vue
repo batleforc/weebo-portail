@@ -1,18 +1,25 @@
 <script setup lang="ts">
 // The card of a brick (RFC 0008 §4.5, correction V7): the same card as a
 // project, reduced to the tabs it has. Déploiement always; Build only when
-// the apiserver let the viewer read it (its owner, decision R5).
+// the apiserver let the viewer read it (its owner, decision R5); likewise
+// Exploitation (RFC 0008 phase 5).
 import type { BrickDetail } from "../client";
 import { safeHref } from "../bricks";
 import { messages } from "../messages";
 import { brickHref, type BrickTab } from "../route";
 import BuildTab from "./BuildTab.vue";
+import OperationsTab from "./OperationsTab.vue";
 
 defineProps<{ detail: BrickDetail; tab: BrickTab }>();
 const t = messages.brick;
 
 function tabsOf(d: BrickDetail): BrickTab[] {
-  return d.build ? ["deploiement", "build"] : ["deploiement"];
+  const all: [BrickTab, boolean][] = [
+    ["deploiement", true],
+    ["build", d.build != null],
+    ["exploitation", d.operations != null],
+  ];
+  return all.filter(([, shown]) => shown).map(([k]) => k);
 }
 </script>
 
@@ -46,14 +53,19 @@ function tabsOf(d: BrickDetail): BrickTab[] {
       :class="{ current: tab === k }"
       :href="brickHref(detail.namespace, detail.brick.name, k)"
       :aria-current="tab === k ? 'page' : undefined"
-    >{{ messages.tabs[k] }}<template v-if="k === 'build'"><span aria-hidden="true"> 🔒</span><span class="visually-hidden"> ({{ messages.tabs.restricted }})</span></template></a>
+    >{{ messages.tabs[k] }}<template v-if="k !== 'deploiement'"><span aria-hidden="true"> 🔒</span><span class="visually-hidden"> ({{ messages.tabs.restricted }})</span></template></a>
   </nav>
   <BuildTab
     v-if="tab === 'build' && detail.build"
     :build="detail.build"
   />
+  <OperationsTab
+    v-else-if="tab === 'exploitation' && detail.operations"
+    :operations="detail.operations"
+    :name="detail.brick.title"
+  />
   <p
-    v-else-if="tab === 'build'"
+    v-else-if="tab === 'build' || tab === 'exploitation'"
     class="refused"
   >
     {{ messages.notFound.body }}

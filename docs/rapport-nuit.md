@@ -31,6 +31,7 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
 | 7 — Build et onglets | vert, **non signé** | `3da46ff` | 12 Gio (+2,3 Gio `fuzz/target`) |
 | 8 — Volumes et quotas | vert, **non signé** | `3829c34` | 13 Gio (+2,4 Gio `fuzz/target`) |
 | 9 — Vérifier le clone | vert, **non signé** | `836f8b6` | 5,4 Gio après `cargo clean` à 16 Gio (+2,4 Gio `fuzz/target`) |
+| 10 — Autres briques | vert, **non signé** | `cfdf3d4` | 6,6 Gio (+2,5 Gio `fuzz/target`) |
 
 ### Lot 0 — Socle
 
@@ -231,6 +232,28 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
   masqué.
 - Rien hors dépôt. Détail : `docs/verifier-le-clone.md`.
 
+### Lot 10 — Les autres briques
+
+- Barrière rejouée : verte du premier coup ; fuzz `brick_object` 60 s :
+  5 060 882 exécutions, aucun plantage.
+- Sources `angos`, `batlehub`, `authentik` éteintes par défaut, lecture
+  seule (`get/list/watch`), sélecteur de label, 5 000 objets max ; facette
+  seulement depuis le namespace de la team ou un namespace sans team (T12) ;
+  contrôle `objects` dans l'onglet Déploiement. `assert-render.sh` refuse
+  toute règle de l'opérateur hors `catalog.weebo.io` qui ne soit pas une
+  lecture.
+- Écarts : page « Décrire son projet » écrite dans weebo-si (la maquette de
+  la RFC la place dans son User Guide) ; aucune valeur de label posée dans
+  weebo-si (aucun CR n'appartient clairement à `weebodevimage`) ; CRD
+  réduites pour envtest ; pas de colonne `angos` dans la liste ; coupure à
+  5 000 non journalisée (`shortcut:`).
+- weebo-si (non commité) : clé optionnelle `catalogComponent` dans les
+  charts angos, batlehub et auth/sub (6 fichiers) ; trois sources éteintes
+  dans `2.argo/helm/portal/values.yaml` ;
+  `0.docs/content/docs/user-guide/decrire-son-projet.mdx` et son
+  `meta.json`.
+- Détail : `docs/autres-briques.md`.
+
 ## Gestes du réveil
 
 1. `task image:build TARGET=portal` et `TARGET=operator`, puis
@@ -283,4 +306,7 @@ Branche `feat/rfc-0007-0009`, jamais poussée. Suivi du protocole de
     la vérification ; garder le vrai log comme fixture et graine de fuzz et
     corriger le motif s'il diffère ; observations 3, 8, 9 de la RFC 0009
     §6.P (l'audit doit montrer `get pods/log` au nom de l'utilisateur).
-12. Si un commit est noté non signé : `git rebase --signoff -S main`.
+12. Lot 10 : poser `catalogComponent: team-<team>.<projet>` sur les CR d'un
+    projet déclaré ; allumer `operator.angos`, `operator.batlehub`,
+    `operator.authentik` ; publier la page « Décrire son projet ».
+13. Si un commit est noté non signé : `git rebase --signoff -S main`.

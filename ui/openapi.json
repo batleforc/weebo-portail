@@ -936,6 +936,17 @@
             "type": "string",
             "description": "The namespace it was read in."
           },
+          "operations": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProjectOperations",
+                "description": "Its Exploitation tab (RFC 0008 phase 5), next to its Build."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "warnings": {
             "type": "array",
             "items": {
@@ -1205,6 +1216,15 @@
           }
         }
       },
+      "InterfaceSpec": {
+        "type": "string",
+        "description": "`readable`, `unreadable` or `unknown` (check `api-spec`).",
+        "enum": [
+          "readable",
+          "unreadable",
+          "unknown"
+        ]
+      },
       "Me": {
         "type": "object",
         "description": "The signed-in user.",
@@ -1271,7 +1291,9 @@
           "deployments",
           "checks",
           "technologies",
-          "eolShown"
+          "eolShown",
+          "interfaces",
+          "exposedHosts"
         ],
         "properties": {
           "build": {
@@ -1309,6 +1331,20 @@
             "type": "boolean",
             "description": "The end-of-life data (`support`, `eolFrom`, `runtime-eol`) is in\nthis answer: its source is credited on the page."
           },
+          "exposedHosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The hosts of the `IngressRoute`s tied to the project."
+          },
+          "interfaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectInterface"
+            },
+            "description": "Interfaces tab (RFC 0008 phase 4): the declared interfaces, never\ntheir definition."
+          },
           "lifecycle": {
             "type": [
               "string",
@@ -1338,6 +1374,17 @@
           },
           "namespace": {
             "type": "string"
+          },
+          "operations": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProjectOperations",
+                "description": "The Exploitation tab (RFC 0008 phase 5), when the apiserver let the\nviewer read it; absent otherwise (the tab is not shown)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "ready": {
             "type": [
@@ -1511,6 +1558,49 @@
           }
         }
       },
+      "ProjectInterface": {
+        "type": "object",
+        "description": "One `kind: API` of the project's descriptor.",
+        "required": [
+          "name",
+          "type",
+          "lifecycle",
+          "owner",
+          "spec"
+        ],
+        "properties": {
+          "lifecycle": {
+            "type": "string"
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A definition given as a URL: a link, never downloaded (`https://` only)."
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path in the repository its definition was read at."
+          },
+          "spec": {
+            "$ref": "#/components/schemas/InterfaceSpec"
+          },
+          "type": {
+            "type": "string",
+            "description": "`openapi`, `asyncapi`, `graphql`, `grpc`, or what the team wrote."
+          }
+        }
+      },
       "ProjectLink": {
         "type": "object",
         "required": [
@@ -1590,6 +1680,19 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "ProjectOperations": {
+        "type": "object",
+        "description": "The Exploitation tab: a link to the project's supervision.",
+        "properties": {
+          "dashboardUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`https://` only; absent when the operator could not build one."
           }
         }
       },

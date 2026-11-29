@@ -24,6 +24,7 @@ use catalog_application::components::{FileRead, Forge, ForgeFailure};
 use catalog_domain::build::{self, StatusBody};
 use catalog_domain::component::RepoMeta;
 use catalog_domain::descriptor::MAX_BYTES;
+use catalog_domain::interfaces::{MAX_DEFINITION, RepoPath};
 use catalog_domain::slug::Slug;
 use catalog_domain::technologies::{self, RootFile};
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
@@ -204,6 +205,16 @@ impl Forge for ForgejoForge {
             .await
             .map_err(forbidden)?;
         Ok(vec![StatusBody::Combined(statuses(body)?)])
+    }
+
+    /// `GET …/raw/{path}?ref={rev}`: `path` is a [`RepoPath`] (T4).
+    async fn repo_file(
+        &self,
+        slug: &Slug,
+        rev: &str,
+        path: &RepoPath,
+    ) -> Result<FileRead, ForgeFailure> {
+        self.raw(slug, rev, path.as_str(), MAX_DEFINITION).await
     }
 
     async fn head(&self, slug: &Slug, branch: &str) -> Result<String, ForgeFailure> {

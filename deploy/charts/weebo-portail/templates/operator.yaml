@@ -60,6 +60,10 @@ rules:
   - apiGroups: [catalog.weebo.io]
     resources: [catalogbuilds]
     verbs: [get, list, watch]
+  # RFC 0008 phase 5: the same for the Exploitation tab.
+  - apiGroups: [catalog.weebo.io]
+    resources: [catalogoperations]
+    verbs: [get, list, watch]
   - apiGroups: [catalog.weebo.io]
     resources: [components/status]
     verbs: [get, patch, update]
@@ -111,6 +115,12 @@ rules:
     resources: [authentikapplications]
     verbs: [get, list, watch]
   {{- end }}
+  # RFC 0008 §6.5: the IngressRoutes, read only, when interfaces is on.
+  {{- if .Values.operator.interfaces.enabled }}
+  - apiGroups: [traefik.io]
+    resources: [ingressroutes]
+    verbs: [get, list, watch]
+  {{- end }}
 ---
 # Writing RBAC (RFC 0007 §6.2): never bound cluster-wide. Each team
 # namespace binds it to the operator with a RoleBinding laid with the
@@ -132,6 +142,13 @@ rules:
     verbs: [get, list, watch, create, patch, update, delete]
   - apiGroups: [catalog.weebo.io]
     resources: [catalogbuilds/status]
+    verbs: [get, patch, update]
+  # And their Exploitation (RFC 0008 phase 5).
+  - apiGroups: [catalog.weebo.io]
+    resources: [catalogoperations]
+    verbs: [get, list, watch, create, patch, update, delete]
+  - apiGroups: [catalog.weebo.io]
+    resources: [catalogoperations/status]
     verbs: [get, patch, update]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -159,11 +176,11 @@ metadata:
     {{- include "weebo-portail.labels" $ | nindent 4 }}
 rules:
   - apiGroups: [catalog.weebo.io]
-    resources: [resources, components, catalogbuilds]
+    resources: [resources, components, catalogbuilds, catalogoperations]
     verbs: [get, list, watch, create, patch, update, delete]
-  # A brick's warning (OwnerNotConfirmed), a Build's statuses.
+  # A brick's warning (OwnerNotConfirmed), a Build's statuses, a link.
   - apiGroups: [catalog.weebo.io]
-    resources: [resources/status, catalogbuilds/status]
+    resources: [resources/status, catalogbuilds/status, catalogoperations/status]
     verbs: [get, patch, update]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

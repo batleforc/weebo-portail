@@ -4,13 +4,15 @@
 //   #/briques                                 → the bricks
 //   #/workspaces/<name>                       → one of my workspaces
 //   #/projets                                 → the projects
-//   #/projets/<namespace>/<name>[/build|/deploiement] → one project, its tab
-//   #/briques/<namespace>/<name>[/build]      → one brick, its tab
+//   #/projets/<namespace>/<name>[/<tab>]      → one project, its tab
+//   #/briques/<namespace>/<name>[/build|/exploitation] → one brick, its tab
 //   #/teams/<team>/a-faire                    → what a team has to do
 
-/** In the order of RFC 0008 §4.2: Code, Build, Déploiement. */
-export type Tab = "code" | "build" | "deploiement";
-export type BrickTab = "deploiement" | "build";
+/** In the order of RFC 0008 §4.5: Code, Build, Interfaces, Déploiement, Exploitation. */
+export type Tab = "code" | "build" | "interfaces" | "deploiement" | "exploitation";
+export type BrickTab = "deploiement" | "build" | "exploitation";
+
+const TABS: readonly string[] = ["code", "build", "interfaces", "deploiement", "exploitation"];
 
 export type Route =
   | { page: "home" }
@@ -45,7 +47,7 @@ export function parseRoute(hash: string): Route {
   }
   if (parts[0] === "briques" && parts.length >= 3 && parts.length <= 4) {
     const [, namespace, name, tab] = parts;
-    if (namespace !== undefined && name !== undefined && DNS.test(namespace) && DNS.test(name) && (tab === undefined || tab === "build")) {
+    if (namespace !== undefined && name !== undefined && DNS.test(namespace) && DNS.test(name) && (tab === undefined || tab === "build" || tab === "exploitation")) {
       return { page: "brick", namespace, name, tab: tab ?? "deploiement" };
     }
   }
@@ -53,13 +55,17 @@ export function parseRoute(hash: string): Route {
     return { page: "bricks" };
   }
   const [, namespace, name, tab] = parts;
-  const known = tab === undefined || tab === "code" || tab === "build" || tab === "deploiement";
-  if (namespace !== undefined && name !== undefined && parts.length <= 4 && known) {
-    if (DNS.test(namespace) && DNS.test(name)) {
-      return { page: "project", namespace, name, tab: tab ?? "code" };
+  if (namespace !== undefined && name !== undefined && parts.length <= 4) {
+    const t = tab ?? "code";
+    if (DNS.test(namespace) && DNS.test(name) && isTab(t)) {
+      return { page: "project", namespace, name, tab: t };
     }
   }
   return { page: "projects" };
+}
+
+function isTab(t: string): t is Tab {
+  return TABS.includes(t);
 }
 
 export function projectHref(namespace: string, name: string, tab: Tab = "code"): string {

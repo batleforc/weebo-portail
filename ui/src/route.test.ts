@@ -20,6 +20,21 @@ test("hash routes", () => {
     name: "weebodevimage",
     tab: "deploiement",
   });
+  for (const tab of ["interfaces", "exploitation"] as const) {
+    expect(parseRoute(`#/projets/team-weebo/weebodevimage/${tab}`)).toEqual({
+      page: "project",
+      namespace: "team-weebo",
+      name: "weebodevimage",
+      tab,
+    });
+  }
+  expect(parseRoute("#/briques/catalog-public/angos/exploitation")).toEqual({
+    page: "brick",
+    namespace: "catalog-public",
+    name: "angos",
+    tab: "exploitation",
+  });
+  expect(parseRoute("#/projets/team-weebo/x/interface")).toEqual({ page: "projects" });
   expect(parseRoute("#/teams/weebo/a-faire")).toEqual({ page: "todo", team: "weebo" });
   expect(projectHref("team-weebo", "x")).toBe("#/projets/team-weebo/x");
   expect(projectHref("team-weebo", "x", "deploiement")).toBe("#/projets/team-weebo/x/deploiement");

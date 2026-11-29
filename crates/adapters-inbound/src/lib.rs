@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use catalog_application::components::{
-    ComponentPass, ComponentStore, Forge, MirrorSource, ObjectSource, ObjectsRead,
+    ComponentPass, ComponentStore, Forge, MirrorSource, ObjectSource, ObjectsRead, RouteSource,
 };
 use catalog_application::technologies::EolSource;
 use catalog_application::usage::{UsagePass, UsageStore};
@@ -23,12 +23,19 @@ pub const COMPONENT: &str = "catalog-pass";
 /// `longhorn` when the `WorkspaceUsage` pass read its sources (RFC 0009
 /// §6.2; off, that pass sweeps every `WorkspaceUsage`). The CRs of the
 /// other bricks (`objects`, RFC 0007 phase 4) are listed once per pass for
-/// the projects, each source beating when its list succeeded. Ready after
+/// the projects, each source beating when its list succeeded; so are the
+/// `IngressRoute`s when `[features.interfaces]` is on (RFC 0008 phase 4).
+/// Ready after
 /// the first pass that wrote the index; live while passes keep succeeding.
-pub async fn run<A, C, S, F, M, E, U, O>(
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one argument per source the loop drives; a struct would only rename them"
+)]
+pub async fn run<A, C, S, F, M, E, U, O, R>(
     mut pass: CatalogPass<A, C>,
     mut components: Option<ComponentPass<S, F, M, E>>,
     objects: Vec<O>,
+    routes: Option<R>,
     usage: UsagePass<U>,
     every: Duration,
     health: Arc<Health>,
@@ -42,6 +49,7 @@ pub async fn run<A, C, S, F, M, E, U, O>(
     E: EolSource,
     U: UsageStore,
     O: ObjectSource,
+    R: RouteSource,
 {
     let mut ticker = tokio::time::interval(every);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -69,7 +77,19 @@ pub async fn run<A, C, S, F, M, E, U, O>(
                 };
                 listed.insert(o.source(), list);
             }
-            let r = c.run_all(now, deployments, &listed).await;
+            let routes_listed = match &routes {
+                Some(r) => match r.list().await {
+                    Ok(list) => Some(list),
+                    Err(error) => {
+                        tracing::warn!(%error, "ingressroutes list");
+                        None
+                    }
+                },
+                None => None,
+            };
+            let r = c
+                .run_full(now, deployments, &listed, routes_listed.as_deref())
+                .await;
             for error in &r.errors {
                 tracing::warn!(%error, "components pass");
             }

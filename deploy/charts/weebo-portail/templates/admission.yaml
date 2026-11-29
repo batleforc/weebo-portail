@@ -29,20 +29,21 @@ spec:
         (has(object.rules) && object.rules.all(r,
           (has(r.apiGroups) && r.apiGroups == ['catalog.weebo.io'] &&
            has(r.resources) && (r.resources.all(x, x in ['components', 'resources']) ||
-             r.resources == ['catalogbuilds']) &&
+             r.resources == ['catalogbuilds'] || r.resources == ['catalogoperations']) &&
            r.verbs.all(v, v in ['get', 'list', 'watch'])) ||
           (has(r.apiGroups) && r.apiGroups == [''] &&
            has(r.resources) && r.resources == ['configmaps'] &&
            has(r.resourceNames) && r.resourceNames == ['catalog-index'] &&
            r.verbs == ['get'])))
-      message: a catalog operator Role only reads catalog.weebo.io (or its catalogbuilds alone), or gets catalog-index
+      message: a catalog operator Role only reads catalog.weebo.io (or its catalogbuilds or catalogoperations alone), or gets catalog-index
     - expression: >-
         request.resource.resource != 'rolebindings' ||
         (object.roleRef.apiGroup == 'rbac.authorization.k8s.io' &&
-         ((object.roleRef.kind == 'ClusterRole' && object.roleRef.name in ['catalog-reader', 'catalog-build-reader']) ||
+         ((object.roleRef.kind == 'ClusterRole' && object.roleRef.name in ['catalog-reader', 'catalog-build-reader', 'catalog-operations-reader']) ||
           (object.roleRef.kind == 'Role' && (object.roleRef.name.startsWith('catalog-share-') ||
-                                            object.roleRef.name.startsWith('catalog-tab-build-')))))
-      message: a catalog operator RoleBinding only points to catalog-reader, catalog-build-reader, or a catalog-share-* or catalog-tab-build-* Role
+                                            object.roleRef.name.startsWith('catalog-tab-build-') ||
+                                            object.roleRef.name.startsWith('catalog-tab-operations-')))))
+      message: a catalog operator RoleBinding only points to catalog-reader, catalog-build-reader, catalog-operations-reader, or a catalog-share-*, catalog-tab-build-* or catalog-tab-operations-* Role
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

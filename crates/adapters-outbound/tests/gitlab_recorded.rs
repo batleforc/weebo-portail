@@ -107,3 +107,23 @@ async fn a_public_project_reads_without_a_token() {
     forge.repo(&slug("batleforc/weebo-test")).await.unwrap();
     assert!(recorded.seen().iter().all(|l| l.ends_with("[]")));
 }
+
+/// RFC 0008 phase 4 (T4, T8): a `$text` relative path, as one encoded
+/// segment of GitLab's files API.
+#[tokio::test]
+async fn a_definition_is_read_by_its_path_as_one_segment() {
+    let recorded = RecordedGitlab::start().await;
+    let forge = GitlabForge::new(&recorded.url, None, None).unwrap();
+    let path = catalog_domain::interfaces::RepoPath::parse("docs/openapi.yaml").unwrap();
+    assert_eq!(
+        forge
+            .repo_file(
+                &slug("batleforc/weebo-test"),
+                "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+                &path
+            )
+            .await
+            .unwrap(),
+        FileRead::Found(testkit::forgejo::OPENAPI.as_bytes().to_vec())
+    );
+}

@@ -54,7 +54,30 @@ export function phraseOf(check: ProjectCheck): { text: string; gesture?: string 
         return messages.checks.mirror.ok;
     }
   }
-  return codePhrase(check) ?? buildPhrase(check) ?? workspacePhrase(check) ?? { text: check.reason };
+  return codePhrase(check) ?? interfacePhrase(check) ?? buildPhrase(check) ?? workspacePhrase(check) ?? { text: check.reason };
+}
+
+/** Checks of the Interfaces tab (RFC 0008 phase 4), in the Component. */
+export const INTERFACE_CHECKS: readonly string[] = ["api-spec", "api-exposure"];
+
+/** `api-spec` and `api-exposure`. */
+function interfacePhrase(check: ProjectCheck): { text: string; gesture?: string } | undefined {
+  const i = messages.checks.interfaces;
+  switch (`${check.name}/${check.reason}`) {
+    case "api-spec/SpecUnreadable":
+      return i.unreadable;
+    case "api-spec/SpecNotRead":
+      return i.notRead;
+    case "api-spec/SpecReadable":
+      return i.readable;
+    case "api-exposure/NotExposed":
+      return i.notExposed;
+    case "api-exposure/NotDeclared":
+      return i.notDeclared;
+    case "api-exposure/Exposed":
+      return i.exposed;
+  }
+  return undefined;
 }
 
 /** Checks of the Build tab (RFC 0008 §4.2): only in its own object. */

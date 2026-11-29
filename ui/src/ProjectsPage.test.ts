@@ -55,6 +55,8 @@ const card: Project = {
   ],
   technologies: [],
   eolShown: false,
+  interfaces: [],
+  exposedHosts: [],
 };
 
 beforeEach(() => {

@@ -607,6 +607,7 @@ dependencies = [
  "catalog-api",
  "catalog-domain",
  "jiff",
+ "serde_json",
  "thiserror",
  "tokio",
  "tracing",

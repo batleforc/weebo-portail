@@ -39,6 +39,11 @@ operator:
     enabled: true
   authentik:
     enabled: true
+  # RFC 0008 phases 4 and 5: IngressRoutes read only, a link (no egress).
+  interfaces:
+    enabled: true
+  operations:
+    enabled: true
 # RFC 0009: the dashboard on (no right added to the portal: same assertions).
 portal:
   dashboard:

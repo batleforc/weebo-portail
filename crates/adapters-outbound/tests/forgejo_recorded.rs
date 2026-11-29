@@ -155,3 +155,30 @@ async fn a_failure_never_carries_the_token() {
     let err = down.repo(&slug("x/y")).await.unwrap_err();
     assert_eq!(err, ForgeFailure::Unreachable("transport error".into()));
 }
+
+/// RFC 0008 phase 4 (T4): a `$text` relative path, read raw at the head
+/// commit; the forge is asked that exact path, nothing else.
+#[tokio::test]
+async fn a_definition_is_read_by_its_path_at_the_head() {
+    let recorded = RecordedForgejo::start().await;
+    let forge = ForgejoForge::new(&recorded.url, None, None).unwrap();
+    let image = slug("batleforc-org/WeeboDevImage");
+    let path = catalog_domain::interfaces::RepoPath::parse("./docs/openapi.yaml").unwrap();
+    let head = testkit::forgejo::HEAD;
+    assert_eq!(
+        forge.repo_file(&image, head, &path).await.unwrap(),
+        FileRead::Found(testkit::forgejo::OPENAPI.as_bytes().to_vec())
+    );
+    let none = catalog_domain::interfaces::RepoPath::parse("docs/none.json").unwrap();
+    assert_eq!(
+        forge.repo_file(&image, head, &none).await.unwrap(),
+        FileRead::Absent
+    );
+    assert_eq!(
+        recorded.seen(),
+        [
+            format!("GET batleforc-org/WeeboDevImage/raw/docs/openapi.yaml?ref={head} []"),
+            format!("GET batleforc-org/WeeboDevImage/raw/docs/none.json?ref={head} []"),
+        ]
+    );
+}

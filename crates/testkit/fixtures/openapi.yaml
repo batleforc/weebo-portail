@@ -1,0 +1,12 @@
+# RFC 0008 phase 4: the definition `docs/openapi.yaml` of the recorded
+# WeeboDevImage. The marker below must never reach the cluster (threat T5).
+openapi: 3.1.0
+info:
+  title: definition-marker-T5
+  version: "1"
+paths:
+  /health:
+    get:
+      responses:
+        "200":
+          description: ok

@@ -242,6 +242,60 @@ pub struct ComponentStatus {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = 64))]
     pub technologies: Vec<Technology>,
+    /// Interfaces tab (RFC 0008 phase 4, decision R1): one entry per
+    /// `kind: API` of the descriptor. Never the definition itself: only
+    /// whether it is readable (threat T5). Bounded (threat T13).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 16))]
+    pub interfaces: Vec<Interface>,
+    /// The hosts of the `IngressRoute`s tied to the project by the label
+    /// `catalog.weebo.io/component` (threat T12), sorted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 32), inner(length(max = 253)))]
+    pub exposed_hosts: Vec<String>,
+}
+
+/// Most interfaces and exposed hosts in a `Component` (RFC 0008 §6.1).
+pub const MAX_INTERFACES: usize = 16;
+pub const MAX_HOSTS: usize = 32;
+
+/// One `kind: API` of the descriptor (RFC 0008 §4.2, « Interfaces »).
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Interface {
+    #[schemars(length(max = 63))]
+    pub name: String,
+    /// `openapi`, `asyncapi`, `graphql`, `grpc`, or what the team wrote.
+    #[serde(rename = "type")]
+    #[schemars(length(max = 63))]
+    pub type_: String,
+    #[schemars(length(max = 63))]
+    pub lifecycle: String,
+    #[schemars(length(max = 253))]
+    pub owner: String,
+    /// `$text` relative: the path in the repository it was read at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 200))]
+    pub path: Option<String>,
+    /// `$text` towards a URL: kept as a link, never downloaded (`https://`
+    /// only, threat T4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^https://"), length(max = 2048))]
+    pub link: Option<String>,
+    pub spec: SpecState,
+}
+
+/// Whether a definition is readable (check `api-spec`).
+#[derive(
+    Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, JsonSchema,
+)]
+pub enum SpecState {
+    /// Missing, too large, or without its required keys: « à faire ».
+    Unreadable,
+    /// Not read: a URL, a path out of the repository, a forge that did not
+    /// answer, a type without a rule.
+    Unknown,
+    Readable,
 }
 
 /// Most technologies in a `Component` (RFC 0008 §6.1).
@@ -487,6 +541,8 @@ pub mod reason {
     pub const TAB_WIDER_THAN_PROJECT: &str = "TabWiderThanProject";
     /// RFC 0008 §4.3: the forge refused the statuses (`403`, not a quota).
     pub const FORGE_PERMISSION_MISSING: &str = "ForgePermissionMissing";
+    /// RFC 0008 §4.3: a `kind: API` document is invalid; no entry for it.
+    pub const INTERFACE_INVALID: &str = "InterfaceInvalid";
 }
 
 /// The Build tab of a project or a brick (RFC 0008 §4.2, §6.1): the
@@ -536,6 +592,33 @@ impl TargetKind {
             Self::Resource => "resource",
         }
     }
+}
+
+/// The Exploitation tab of a project or a brick (RFC 0008 phase 5, §6.1):
+/// a link to its supervision (ClickStack), built from the operator's
+/// `dashboard_url`; nothing is called. An object of its own so the right to
+/// read it is given apart (`tabs.operations`). Named like a `CatalogBuild`.
+#[derive(CustomResource, Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+#[kube(
+    group = "catalog.weebo.io",
+    version = "v1alpha1",
+    kind = "CatalogOperations",
+    plural = "catalogoperations",
+    namespaced,
+    status = "CatalogOperationsStatus"
+)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogOperationsSpec {
+    pub target: TabTarget,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogOperationsStatus {
+    /// `https://` only, `{component}` encoded (RFC 0008 §7.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^https://"), length(max = 2048))]
+    pub dashboard_url: Option<String>,
 }
 
 /// Most statuses kept in a `CatalogBuild` (RFC 0008 §6.1).

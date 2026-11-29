@@ -53,6 +53,8 @@ const card: Project = {
   technologies: [],
   eolShown: false,
   build,
+  interfaces: [],
+  exposedHosts: [],
 };
 
 beforeEach(() => {
@@ -71,7 +73,7 @@ test("the Build tab lists the statuses, its link goes to the forge, and its chec
   api.fetchProject.mockResolvedValue({ ok: true, value: card });
   const wrapper = await at("#/projets/team-weebo/weebodevimage/build");
   const tabs = wrapper.findAll("nav.tabs a").map((a) => a.text());
-  expect(tabs).toEqual(["Code", "Build 🔒 (accès restreint)", "Déploiement"]);
+  expect(tabs).toEqual(["Code", "Build 🔒 (accès restreint)", "Interfaces", "Déploiement"]);
   expect(wrapper.get("nav.tabs [aria-current='page']").text()).toContain("Build");
   expect(wrapper.text()).toContain("1 à faire · 0 à surveiller · 1 bon");
   expect(wrapper.text()).toContain("main · a1b2c3d");
@@ -87,7 +89,7 @@ test("the Build tab lists the statuses, its link goes to the forge, and its chec
 test("without the right to read it, the tab is absent and its checks are not counted", async () => {
   api.fetchProject.mockResolvedValue({ ok: true, value: { ...card, build: null } });
   const wrapper = await at("#/projets/team-weebo/weebodevimage");
-  expect(wrapper.findAll("nav.tabs a").map((a) => a.text())).toEqual(["Code", "Déploiement"]);
+  expect(wrapper.findAll("nav.tabs a").map((a) => a.text())).toEqual(["Code", "Interfaces", "Déploiement"]);
   expect(wrapper.text()).toContain("0 à faire · 0 à surveiller · 1 bon");
   const asked = await at("#/projets/team-weebo/weebodevimage/build");
   expect(asked.text()).toContain("Cette page n'existe pas, ou vous n'y avez pas accès.");

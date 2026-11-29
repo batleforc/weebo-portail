@@ -82,6 +82,17 @@ lint_contexts = {{ .Values.operator.build.lintContexts | toJson }}
 enabled = true
 longhorn_namespace = {{ .Values.operator.workspaceUsage.longhornNamespace | quote }}
 {{- end }}
+{{- if .Values.operator.interfaces.enabled }}
+
+[features.interfaces]
+enabled = true
+{{- end }}
+{{- if .Values.operator.operations.enabled }}
+
+[features.operations]
+enabled = true
+dashboard_url = {{ .Values.operator.operations.dashboardUrl | quote }}
+{{- end }}
 {{- range $source := list "angos" "batlehub" "authentik" }}
 {{- if (index $.Values.operator $source).enabled }}
 

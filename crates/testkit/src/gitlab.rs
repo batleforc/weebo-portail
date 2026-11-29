@@ -91,6 +91,12 @@ async fn recorded(State(gl): State<RecordedGitlab>, req: Request) -> Response {
         {
             "[tools]\npython = \"3.12\"\n".into_response()
         }
+        // RFC 0008 phase 4: a definition, its path as one encoded segment.
+        "batleforc%2Fweebo-test/repository/files/docs%2Fopenapi.yaml/raw"
+            if query == "ref=0a1b2c3d4e5f60718293a4b5c6d7e8f901234567" =>
+        {
+            crate::forgejo::OPENAPI.into_response()
+        }
         // RFC 0008 phase 3: the statuses of the head commit.
         "batleforc%2Fweebo-test/repository/commits/0a1b2c3d4e5f60718293a4b5c6d7e8f901234567/statuses" => {
             json(

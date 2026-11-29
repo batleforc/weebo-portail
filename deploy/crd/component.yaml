@@ -282,6 +282,15 @@
                     ],
                     "type": "object"
                   },
+                  "exposedHosts": {
+                    "description": "The hosts of the `IngressRoute`s tied to the project by the label\n`catalog.weebo.io/component` (threat T12), sorted.",
+                    "items": {
+                      "maxLength": 253,
+                      "type": "string"
+                    },
+                    "maxItems": 32,
+                    "type": "array"
+                  },
                   "facets": {
                     "description": "The project in each brick (RFC 0007 §4.2); phase 1 of RFC 0008:\nits Argo CD Applications. Bounded (threat T13 of RFC 0008).",
                     "items": {
@@ -326,6 +335,63 @@
                       "type": "object"
                     },
                     "maxItems": 32,
+                    "type": "array"
+                  },
+                  "interfaces": {
+                    "description": "Interfaces tab (RFC 0008 phase 4, decision R1): one entry per\n`kind: API` of the descriptor. Never the definition itself: only\nwhether it is readable (threat T5). Bounded (threat T13).",
+                    "items": {
+                      "description": "One `kind: API` of the descriptor (RFC 0008 §4.2, « Interfaces »).",
+                      "properties": {
+                        "lifecycle": {
+                          "maxLength": 63,
+                          "type": "string"
+                        },
+                        "link": {
+                          "description": "`$text` towards a URL: kept as a link, never downloaded (`https://`\nonly, threat T4).",
+                          "maxLength": 2048,
+                          "nullable": true,
+                          "pattern": "^https://",
+                          "type": "string"
+                        },
+                        "name": {
+                          "maxLength": 63,
+                          "type": "string"
+                        },
+                        "owner": {
+                          "maxLength": 253,
+                          "type": "string"
+                        },
+                        "path": {
+                          "description": "`$text` relative: the path in the repository it was read at.",
+                          "maxLength": 200,
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "spec": {
+                          "description": "Whether a definition is readable (check `api-spec`).",
+                          "enum": [
+                            "Readable",
+                            "Unreadable",
+                            "Unknown"
+                          ],
+                          "type": "string"
+                        },
+                        "type": {
+                          "description": "`openapi`, `asyncapi`, `graphql`, `grpc`, or what the team wrote.",
+                          "maxLength": 63,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "lifecycle",
+                        "name",
+                        "owner",
+                        "spec",
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 16,
                     "type": "array"
                   },
                   "locations": {

@@ -37,6 +37,7 @@ use catalog_application::components::{FileRead, Forge, ForgeFailure};
 use catalog_domain::build::{self, StatusBody};
 use catalog_domain::component::RepoMeta;
 use catalog_domain::descriptor::MAX_BYTES;
+use catalog_domain::interfaces::{MAX_DEFINITION, RepoPath};
 use catalog_domain::slug::Slug;
 use catalog_domain::technologies::{self, RootFile};
 use jiff::{SignedDuration, Timestamp};
@@ -331,6 +332,16 @@ impl Forge for GithubForge {
     ) -> Result<FileRead, ForgeFailure> {
         self.raw(slug, rev, name.path(), technologies::MAX_FILE)
             .await
+    }
+
+    /// `GET …/contents/{path}?ref={rev}`, raw: `path` is a [`RepoPath`] (T4).
+    async fn repo_file(
+        &self,
+        slug: &Slug,
+        rev: &str,
+        path: &RepoPath,
+    ) -> Result<FileRead, ForgeFailure> {
+        self.raw(slug, rev, path.as_str(), MAX_DEFINITION).await
     }
 
     /// The combined status and the check runs of `rev` [R6]. A `403` on

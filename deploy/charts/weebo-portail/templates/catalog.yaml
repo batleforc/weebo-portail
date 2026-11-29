@@ -114,6 +114,53 @@ subjects:
     kind: Group
     name: {{ required "catalog.platformOwnerGroup is required" .Values.catalog.platformOwnerGroup | quote }}
 ---
+# The Exploitation tab (RFC 0008 §6.2, phase 5): the same shape as the
+# Build's. Bound by the operator to a team's members and per
+# tabs.operations share; by the chart, to a group, in catalog-public and
+# catalog-platform only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: catalog-operations-reader
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [catalog.weebo.io]
+    resources: [catalogoperations]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: catalog-operations-reader
+  namespace: {{ .Values.catalog.publicNamespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: catalog-operations-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: {{ .Values.catalog.publicReadersGroup | quote }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: catalog-operations-reader
+  namespace: {{ .Values.catalog.platformNamespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: catalog-operations-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: {{ .Values.catalog.platformOwnerGroup | quote }}
+---
 # RFC 0009 §6.2 (decision V1): reading a workspace namespace's
 # WorkspaceUsage. Never bound by this chart nor by the operator: weebo-si's
 # user-app binds it to each user in their own dev-ws-<username>, as it

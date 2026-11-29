@@ -12,6 +12,7 @@
 //! | `x/busy` | 429 · `x/broken` 502 · `x/moved` 302 · `x/badbranch` `default_branch: ../../admin` |
 //! | `batleforc-org/WeeboDevImage` root files (RFC 0008 phase 2) | `mise.lock` (weebo-base's [R1]) and `Containerfile` at commit `a1b2c3…`; the others 404 |
 //! | `batleforc-org/WeeboDevImage` statuses (RFC 0008 phase 3) | the combined status at `a1b2c3…`: `build` failing, `clippy`, `audit` |
+//! | `batleforc-org/WeeboDevImage` `docs/openapi.yaml` (RFC 0008 phase 4) | an OpenAPI definition at `a1b2c3…` |
 //! | `x/denied/…` | 403 (a statuses read refused) |
 //! | anything else | 404 |
 #![expect(
@@ -37,6 +38,8 @@ pub const STATUSES: &str = include_str!("../fixtures/forgejo/statuses.json");
 /// RFC 0008 phase 2: weebo-base's `mise.lock` [R1] and a `Containerfile`.
 pub const MISE_LOCK: &str = include_str!("../../domain/tests/fixtures/weebo-base.mise.lock");
 pub const CONTAINERFILE: &str = "FROM rust:1.98-slim-bookworm AS build\nFROM rust:latest\n";
+/// RFC 0008 phase 4: the definition its descriptor's first `kind: API` names.
+pub const OPENAPI: &str = include_str!("../fixtures/openapi.yaml");
 const IMAGE_LOWER: &str = "batleforc-org/weebodevimage";
 /// The head commit of `branch.json`.
 pub const HEAD: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
@@ -125,6 +128,9 @@ async fn recorded(State(forge): State<RecordedForgejo>, req: Request) -> Respons
         }
         "batleforc-org/WeeboDevImage/raw/Containerfile" if query == format!("ref={HEAD}") => {
             CONTAINERFILE.into_response()
+        }
+        "batleforc-org/WeeboDevImage/raw/docs/openapi.yaml" if query == format!("ref={HEAD}") => {
+            OPENAPI.into_response()
         }
         p if p == format!("batleforc-org/WeeboDevImage/commits/{HEAD}/status") => {
             json(StatusCode::OK, STATUSES)

@@ -38,7 +38,7 @@ pub struct ObjectView {
 }
 
 /// A lower-case DNS name of `max` characters at most.
-fn dns(s: &str, max: usize) -> bool {
+pub(crate) fn dns(s: &str, max: usize) -> bool {
     let edge = |c: Option<char>| c.is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
     s.len() <= max
         && edge(s.chars().next())

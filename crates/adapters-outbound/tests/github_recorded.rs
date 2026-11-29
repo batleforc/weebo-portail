@@ -183,3 +183,29 @@ async fn a_failure_never_carries_a_credential() {
         ForgeFailure::Unreachable("HTTP 401".into())
     );
 }
+
+/// RFC 0008 phase 4 (T4): a `$text` relative path, raw, at the head commit.
+#[tokio::test]
+async fn a_definition_is_read_by_its_path_at_the_head() {
+    let (pem, public) = app_key();
+    let recorded = RecordedGithub::start(public).await;
+    let forge = GithubForge::new(
+        &recorded.url,
+        APP_ID,
+        AppKey::from_pem(pem.as_bytes()).unwrap(),
+        None,
+    )
+    .unwrap();
+    let path = catalog_domain::interfaces::RepoPath::parse("docs/openapi.yaml").unwrap();
+    assert_eq!(
+        forge
+            .repo_file(
+                &slug("batleforc/WeeboDevImage"),
+                "f0e1d2c3b4a5968778695a4b3c2d1e0f12345678",
+                &path
+            )
+            .await
+            .unwrap(),
+        FileRead::Found(testkit::forgejo::OPENAPI.as_bytes().to_vec())
+    );
+}

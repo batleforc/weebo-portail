@@ -7,17 +7,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use catalog_api::{
-    CatalogBuild, CatalogBuildSpec, Component, ComponentSpec, ComponentStatus, FINALIZER,
+    CatalogBuild, CatalogBuildSpec, CatalogOperations, CatalogOperationsSpec,
+    CatalogOperationsStatus, Component, ComponentSpec, ComponentStatus, FINALIZER,
     LABEL_MANAGED_BY, LABEL_ORIGIN, LABEL_SOURCE, MANAGED_BY, ORIGIN_DISCOVERED, ORIGIN_PUBLISHED,
     Resource as Brick, ResourceStatus, SOURCE_FORGEJO_CR, tab_object_name,
 };
 use catalog_application::PortError;
 use catalog_application::components::{
     BuildView, BuildWant, ComponentStore, ComponentView, MirrorSource, NamespaceView,
+    OperationsWant,
 };
 use catalog_domain::component::{
-    BUILD_SHARE_PREFIX, MirrorView, NamespaceGrants, SHARE_PREFIX, TEAM_BUILD_READERS,
-    TEAM_READERS, UserView,
+    BUILD_SHARE_PREFIX, MirrorView, NamespaceGrants, OPERATIONS_SHARE_PREFIX, SHARE_PREFIX, Share,
+    TEAM_BUILD_READERS, TEAM_OPERATIONS_READERS, TEAM_READERS, UserView,
 };
 use k8s_openapi::api::core::v1::Namespace;
 use k8s_openapi::api::rbac::v1::{PolicyRule, Role, RoleBinding, RoleRef, Subject};
@@ -37,8 +39,11 @@ const PAGE: u32 = 500;
 pub const CATALOG_READER: &str = "catalog-reader";
 /// The ClusterRole that reads `catalogbuilds` (chart, RFC 0008 §6.2).
 pub const BUILD_READER: &str = "catalog-build-reader";
-/// On a `CatalogBuild`: `<kind>.<namespace>.<name>` of its target.
+/// The ClusterRole that reads `catalogoperations` (chart, RFC 0008 §6.2).
+pub const OPERATIONS_READER: &str = "catalog-operations-reader";
+/// On a `CatalogBuild`, a `CatalogOperations`: the feature that wrote it.
 const SOURCE_BUILD: &str = "build";
+const SOURCE_OPERATIONS: &str = "operations";
 
 /// Every object of `api`, page by page.
 pub(crate) async fn list_all<K>(api: &Api<K>, params: ListParams) -> Result<Vec<K>, PortError>
@@ -235,6 +240,62 @@ where
     }
 }
 
+/// The rights of one sensitive tab (RFC 0008 §6.2): its readers' binding
+/// and its shares by name.
+struct TabGrants<'a> {
+    readers: &'a [String],
+    shares: &'a [Share],
+    binding: &'static str,
+    reader: &'static str,
+    prefix: &'static str,
+    resource: &'static str,
+}
+
+/// What [`ComponentStore::apply_grants`] writes in one namespace.
+struct Wanted<'a> {
+    roles: &'a Api<Role>,
+    bindings: &'a Api<RoleBinding>,
+    owners: &'a BTreeMap<String, String>,
+    wanted_roles: &'a mut BTreeSet<String>,
+    wanted_bindings: &'a mut BTreeSet<String>,
+}
+
+async fn tab_grants(w: &mut Wanted<'_>, tab: &TabGrants<'_>) -> Result<(), PortError> {
+    if !tab.readers.is_empty() {
+        let b = binding(tab.binding, "ClusterRole", tab.reader, tab.readers, None);
+        apply(w.bindings, tab.binding, &b).await?;
+        w.wanted_bindings.insert(tab.binding.to_owned());
+    }
+    for share in tab.shares {
+        let (Some(uid), Some(object)) = (
+            w.owners.get(&share.component),
+            tab_object_name(catalog_api::TargetKind::Component, &share.component),
+        ) else {
+            continue;
+        };
+        let name = format!("{}{}", tab.prefix, share.component);
+        if name.len() > 253 {
+            continue;
+        }
+        let owner = owner_of(&share.component, uid);
+        apply(
+            w.roles,
+            &name,
+            &named_role(&name, tab.resource, &object, &owner),
+        )
+        .await?;
+        apply(
+            w.bindings,
+            &name,
+            &binding(&name, "Role", &name, &share.subjects, Some(owner)),
+        )
+        .await?;
+        w.wanted_roles.insert(name.clone());
+        w.wanted_bindings.insert(name);
+    }
+    Ok(())
+}
+
 impl ComponentStore for KubeComponents {
     async fn namespaces(&self) -> Result<Vec<NamespaceView>, PortError> {
         let api: Api<Namespace> = Api::all(self.client.clone());
@@ -328,43 +389,32 @@ impl ComponentStore for KubeComponents {
             wanted_roles.insert(name.clone());
             wanted_bindings.insert(name);
         }
-        if !grants.build_readers.is_empty() {
-            let b = binding(
-                TEAM_BUILD_READERS,
-                "ClusterRole",
-                BUILD_READER,
-                &grants.build_readers,
-                None,
-            );
-            apply(&bindings, TEAM_BUILD_READERS, &b).await?;
-            wanted_bindings.insert(TEAM_BUILD_READERS.to_owned());
-        }
-        for share in &grants.build_shares {
-            let (Some(uid), Some(object)) = (
-                owners.get(&share.component),
-                tab_object_name(catalog_api::TargetKind::Component, &share.component),
-            ) else {
-                continue;
-            };
-            let name = format!("{BUILD_SHARE_PREFIX}{}", share.component);
-            if name.len() > 253 {
-                continue;
-            }
-            let owner = owner_of(&share.component, uid);
-            apply(
-                &roles,
-                &name,
-                &named_role(&name, "catalogbuilds", &object, &owner),
-            )
-            .await?;
-            apply(
-                &bindings,
-                &name,
-                &binding(&name, "Role", &name, &share.subjects, Some(owner)),
-            )
-            .await?;
-            wanted_roles.insert(name.clone());
-            wanted_bindings.insert(name);
+        let mut ctx = Wanted {
+            roles: &roles,
+            bindings: &bindings,
+            owners,
+            wanted_roles: &mut wanted_roles,
+            wanted_bindings: &mut wanted_bindings,
+        };
+        for tab in [
+            TabGrants {
+                readers: &grants.build_readers,
+                shares: &grants.build_shares,
+                binding: TEAM_BUILD_READERS,
+                reader: BUILD_READER,
+                prefix: BUILD_SHARE_PREFIX,
+                resource: "catalogbuilds",
+            },
+            TabGrants {
+                readers: &grants.operations_readers,
+                shares: &grants.operations_shares,
+                binding: TEAM_OPERATIONS_READERS,
+                reader: OPERATIONS_READER,
+                prefix: OPERATIONS_SHARE_PREFIX,
+                resource: "catalogoperations",
+            },
+        ] {
+            tab_grants(&mut ctx, &tab).await?;
         }
         let selector = ListParams::default().labels(&format!("{LABEL_MANAGED_BY}={MANAGED_BY}"));
         for b in list_all(&bindings, selector.clone()).await? {
@@ -480,6 +530,64 @@ impl ComponentStore for KubeComponents {
         .await
         .map(drop)
         .map_err(port)
+    }
+
+    async fn operations(&self) -> Result<Vec<BuildView<CatalogOperationsStatus>>, PortError> {
+        let api: Api<CatalogOperations> = Api::all(self.client.clone());
+        let selector = format!("{LABEL_MANAGED_BY}={MANAGED_BY}");
+        Ok(list_all(&api, ListParams::default().labels(&selector))
+            .await?
+            .into_iter()
+            .map(|o| BuildView {
+                namespace: o.namespace().unwrap_or_default(),
+                name: o.name_any(),
+                status: o.status,
+            })
+            .collect())
+    }
+
+    /// Like [`Self::apply_build`]: the object, then its status.
+    async fn apply_operations(&self, o: &OperationsWant) -> Result<(), PortError> {
+        let api: Api<CatalogOperations> = Api::namespaced(self.client.clone(), &o.namespace);
+        let mut labels = managed();
+        labels.insert(LABEL_SOURCE.to_owned(), SOURCE_OPERATIONS.to_owned());
+        let object = CatalogOperations {
+            metadata: ObjectMeta {
+                name: Some(o.name.clone()),
+                labels: Some(labels),
+                owner_references: o
+                    .owner
+                    .as_ref()
+                    .map(|(name, uid)| vec![owner_of(name, uid)]),
+                ..ObjectMeta::default()
+            },
+            spec: CatalogOperationsSpec {
+                target: o.target.clone(),
+            },
+            status: None,
+        };
+        apply(&api, &o.name, &object).await?;
+        let body = serde_json::json!({
+            "apiVersion": CatalogOperations::api_version(&()),
+            "kind": CatalogOperations::kind(&()),
+            "status": o.status,
+        });
+        api.patch_status(
+            &o.name,
+            &PatchParams::apply(FIELD_MANAGER).force(),
+            &Patch::Apply(&body),
+        )
+        .await
+        .map(drop)
+        .map_err(port)
+    }
+
+    async fn delete_operations(&self, namespace: &str, name: &str) -> Result<(), PortError> {
+        delete(
+            &Api::<CatalogOperations>::namespaced(self.client.clone(), namespace),
+            name,
+        )
+        .await
     }
 
     async fn discovered(&self) -> Result<Vec<String>, PortError> {

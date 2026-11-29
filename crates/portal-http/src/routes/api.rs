@@ -14,7 +14,7 @@ use utoipa::{IntoParams, ToSchema};
 use crate::AppState;
 use crate::error::{ApiError, ErrorBody};
 use crate::relay::KubeClient;
-use crate::routes::projects::{ProjectBuild, client, dns, refused_or};
+use crate::routes::projects::{ProjectBuild, ProjectOperations, client, dns, refused_or};
 use crate::routes::teams::namespace_of;
 
 /// The signed-in user.
@@ -174,6 +174,8 @@ pub struct BrickDetail {
     /// Owned by `weebo_moderator` (no owner label): a global brick.
     pub global: bool,
     pub build: Option<ProjectBuild>,
+    /// Its Exploitation tab (RFC 0008 phase 5), next to its Build.
+    pub operations: Option<ProjectOperations>,
 }
 
 /// One brick, and its Build tab in its owner's namespace or in the platform namespace, as the viewer may read them
@@ -216,9 +218,14 @@ pub async fn get_resource(
         dns(&r.spec.owner, 58, false).then(|| namespace_of(&r.spec.owner))
     };
     let mut build = None;
+    let mut operations = None;
     if let (Some(home), Some(object)) = (home, tab_object_name(TargetKind::Resource, &name)) {
         match client.get_build(&home, &object).await {
             Ok(b) => build = Some(ProjectBuild::from(&b)),
+            Err(e) => refused_or(&e)?,
+        }
+        match client.get_operations(&home, &object).await {
+            Ok(o) => operations = Some(ProjectOperations::from(&o)),
             Err(e) => refused_or(&e)?,
         }
     }
@@ -232,6 +239,7 @@ pub async fn get_resource(
             .collect(),
         global,
         build,
+        operations,
     }))
 }
 

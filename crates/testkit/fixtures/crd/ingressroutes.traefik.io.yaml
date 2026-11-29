@@ -1,0 +1,51 @@
+# Traefik's IngressRoute CRD, reduced to what the catalog operator reads
+# (RFC 0008 §6.5, phase 4): served version v1alpha1, `metadata.labels`
+# (catalog.weebo.io/component), `spec.routes[]` with its required `kind`
+# and `match`, as upstream types them. `services`, `middlewares`, `tls`
+# and the rest of `spec` are left unchecked. Upstream: Traefik v3's
+# traefik.io_ingressroutes.yaml, which types every field: an envtest
+# stand-in, see docs/interfaces-et-exploitation.md.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: ingressroutes.traefik.io
+spec:
+  group: traefik.io
+  names:
+    kind: IngressRoute
+    listKind: IngressRouteList
+    plural: ingressroutes
+    singular: ingressroute
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [metadata, spec]
+          properties:
+            apiVersion: { type: string }
+            kind: { type: string }
+            metadata: { type: object }
+            spec:
+              type: object
+              required: [routes]
+              x-kubernetes-preserve-unknown-fields: true
+              properties:
+                entryPoints:
+                  type: array
+                  items: { type: string }
+                routes:
+                  type: array
+                  items:
+                    type: object
+                    required: [kind, match]
+                    x-kubernetes-preserve-unknown-fields: true
+                    properties:
+                      kind:
+                        type: string
+                        enum: [Rule]
+                      match: { type: string }
+                      priority: { type: integer }

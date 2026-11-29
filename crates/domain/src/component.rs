@@ -338,15 +338,23 @@ pub struct NamespaceGrants {
     /// teams its `tabs.build.sharedWith` lets in (`Role` + `RoleBinding`
     /// `catalog-tab-build-<component>`).
     pub build_shares: Vec<Share>,
+    /// RFC 0008 phase 5, with `[features.operations]` on: the same for the
+    /// `CatalogOperations` (`catalog-team-operations-readers` to
+    /// `catalog-operations-reader`, and `catalog-tab-operations-<component>`).
+    pub operations_readers: Vec<String>,
+    pub operations_shares: Vec<Share>,
 }
 
 pub const TEAM_READERS: &str = "catalog-team-readers";
 pub const SHARE_PREFIX: &str = "catalog-share-";
 pub const TEAM_BUILD_READERS: &str = "catalog-team-build-readers";
 pub const BUILD_SHARE_PREFIX: &str = "catalog-tab-build-";
+pub const TEAM_OPERATIONS_READERS: &str = "catalog-team-operations-readers";
+pub const OPERATIONS_SHARE_PREFIX: &str = "catalog-tab-operations-";
 
-/// The Build rights of a team namespace (threat T2): its members, and per
-/// project the members of the teams [`crate::build::tab_access`] let in.
+/// The rights of a sensitive tab in a team namespace (threat T2), Build or
+/// Exploitation: its members, and per project the members of the teams
+/// [`crate::build::tab_access`] let in.
 /// `shared` holds `(component, teams)`; a share with no member is none.
 pub fn build_grants(
     team: &str,

@@ -1,7 +1,7 @@
 //! CRDs envtest has no operator for: Argo CD's `Application`, the
 //! hardening's `WeeboSiUser`/`WeeboSiTeam`, weebo-forgejo's
 //! `ForgejoRepository`; reduced copies of the DevWorkspace Operator's
-//! `DevWorkspace` and Longhorn's `Volume`. Schemaless (`x-kubernetes-preserve-unknown-fields`):
+//! `DevWorkspace`, Longhorn's `Volume` and Traefik's `IngressRoute`. Schemaless (`x-kubernetes-preserve-unknown-fields`):
 //! the tests write what those operators' objects hold.
 
 use std::time::Duration;
@@ -119,6 +119,15 @@ pub async fn install_bricks(admin: &Client) -> Result<(), CrdError> {
         serve(admin, &crd, group, "v1alpha1", kind).await?;
     }
     Ok(())
+}
+
+/// RFC 0008 phase 4: Traefik's `IngressRoute` (`traefik.io/v1alpha1`),
+/// from the reduced copy in `fixtures/crd/` (`spec.routes[].match` typed).
+pub async fn install_ingressroute(admin: &Client) -> Result<(), CrdError> {
+    let crd: CustomResourceDefinition = serde_saphyr::from_str(include_str!(
+        "../fixtures/crd/ingressroutes.traefik.io.yaml"
+    ))?;
+    serve(admin, &crd, "traefik.io", "v1alpha1", "IngressRoute").await
 }
 
 /// `WeeboSiUser`, `WeeboSiTeam` (cluster-wide) and `ForgejoRepository`.

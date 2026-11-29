@@ -10,11 +10,13 @@ fn crds() -> anyhow::Result<Vec<(&'static str, String)>> {
     let component = serde_json::to_string_pretty(&catalog_api::Component::crd())?;
     let build = serde_json::to_string_pretty(&catalog_api::CatalogBuild::crd())?;
     let usage = serde_json::to_string_pretty(&catalog_api::WorkspaceUsage::crd())?;
+    let operations = serde_json::to_string_pretty(&catalog_api::CatalogOperations::crd())?;
     Ok(vec![
         ("resource.yaml", format!("{resource}\n")),
         ("component.yaml", format!("{component}\n")),
         ("catalogbuild.yaml", format!("{build}\n")),
         ("workspaceusage.yaml", format!("{usage}\n")),
+        ("catalogoperations.yaml", format!("{operations}\n")),
     ])
 }
 

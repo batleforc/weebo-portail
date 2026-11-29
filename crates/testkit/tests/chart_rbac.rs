@@ -492,6 +492,17 @@ async fn catalog_operator_grants_refuses_anything_but_catalog_reads(cluster: &En
             &["catalogbuilds", "secrets"][..],
             &["get"][..],
         ),
+        // Phase 5: the same for the Exploitation tab.
+        (
+            "catalog-tab-operations-evil",
+            &["catalogoperations"][..],
+            &["get", "delete"][..],
+        ),
+        (
+            "catalog-tab-operations-mixed",
+            &["catalogoperations", "catalogbuilds"][..],
+            &["get"][..],
+        ),
     ] {
         refused_by_policy(
             op_roles
@@ -508,6 +519,15 @@ async fn catalog_operator_grants_refuses_anything_but_catalog_reads(cluster: &En
             .create(
                 &PostParams::default(),
                 &binding("catalog-tab-build-x", "ClusterRole", "admin"),
+            )
+            .await
+            .unwrap_err(),
+    );
+    refused_by_policy(
+        op_bindings
+            .create(
+                &PostParams::default(),
+                &binding("catalog-tab-operations-x", "ClusterRole", "admin"),
             )
             .await
             .unwrap_err(),

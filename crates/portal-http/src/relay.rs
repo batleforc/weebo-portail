@@ -22,7 +22,9 @@ use std::time::Duration;
 
 use axum::http::Uri;
 use catalog_api::clone_log::{CLONE_CONTAINER, MAX_BYTES, RawLog, WORKSPACE_ID_LABEL};
-use catalog_api::{CatalogBuild, Component, Resource, USAGE_NAME, WorkspaceUsage};
+use catalog_api::{
+    CatalogBuild, CatalogOperations, Component, Resource, USAGE_NAME, WorkspaceUsage,
+};
 use futures::AsyncReadExt;
 use k8s_openapi::api::authorization::v1::{
     SelfSubjectRulesReview, SelfSubjectRulesReviewSpec, SubjectRulesReviewStatus,
@@ -130,6 +132,17 @@ impl KubeClient {
         name: &str,
     ) -> Result<CatalogBuild, kube::Error> {
         Api::<CatalogBuild>::namespaced(self.0.clone(), namespace)
+            .get(name)
+            .await
+    }
+
+    /// An Exploitation tab (RFC 0008 phase 5): read by the apiserver's own rights.
+    pub async fn get_operations(
+        &self,
+        namespace: &str,
+        name: &str,
+    ) -> Result<CatalogOperations, kube::Error> {
+        Api::<CatalogOperations>::namespaced(self.0.clone(), namespace)
             .get(name)
             .await
     }
