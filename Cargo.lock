@@ -584,7 +584,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "catalog-adapters-inbound"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "catalog-application",
  "jiff",
@@ -595,7 +595,7 @@ dependencies = [
 
 [[package]]
 name = "catalog-adapters-outbound"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -616,7 +616,7 @@ dependencies = [
 
 [[package]]
 name = "catalog-api"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jiff",
  "k8s-openapi",
@@ -629,7 +629,7 @@ dependencies = [
 
 [[package]]
 name = "catalog-application"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "catalog-api",
  "catalog-domain",
@@ -642,7 +642,7 @@ dependencies = [
 
 [[package]]
 name = "catalog-domain"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "catalog-api",
  "jiff",
@@ -901,7 +901,7 @@ dependencies = [
 
 [[package]]
 name = "crdgen"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "catalog-api",
@@ -2560,7 +2560,7 @@ dependencies = [
 
 [[package]]
 name = "operator"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -2808,7 +2808,7 @@ dependencies = [
 
 [[package]]
 name = "portal-auth"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -2824,7 +2824,7 @@ dependencies = [
 
 [[package]]
 name = "portal-http"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "axum-extra",
@@ -3875,7 +3875,7 @@ dependencies = [
 
 [[package]]
 name = "testkit"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aws-lc-rs",
  "axum",

@@ -2,6 +2,23 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.1.1](https://github.com/batleforc/weebo-portail/compare/26a56f04da88a64beb22433c8bfc18de80e1c0fc..v0.1.1) - 2026-11-29
+#### Bug Fixes
+- (**ci**) generate the API client before the UI lint and tests - ([26a56f0](https://github.com/batleforc/weebo-portail/commit/26a56f04da88a64beb22433c8bfc18de80e1c0fc)) - Max Batleforc, Claude Fable 5.2
+- install a rustls provider at start, the operator crashed on its first TLS client - ([a99f9f3](https://github.com/batleforc/weebo-portail/commit/a99f9f36e34bd01e4309ecb8dda63cf672497bcc)) - Max Batleforc, Claude Fable 5.2
+#### Documentation
+- (**rfc**) RFC 0010 decision 26, Forgejo token lifetimes stay at their defaults - ([64e6dc8](https://github.com/batleforc/weebo-portail/commit/64e6dc87ba468d9d3a72566c77935b2a99ed6855)) - Max Batleforc, Claude Fable 5.2
+- (**rfc**) land RFC 0010, decision 25 and the revision against the tree - ([8d18bbf](https://github.com/batleforc/weebo-portail/commit/8d18bbf74e556b3956812cd3ed28659fbd931ebe)) - Max Batleforc, Claude Fable 5.2
+- record the merge of weebo-si into develop [skip ci] - ([da60341](https://github.com/batleforc/weebo-portail/commit/da6034127dc86d83ea204f083dde0235ae0fd0c8)) - Max Batleforc, Claude Fable 5.2
+- record the declaration teams' members and approvals [skip ci] - ([b03b48b](https://github.com/batleforc/weebo-portail/commit/b03b48ba43d204100b64adc2d862efd4fed0ed22)) - Max Batleforc, Claude Fable 5.2
+- record the team repositories declared through the Forgejo CRDs [skip ci] - ([aa8f9b3](https://github.com/batleforc/weebo-portail/commit/aa8f9b3728d63edf8edc48c068c150a7448b2b46)) - Max Batleforc, Claude Fable 5.2
+- record the weebo-forgejo v0.12.1 release and the landed RFC 0010 [skip ci] - ([c470895](https://github.com/batleforc/weebo-portail/commit/c470895d47348cd96c4f775801524ea7094021d7)) - Max Batleforc, Claude Fable 5.2
+- record the weebo-forgejo v0.12.0 tag and its blocked image scan [skip ci] - ([8d04a5c](https://github.com/batleforc/weebo-portail/commit/8d04a5c918b61976f32964a61335f77d2b24d75a)) - Max Batleforc, Claude Fable 5.2
+- record the published release, the merged operators and the weebo-forgejo blocker [skip ci] - ([5bcf871](https://github.com/batleforc/weebo-portail/commit/5bcf871ba058cef892b298160dd3f8d99b2797b0)) - Max Batleforc, Claude Fable 5.2
+- record the public repository, the v0.1.0 release and what remains [skip ci] - ([0fb5b7e](https://github.com/batleforc/weebo-portail/commit/0fb5b7ebf435b626d8b51172fba492750b528d1a)) - Max Batleforc, Claude Fable 5.2
+
+- - -
+
 ## [v0.1.0](https://github.com/batleforc/weebo-portail/compare/7ce7c11382376dfd1a28d771047b670686793725..v0.1.0) - 2026-11-29
 #### Features
 - (**catalog**) add the API kind, IngressRoute hosts, api checks and CatalogOperations - ([df368d3](https://github.com/batleforc/weebo-portail/commit/df368d3913df8be402361f1fe339f5d358762580)) - Max Batleforc, Claude Opus 5.5
