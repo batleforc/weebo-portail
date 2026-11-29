@@ -13,9 +13,9 @@ déployé sur le SI.
 | --- | --- |
 | weebo-portail | `main`, tag `v0.1.0` : images `ghcr.io/batleforc/weebo-portail` et `-operator`, chart `oci://ghcr.io/batleforc/charts/weebo-portail`, tous lisibles sans authentification |
 | weebo-operator-kit | `main`, tag `v0.34.0` (`Rule::patterned`, `pattern_matches`) |
-| weebo-forgejo | `main`, tag `v0.12.0` poussé ; **publication incomplète** (voir « Ce qui reste ») |
+| weebo-forgejo | `main`, tag `v0.12.1` publié (`v0.12.0` : image `-static` seule) |
 | weebo-authentik, weebo-batlehub, weebo-angos, weebo-openbao, weebo-stalwart, weebo-si-hardening | `main`, kit `v0.34.0` |
-| weebo-si | branche `feat/portal-catalog` (`e61cbc50`) ; **fusionner dans `develop` déploie** |
+| weebo-si | branche `feat/portal-catalog` (`0490a940`) ; **fusionner dans `develop` déploie** |
 
 Publier une version : `docs/release.md`.
 
@@ -96,26 +96,28 @@ Phase 3 : voir le tableau plus haut.
 
 ## Ce qui reste
 
-1. **weebo-forgejo `v0.12.0`, publication incomplète** : le tag est poussé
-   (exception datée pour RUSTSEC-2026-0620 dans `deny.toml`, expire le
-   2026-12-05, `task audit` échoue de lui-même après). Le workflow `publish`
-   a publié l'image `-static` puis s'est arrêté sur le scan Grype de l'image
-   principale : `pam-libs` CVE-2026-137898 (High, sans correctif) dans la
-   base `hi/core-runtime`, encore présente dans le dernier digest. Pas de
-   chart ni de release GitHub pour `v0.12.0`. À trancher par l'exploitant :
-   entrée datée dans `.grype.yaml` (comme les précédentes) et nouveau digest
-   de base, puis une `v0.12.1`.
-2. weebo-batlehub : `curve25519-dalek` 5.1.0 (`95f91a8`), CI verte ; rien
-   d'autre à faire.
-3. weebo-si, avant de fusionner `feat/portal-catalog` : `terraform apply`
-   sur `2.terra/vault`, vérifier `[oauth2]` de Forgejo contre Che (ou le
-   retirer de la branche), créer et protéger les dépôts « team », pointer
-   `chart.version` sur `0.1.0`. Puis les gestes par lot de
-   `docs/rapport-nuit.md`.
-4. Phase 3 sur le cluster : image weebo-forgejo publiée,
-   `forgejoOrganizations.enabled`, `teams.<team>.members`, l'offre dans les
-   valeurs du portail.
-5. Amender la RFC 0010 (décision 20, §6.3, §6.P.11) puis la passer
-   « Implemented » avec son §18.
+État au 2026-11-29 au soir : tout est publié (weebo-portail `v0.1.0`,
+weebo-operator-kit `v0.34.0`, weebo-forgejo `v0.12.1` : images, chart,
+release GitHub). La RFC 0010 est « Implemented » avec son §18 et la
+décision 25 (`8d18bbf`). weebo-si `feat/portal-catalog` (`0490a940`) pointe
+sur le chart weebo-forgejo `0.12.1`.
+
+1. **Avant le 2026-12-05**, weebo-forgejo : deux exceptions datées expirent
+   et `task audit` échoue de lui-même après. RUSTSEC-2026-0620 dans
+   `deny.toml` (revoir `cargo info ssh-key`) et `pam-libs` CVE-2026-137898
+   dans `.grype.yaml` (revoir le dernier digest de `hi/core-runtime`).
+2. weebo-si, à trancher par l'exploitant avant la fusion : le `[oauth2]` de
+   Forgejo (instance entière, Che compris) ; proposition : le retirer de la
+   branche jusqu'à la phase 2.
+3. Gestes manuels avant la fusion : `terraform apply` sur `2.terra/vault`
+   (avant la synchro de Dex), créer et protéger `weebo/platform` et
+   `mobile/platform`, jeton Forgejo de lecture dans Vault.
+4. Fusionner `feat/portal-catalog` dans `develop` = déploiement, tout
+   éteint ; accord de l'exploitant requis. Puis allumer lot par lot
+   (`docs/rapport-nuit.md`), jusqu'au self-service phases 1, 2, 3
+   (`forgejoOrganizations.enabled`, `teams.<team>.members`, l'offre).
+5. Au déploiement : faire les observations du §6.P de la RFC 0010 et
+   reporter tout écart dans son §18.
 6. Dette : hooks git du portail à réinstaller (`cog install-hook -a -o`),
-   images `linux/amd64` seulement, PR Dependabot `mise-action` en échec.
+   images `linux/amd64` seulement, PR Dependabot `mise-action` en échec,
+   test de la revérification entre le clic et le retour de Forgejo.
