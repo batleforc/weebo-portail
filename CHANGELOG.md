@@ -1,0 +1,34 @@
+# Changelog
+All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
+
+- - -
+## [v0.1.0](https://github.com/batleforc/weebo-portail/compare/7ce7c11382376dfd1a28d771047b670686793725..v0.1.0) - 2026-11-29
+#### Features
+- (**catalog**) add the API kind, IngressRoute hosts, api checks and CatalogOperations - ([df368d3](https://github.com/batleforc/weebo-portail/commit/df368d3913df8be402361f1fe339f5d358762580)) - Max Batleforc, Claude Opus 5.5
+- (**catalog**) add the angos, batlehub and authentik sources and the objects check - ([635b10d](https://github.com/batleforc/weebo-portail/commit/635b10d0d914b705c1e55aa0c8252fad59f581e9)) - Max Batleforc, Claude Opus 5.5
+- (**catalog**) add the Build tab, commit statuses, tab access rights and the home blocks - ([78e635d](https://github.com/batleforc/weebo-portail/commit/78e635df0c4a1d43de230c2fdf85e2b00ebeb257)) - Max Batleforc, Claude Opus 5.5
+- (**catalog**) add project technologies, their end of life and the runtime checks - ([2d5eda3](https://github.com/batleforc/weebo-portail/commit/2d5eda3d4c685fbd41e39b09d33294a987a6b9f4)) - Max Batleforc, Claude Opus 5.5
+- (**catalog**) add the github App and gitlab forges, the mirror check and the public copy - ([c533567](https://github.com/batleforc/weebo-portail/commit/c533567eb3a396d06a958aa75e8ac14507d6dc82)) - Max Batleforc, Claude Opus 5.5
+- (**catalog**) add the argocd health check, the tabbed project card and the team todo page - ([5f3b459](https://github.com/batleforc/weebo-portail/commit/5f3b4599646ae51dda2ab9eb3b233059a6be690f)) - Max Batleforc, Claude Opus 5.5
+- (**catalog**) add the Projets pages with the Component CRD, forgejo forge and team read rights - ([19a63aa](https://github.com/batleforc/weebo-portail/commit/19a63aa6ebbeac8325d68912c0cc48909ba56361)) - Max Batleforc, Claude Opus 5.5
+- (**catalog**) add the Briques page with the Resource CRD and the portal OIDC relay - ([fe3fe3d](https://github.com/batleforc/weebo-portail/commit/fe3fe3d001dd1fd16b677ec13d50316af75c8df5)) - Max Batleforc, Claude Opus 5.5
+- (**dashboard**) add the clone check with a masked tail of the init log - ([ff9dcb5](https://github.com/batleforc/weebo-portail/commit/ff9dcb5787cd45ea92c0846e82326dbf5c42cd38)) - Max Batleforc, Claude Opus 5.5
+- (**dashboard**) add WorkspaceUsage, the Longhorn and quota sources and the workspace-volume check - ([57332f9](https://github.com/batleforc/weebo-portail/commit/57332f9679bf26309366a4170bab007bcd2433a1)) - Max Batleforc, Claude Opus 5.5
+- (**dashboard**) add the Mes workspaces home and workspace card, read with the viewer's token - ([a85cb32](https://github.com/batleforc/weebo-portail/commit/a85cb325b9c6ae488b87e071dfe388b0e3d6815a)) - Max Batleforc, Claude Opus 5.5
+- (**self-service**) the forgejo-organization offer (RFC 0010 phase 3) - ([86ef9ba](https://github.com/batleforc/weebo-portail/commit/86ef9ba4f6a9208717c20ada6bad70ce668de4a7)) - Max Batleforc, Claude Fable 5.2
+- (**self-service**) offers, render and pull requests under the developer's identity (RFC 0010 phases 1-2) - ([c457f99](https://github.com/batleforc/weebo-portail/commit/c457f9970ea20e48764b28657c0d4bcd4a2aacfd)) - Max Batleforc, Claude Fable 5.2
+- (**socle**) bootstrap the workspace, UI, chart, CI and envtest harness - ([aac2136](https://github.com/batleforc/weebo-portail/commit/aac2136a705c6ae171df70714576e65921f71a39)) - Max Batleforc, Claude Opus 5.5
+- (**ui**) rebuild the home around what blocks me, with a command bar and the daily band - ([7b8d8a6](https://github.com/batleforc/weebo-portail/commit/7b8d8a6cd3533eadb7b0ea6adf7b881764a30798)) - Max Batleforc, Claude Fable 5.2
+#### Bug Fixes
+- (**crd**) write integral schema bounds so trivy scans the CRDs, and add a stub UI mode - ([056650e](https://github.com/batleforc/weebo-portail/commit/056650e968261ffeebd0bf77363100c9a3a5edba)) - Max Batleforc, Claude Fable 5.2
+#### Documentation
+- (**rfc**) add RFC 0010, self-service, and amend RFC 0007 Q26 - ([a3ae416](https://github.com/batleforc/weebo-portail/commit/a3ae416d73ae1b218756763767ec71971fba790b)) - Max Batleforc, Claude Fable 5.2
+- (**rfc**) add RFC 0007, 0008, 0009 and the implementation plan - ([0fdbe03](https://github.com/batleforc/weebo-portail/commit/0fdbe03c0fd6a69d939e818040469fd49fa7aa3b)) - Max Batleforc, Claude Opus 5.5
+- record the kit v0.34.0 release and the operators' bump branches - ([d4feccd](https://github.com/batleforc/weebo-portail/commit/d4feccde9fc0537a69aa87b9a1d5f0a9f830664f)) - Max Batleforc, Claude Fable 5.2
+- close the night report - ([7bf6b7a](https://github.com/batleforc/weebo-portail/commit/7bf6b7af29f1fdabef59e67ec109a0e0fb8a9030)) - Max Batleforc, Claude Opus 5.5
+#### Continuous Integration
+- (**release**) version tasks and the tag-triggered release workflow - ([24219ad](https://github.com/batleforc/weebo-portail/commit/24219adbc443fe6fa73918725345e25f5971d17e)) - Max Batleforc, Claude Fable 5.2
+
+- - -
+
+Changelog generated by [cocogitto](https://github.com/cocogitto/cocogitto).
