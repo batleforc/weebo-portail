@@ -13,7 +13,7 @@ déployé sur le SI.
 | --- | --- |
 | weebo-portail | `main`, tag `v0.1.0` : images `ghcr.io/batleforc/weebo-portail` et `-operator`, chart `oci://ghcr.io/batleforc/charts/weebo-portail`, tous lisibles sans authentification |
 | weebo-operator-kit | `main`, tag `v0.34.0` (`Rule::patterned`, `pattern_matches`) |
-| weebo-forgejo | `main` (`8a52ae2`, `1f984cd`), kit `v0.34.0` ; **release bloquée** par RUSTSEC-2026-0620 (voir « Ce qui reste ») |
+| weebo-forgejo | `main`, tag `v0.12.0` poussé ; **publication incomplète** (voir « Ce qui reste ») |
 | weebo-authentik, weebo-batlehub, weebo-angos, weebo-openbao, weebo-stalwart, weebo-si-hardening | `main`, kit `v0.34.0` |
 | weebo-si | branche `feat/portal-catalog` (`e61cbc50`) ; **fusionner dans `develop` déploie** |
 
@@ -96,16 +96,17 @@ Phase 3 : voir le tableau plus haut.
 
 ## Ce qui reste
 
-1. **weebo-forgejo, release bloquée** : `task audit` refuse
-   RUSTSEC-2026-0620 (`curve25519-dalek` 4.1.3, publié le 2026-11-29, corrigé
-   en 5.1.0). La chaîne `ssh-key 0.6` → `ed25519-dalek 2` → `curve25519-dalek
-   4` n'a pas de version stable corrigée (`ssh-key 0.7` est en rc). Le défaut
-   ne touche que le backend AVX-512, compilé en nightly seulement pour 4.1.3 ;
-   l'opérateur est compilé en stable et ne fait que générer des clés. À
-   trancher par l'exploitant : exception datée dans `deny.toml`, passage à
-   `ssh-key 0.7.0-rc`, ou attendre. weebo-batlehub porte la même crate.
-2. Une fois tranché : release de weebo-forgejo (workflow `Release`, ou
-   `cog bump --auto` puis push du commit et du tag).
+1. **weebo-forgejo `v0.12.0`, publication incomplète** : le tag est poussé
+   (exception datée pour RUSTSEC-2026-0620 dans `deny.toml`, expire le
+   2026-12-05, `task audit` échoue de lui-même après). Le workflow `publish`
+   a publié l'image `-static` puis s'est arrêté sur le scan Grype de l'image
+   principale : `pam-libs` CVE-2026-137898 (High, sans correctif) dans la
+   base `hi/core-runtime`, encore présente dans le dernier digest. Pas de
+   chart ni de release GitHub pour `v0.12.0`. À trancher par l'exploitant :
+   entrée datée dans `.grype.yaml` (comme les précédentes) et nouveau digest
+   de base, puis une `v0.12.1`.
+2. weebo-batlehub : `curve25519-dalek` 5.1.0 (`95f91a8`), CI verte ; rien
+   d'autre à faire.
 3. weebo-si, avant de fusionner `feat/portal-catalog` : `terraform apply`
    sur `2.terra/vault`, vérifier `[oauth2]` de Forgejo contre Che (ou le
    retirer de la branche), créer et protéger les dépôts « team », pointer
