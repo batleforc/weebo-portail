@@ -15,7 +15,7 @@ déployé sur le SI.
 | weebo-operator-kit | `main`, tag `v0.34.0` (`Rule::patterned`, `pattern_matches`) |
 | weebo-forgejo | `main`, tag `v0.12.1` publié (`v0.12.0` : image `-static` seule) |
 | weebo-authentik, weebo-batlehub, weebo-angos, weebo-openbao, weebo-stalwart, weebo-si-hardening | `main`, kit `v0.34.0` |
-| weebo-si | branche `feat/portal-catalog` (`ad79351a`) ; **fusionner dans `develop` déploie** |
+| weebo-si | branche `feat/portal-catalog` (`3db8d984`) ; **fusionner dans `develop` déploie** |
 
 Publier une version : `docs/release.md`.
 
@@ -88,7 +88,7 @@ Lots de la nuit (voir `docs/rapport-nuit.md`), plus :
 
 **Décision de l'exploitant (2026-11-29, RFC 0010 décision 26)** : la durée
 de vie des jetons n'est jamais raccourcie ; le bloc `[oauth2]` de Forgejo
-est retiré de weebo-si (`ad79351a`). L'Application `portal` ne supprime
+est retiré de weebo-si (`3db8d984`). L'Application `portal` ne supprime
 pas : éteindre la phase 2 ne supprime pas l'application OAuth2, suppression
 à la main.
 
@@ -99,19 +99,25 @@ Phase 3 : voir le tableau plus haut.
 État au 2026-11-29 au soir : tout est publié (weebo-portail `v0.1.0`,
 weebo-operator-kit `v0.34.0`, weebo-forgejo `v0.12.1` : images, chart,
 release GitHub). La RFC 0010 est « Implemented » avec son §18 et la
-décision 25 (`8d18bbf`). weebo-si `feat/portal-catalog` (`ad79351a`) pointe
+décision 25 (`8d18bbf`). weebo-si `feat/portal-catalog` (`3db8d984`) pointe
 sur le chart weebo-forgejo `0.12.1`.
 
 1. **Avant le 2026-12-05**, weebo-forgejo : deux exceptions datées expirent
    et `task audit` échoue de lui-même après. RUSTSEC-2026-0620 dans
    `deny.toml` (revoir `cargo info ssh-key`) et `pam-libs` CVE-2026-137898
    dans `.grype.yaml` (revoir le dernier digest de `hi/core-runtime`).
-2. Gestes avant la fusion : créer et protéger `weebo/platform` et
-   `mobile/platform` (à la main, ou par `ForgejoRepository` si l'exploitant
-   le demande : le CRD porte `branchProtections`). Le `terraform apply` de
-   `2.terra/vault` est automatique ; le jeton de lecture vient du CRD.
-3. Non vérifié sur le cluster : que le bot `portal-catalog-reader` et son
-   jeton passent l'admission et que l'ExternalSecret lit `FORGEJO_TOKEN`.
+2. Gestes qui restent à la main : les membres de la team Forgejo `<team>`
+   de chaque organisation (`weebo`, `mobile`), et les premières
+   déclarations (fichiers de `catalog-teams/declarations/<team>/`, par pull
+   request). L'organisation, la team, le dépôt `<team>/platform` et la
+   protection de `main` sont déclarés par CRD
+   (`2.argo/helm/forgejo`, `operator.declarationTeams`).
+3. Non vérifié sur le cluster (validé seulement contre les schémas des CRD
+   `v0.12.1`) : le bot `portal-catalog-reader` et son jeton, la lecture de
+   `FORGEJO_TOKEN` par l'ExternalSecret, la création des dépôts de team ; si
+   `weebo` ou `mobile` existe déjà dans Forgejo, voir si l'opérateur
+   l'adopte. Une approbation est exigée : une team d'un seul membre
+   (`mobile`) a besoin d'un admin pour approuver.
 4. Fusionner `feat/portal-catalog` dans `develop` = déploiement, tout
    éteint ; accord de l'exploitant requis. Puis allumer lot par lot
    (`docs/rapport-nuit.md`), jusqu'au self-service phases 1, 2, 3
