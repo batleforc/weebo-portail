@@ -8,6 +8,7 @@ import { computed } from "vue";
 import type { WorkspaceDetail } from "../client";
 import { diagnosticOf, hasPod, phraseOf, volumeWatched } from "../health";
 import { formatDate, formatGio, formatQuantity, messages, resourceName } from "../messages";
+import { egoHref } from "../route";
 import CheckList from "./CheckList.vue";
 import ClonePanel from "./ClonePanel.vue";
 import WorkspaceState from "./WorkspaceState.vue";
@@ -46,6 +47,8 @@ const quotaText = computed(() => {
 <template>
   <p class="back">
     <a href="/">{{ t.back }}</a>
+    <!-- RFC 0016: what this workspace runs on, in the graph. -->
+    · <a :href="egoHref('workspace', '', detail.workspace.name)">{{ messages.graph.seeGraph }}</a>
   </p>
   <h2 class="pixel name">
     {{ detail.workspace.name }}

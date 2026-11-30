@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { Brick, ProjectRelation, ProjectSummary } from "./client";
+import type { Brick, ProjectRelation, ProjectSummary, Workspace, WorkspaceList } from "./client";
 import { resolve, usedBy, uses } from "./relations";
 
 const p = (name: string, team: string, over: Partial<ProjectSummary> = {}): ProjectSummary => ({
@@ -89,4 +89,48 @@ test("RFC 0016: a brick declares what it uses, and is used by projects and brick
   // A brick's component reference without a team resolves to nothing: a brick has no team.
   const lost: Brick = { ...che, relations: [{ type: "dependsOn", kind: "component", name: "weebodevimage" }] };
   expect(uses(lost, resolve([image], [lost])).map((e) => e.target.kind)).toEqual(["unresolved"]);
+});
+
+const ws = (name: string, over: Partial<Workspace> = {}): Workspace => ({
+  name,
+  phase: "Running",
+  state: "running",
+  since: null,
+  message: null,
+  checks: [],
+  diagnostics: [],
+  open: { kind: "ide", url: "https://cde.example" },
+  mirror: false,
+  ...over,
+});
+
+test("RFC 0016: a workspace is hosted by the host brick, built on the project of its image, and uses the mirror only when mounted", () => {
+  const che: Brick = { namespace: "catalog-public", name: "che", title: "Eclipse Che", owner: "platform" };
+  const hub: Brick = { namespace: "catalog-public", name: "batlehub", title: "BatleHub", owner: "platform" };
+  const image = p("weebodevimage", "weebo", { facets: [{ source: "angos", name: "weebo/weebodevimage" }] });
+  const list: WorkspaceList = {
+    namespace: "dev-ws-max",
+    cheUrl: "https://cde.example",
+    truncated: false,
+    hostBrick: "che",
+    mirrorBrick: "batlehub",
+    items: [ws("weebo-si", { image: "registry.internal:5000/weebo/weebodevimage", mirror: true }), ws("bare", { image: "docker.io/library/rust" })],
+  };
+  const edges = resolve([image], [che, hub], list);
+  const of = (name: string): [string, unknown][] => edges.filter((e) => "open" in e.from && e.from.name === name).map((e) => [e.type, e.target]);
+  expect(of("weebo-si")).toEqual([
+    ["hostedBy", { kind: "brick", brick: che }],
+    ["image", { kind: "project", project: image }],
+    ["mirror", { kind: "brick", brick: hub }],
+  ]);
+  // No mirror mounted: no mirror link; an image no project publishes is said as written.
+  expect(of("bare")).toEqual([
+    ["hostedBy", { kind: "brick", brick: che }],
+    ["image", { kind: "unresolved", written: "docker.io/library/rust" }],
+  ]);
+  expect(usedBy(che, edges)).toHaveLength(2);
+  // Nothing configured: no host nor mirror link; no list: no workspace at all.
+  const fromWorkspaces = (l?: WorkspaceList): string[] => resolve([image], [che, hub], l).filter((e) => "open" in e.from).map((e) => e.type);
+  expect(fromWorkspaces({ ...list, hostBrick: null, mirrorBrick: null })).toEqual(["image", "image"]);
+  expect(fromWorkspaces()).toEqual([]);
 });

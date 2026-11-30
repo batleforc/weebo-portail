@@ -203,6 +203,14 @@ pub struct DashboardConfig {
     pub volume_watch: f64,
     /// Read by « Vérifier le clone » (RFC 0009 phase 4).
     pub log_tail_lines: u32,
+    /// RFC 0016 §4.1: the brick that hosts the workspaces (its `Resource`'s
+    /// name); absent, no « hébergé par » link.
+    #[serde(default)]
+    pub host_brick: Option<String>,
+    /// The brick of the package mirror, linked when the hardening mounted
+    /// its configuration in the workspace namespace; absent, no link.
+    #[serde(default)]
+    pub mirror_brick: Option<String>,
 }
 
 impl DashboardConfig {
@@ -309,6 +317,21 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
                 "features.dashboard.che_url must be an https:// URL",
             ));
         }
+        // RFC 0016 §4.3: a brick's name, or nothing.
+        for (key, v) in [
+            ("host_brick", &d.host_brick),
+            ("mirror_brick", &d.mirror_brick),
+        ] {
+            if v.as_deref()
+                .is_some_and(|b| !catalog_domain::self_service::dns_label(b))
+            {
+                return Err(ConfigError::Invalid(if key == "host_brick" {
+                    "features.dashboard.host_brick must be a brick's name"
+                } else {
+                    "features.dashboard.mirror_brick must be a brick's name"
+                }));
+            }
+        }
         if !(1..=1000).contains(&d.log_tail_lines) {
             return Err(ConfigError::Invalid(
                 "features.dashboard.log_tail_lines must be within 1..=1000",
@@ -409,9 +432,27 @@ log_tail_lines = 200
             ("dormant_after = \"30d\"", "dormant_after = \"soon\""),
             ("dormant_after = \"30d\"", "dormant_after = \"0d\""),
             ("enabled = true", "enable = true"),
+            // RFC 0016 §4.3: a brick's name, or nothing.
+            (
+                "log_tail_lines = 200",
+                "log_tail_lines = 200\nhost_brick = \"Che!\"",
+            ),
+            (
+                "log_tail_lines = 200",
+                "log_tail_lines = 200\nmirror_brick = \"../batlehub\"",
+            ),
         ] {
             assert!(parse(&OK.replace(from, to)).is_err(), "{to}");
         }
+        let ok = OK.replace(
+            "log_tail_lines = 200",
+            "log_tail_lines = 200\nhost_brick = \"che\"\nmirror_brick = \"batlehub\"",
+        );
+        let d = parse(&ok).unwrap().features.dashboard.unwrap();
+        assert_eq!(
+            (d.host_brick.as_deref(), d.mirror_brick.as_deref()),
+            (Some("che"), Some("batlehub"))
+        );
     }
 
     const DAILY: &str = r#"

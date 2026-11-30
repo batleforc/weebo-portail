@@ -161,6 +161,12 @@ portal:
     dormantAfter: 30d
     volumeWatch: 0.85
     logTailLines: 200
+    # RFC 0016: the bricks the graph links every workspace to, by their
+    # Resource's name: the one hosting the workspaces, and the package
+    # mirror (linked when the hardening mounted its configuration). Empty:
+    # no such link.
+    hostBrick: ""
+    mirrorBrick: ""
   # The message and memes of the day (docs/du-jour.md), shown to every
   # signed-in user. Off while message and memes are empty. Each meme is
   # { file, alt, by }: file is a key of memesConfigMap (binaryData, an

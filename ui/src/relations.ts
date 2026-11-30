@@ -5,10 +5,14 @@
 // read and one that does not exist give the same « non résolue ». An `href`
 // only ever comes from a listed project or brick, never from a
 // reference's text.
-import type { Brick, ProjectRelation, ProjectSummary } from "./client";
+import type { Brick, ProjectRelation, ProjectSummary, Workspace, WorkspaceList } from "./client";
 
-/** Declared in a `catalog-info.yaml` (`dependsOn`, `consumesApi`), or known of the cluster (a facet). */
-export type Relation = "dependsOn" | "consumesApi" | "deployedBy" | "objectsIn";
+/**
+ * Declared in a `catalog-info.yaml` or an Application's annotation
+ * (`dependsOn`, `consumesApi`), or known of the cluster: a facet, or what a
+ * workspace of the viewer runs on (RFC 0016: `hostedBy`, `image`, `mirror`).
+ */
+export type Relation = "dependsOn" | "consumesApi" | "deployedBy" | "objectsIn" | "hostedBy" | "image" | "mirror";
 
 export type Target =
   | { kind: "project"; project: ProjectSummary }
@@ -17,12 +21,21 @@ export type Target =
   | { kind: "source"; name: string }
   | { kind: "unresolved"; written: string };
 
-/** Who declares: a project by its `catalog-info.yaml` (RFC 0014), a brick by its Application's annotation (RFC 0016). */
-export type Declarer = ProjectSummary | Brick;
+/**
+ * Who declares: a project by its `catalog-info.yaml` (RFC 0014), a brick by
+ * its Application's annotation, a workspace of the viewer by what it runs
+ * on (RFC 0016).
+ */
+export type Declarer = ProjectSummary | Brick | Workspace;
 
-/** A brick, not a project: only a brick has an owner. */
+/** A brick: only a brick has an owner. */
 export function isBrick(d: Declarer): d is Brick {
   return "owner" in d;
+}
+
+/** A workspace: only a workspace has a way to open it. */
+export function isWorkspace(d: Declarer): d is Workspace {
+  return "open" in d;
 }
 
 export type Edge = { from: Declarer; type: Relation; /** The API, for `consumesApi`. */ api?: string; target: Target };
@@ -50,7 +63,7 @@ function targets(from: Declarer, r: ProjectRelation, projects: readonly ProjectS
     return b === undefined ? [] : [{ kind: "brick", brick: b }];
   }
   // A brick belongs to no team: its component references name theirs.
-  const team = r.team ?? (isBrick(from) ? undefined : from.team);
+  const team = r.team ?? (isBrick(from) || isWorkspace(from) ? undefined : from.team);
   const found = projects.filter(
     (p) =>
       p !== from &&
@@ -63,9 +76,9 @@ function targets(from: Declarer, r: ProjectRelation, projects: readonly ProjectS
 }
 
 /** Every use among `projects`: one edge per target, one « non résolue » when none; a facet's source once. */
-export function resolve(projects: readonly ProjectSummary[], bricks: readonly Brick[]): Edge[] {
+export function resolve(projects: readonly ProjectSummary[], bricks: readonly Brick[], workspaces?: WorkspaceList): Edge[] {
   const edges: Edge[] = [];
-  const declarers: Declarer[] = [...projects, ...bricks];
+  const declarers: (ProjectSummary | Brick)[] = [...projects, ...bricks];
   for (const from of declarers) {
     for (const r of from.relations ?? []) {
       // What it provides is said in its Interfaces, not as a use.
@@ -78,7 +91,7 @@ export function resolve(projects: readonly ProjectSummary[], bricks: readonly Br
       edges.push(...all.map((target) => (type === "consumesApi" ? { from, type, api: r.name, target } : { from, type, target })));
     }
     // Several Applications in one source are one link to it.
-    const sources = new Set((isBrick(from) ? [] : (from.facets ?? [])).map((f) => f.source));
+    const sources = new Set((isBrick(from) || isWorkspace(from) ? [] : (from.facets ?? [])).map((f) => f.source));
     for (const source of sources) {
       const brick = bricks.find((b) => same(b.name, source));
       edges.push({
@@ -86,6 +99,41 @@ export function resolve(projects: readonly ProjectSummary[], bricks: readonly Br
         type: source === "argocd" ? "deployedBy" : "objectsIn",
         target: brick === undefined ? { kind: "source", name: source } : { kind: "brick", brick },
       });
+    }
+  }
+  edges.push(...workspaceEdges(workspaces, projects, bricks));
+  return edges;
+}
+
+/** `registry.internal:5000/weebo/weebodevimage` → `weebo/weebodevimage`: the path after a registry host. */
+function imagePath(image: string): string {
+  const [first = "", ...rest] = image.split("/");
+  return rest.length > 0 && /[.:]/.test(first) ? rest.join("/") : image;
+}
+
+/**
+ * RFC 0016 §4.2: each workspace of the viewer, hosted by `hostBrick`, built
+ * on the project whose `angos` facet holds its image, using `mirrorBrick`
+ * when the hardening mounted its configuration. Only the viewer's list is
+ * read (threat T1); a link not configured or not known is left out.
+ */
+function workspaceEdges(list: WorkspaceList | undefined, projects: readonly ProjectSummary[], bricks: readonly Brick[]): Edge[] {
+  const edges: Edge[] = [];
+  const brick = (name: string): Target => {
+    const b = bricks.find((x) => same(x.name, name));
+    return b === undefined ? { kind: "unresolved", written: name } : { kind: "brick", brick: b };
+  };
+  for (const from of list?.items ?? []) {
+    if (list?.hostBrick != null) {
+      edges.push({ from, type: "hostedBy", target: brick(list.hostBrick) });
+    }
+    if (from.image != null) {
+      const path = imagePath(from.image);
+      const project = projects.find((p) => (p.facets ?? []).some((f) => f.source === "angos" && same(f.name, path)));
+      edges.push({ from, type: "image", target: project === undefined ? { kind: "unresolved", written: from.image } : { kind: "project", project } });
+    }
+    if (from.mirror && list?.mirrorBrick != null) {
+      edges.push({ from, type: "mirror", target: brick(list.mirrorBrick) });
     }
   }
   return edges;

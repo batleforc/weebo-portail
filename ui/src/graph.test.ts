@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Brick, ProjectSummary } from "./client";
-import { MAX_SIDE, ego, overview, projectState, rowAction, rowsOf, touchesCentre, touchesGroup } from "./graph";
+import { MAX_SIDE, WORKSPACES_GROUP, ego, overview, projectState, rowAction, rowsOf, touchesCentre, touchesGroup } from "./graph";
 import { resolve } from "./relations";
 
 const p = (name: string, team: string, over: Partial<ProjectSummary> = {}): ProjectSummary => ({
@@ -135,4 +135,21 @@ test("RFC 0016: centred on a brick, the bricks it uses on the right, its users o
     ["weebo-che-project", "Eclipse Che"],
     ["Eclipse Che", "Dex"],
   ]);
+});
+
+test("RFC 0016: Che's users include the viewer's workspaces; centred on a workspace, what it runs on; the overview groups them", () => {
+  const che: Brick = { ...forgejo, name: "che", title: "Eclipse Che" };
+  const hub: Brick = { ...forgejo, name: "batlehub", title: "BatleHub" };
+  const img = p("weebodevimage", "weebo", { facets: [{ source: "angos", name: "weebo/weebodevimage" }] });
+  const w = { name: "weebo-si", phase: "Running", state: "running" as const, since: null, message: null, checks: [], diagnostics: [], open: { kind: "ide" as const, url: "https://cde.example" }, image: "registry.weebo.poc/weebo/weebodevimage", mirror: true };
+  const list = { namespace: "dev-ws-max", cheUrl: "https://cde.example", truncated: false, hostBrick: "che", mirrorBrick: "batlehub", items: [w] };
+  const e = resolve([img], [che, hub], list);
+  const onChe = ego({ kind: "brick", brick: che }, e, 1);
+  expect(onChe.columns.find((c) => c.side === "left")?.nodes.map((n) => [n.label, n.nature, n.href])).toEqual([["weebo-si", "workspace", "/graphe/workspaces/weebo-si"]]);
+  const onWs = ego({ kind: "workspace", workspace: w }, e, 1);
+  expect(onWs.centre.href).toBe("/workspaces/weebo-si");
+  expect(onWs.columns.find((c) => c.side === "right")?.nodes.map((n) => n.label)).toEqual(["weebodevimage", "BatleHub", "Eclipse Che"]);
+  const o = overview([img], e, "team");
+  const group = o.nodes.find((n) => n.key === WORKSPACES_GROUP);
+  expect([group?.label, group?.projects, group?.href, group?.word]).toEqual(["Mes workspaces", 1, "/workspaces", "1 workspace · rien à traiter"]);
 });

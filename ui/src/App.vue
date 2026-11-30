@@ -306,8 +306,10 @@ async function fetchAll(): Promise<void> {
       truncated.value = page.value.truncated;
       freshness.value = page.value.catalog;
     } else if (r.page === "graph" || r.page === "egoGraph") {
-      // RFC 0014 §4.2: the projects and up to 5 pages of bricks; unreadable bricks never stop the page.
-      const [page, bs] = await Promise.all([fetchProjects(), fetchBrickPages()]);
+      // RFC 0014 §4.2: the projects and up to 5 pages of bricks; RFC 0016: the
+      // viewer's workspaces when the dashboard is on. Unreadable bricks or
+      // workspaces never stop the page.
+      const [page, bs, ws] = await Promise.all([fetchProjects(), fetchBrickPages(), me.value.dashboard ? fetchWorkspaces() : Promise.resolve(undefined)]);
       if (!current()) {
         return;
       }
@@ -320,6 +322,9 @@ async function fetchAll(): Promise<void> {
       truncated.value = page.value.truncated;
       freshness.value = page.value.catalog;
       graphBricks.value = bs.ok ? bs.value.items : undefined;
+      if (ws?.ok === true) {
+        workspaces.value = ws.value;
+      }
     } else if (r.page === "project") {
       const card = await fetchProject(r.namespace, r.name);
       if (!current()) {
@@ -737,6 +742,7 @@ onBeforeUnmount(() => {
           :detail="brick"
           :projects="bayProjects"
           :bricks="knownBricks"
+          :workspaces="workspaces"
         />
         <ProjectCard
           v-else-if="route.page === 'project' && project"
@@ -765,6 +771,7 @@ onBeforeUnmount(() => {
           :view="route.view"
           :by="route.by"
           :group="route.group"
+          :workspaces="workspaces"
         />
         <EgoGraph
           v-else-if="route.page === 'egoGraph'"
@@ -777,6 +784,7 @@ onBeforeUnmount(() => {
           :name="route.name"
           :depth="route.depth"
           :view="route.view"
+          :workspaces="workspaces"
         />
         <template v-else-if="route.page === 'projects'">
           <div

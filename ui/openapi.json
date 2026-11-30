@@ -3416,7 +3416,8 @@
           "state",
           "checks",
           "diagnostics",
-          "open"
+          "open",
+          "mirror"
         ],
         "properties": {
           "checks": {
@@ -3432,12 +3433,23 @@
               "$ref": "#/components/schemas/Diagnostic"
             }
           },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 0016 §4.4: the image of its first container, without tag nor\ndigest (`registry.internal/weebo/weebodevimage`)."
+          },
           "message": {
             "type": [
               "string",
               "null"
             ],
             "description": "The cluster's message, as is (shown to its owner only, threat T10)."
+          },
+          "mirror": {
+            "type": "boolean",
+            "description": "Its namespace holds the configuration the hardening mounts in every\nworkspace (`registry-config`): its packages come from the mirror."
           },
           "name": {
             "type": "string"
@@ -3575,12 +3587,25 @@
             "type": "string",
             "description": "Che, for the « Ouvrir Che » link of an empty block."
           },
+          "hostBrick": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 0016: the bricks the graph links every workspace to; absent\nwhen not configured."
+          },
           "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Workspace"
             },
             "description": "Empty too when the viewer has no workspace namespace."
+          },
+          "mirrorBrick": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "namespace": {
             "type": [

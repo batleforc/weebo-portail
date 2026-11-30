@@ -35,7 +35,7 @@ export type Route =
   | { page: "project"; namespace: string; name: string; tab: Tab }
   | { page: "todo"; team: string }
   | { page: "graph"; view: GraphView; by: GraphBy; group?: string | undefined }
-  | { page: "egoGraph"; kind: "project" | "brick"; namespace: string; name: string; depth: 1 | 2; view: GraphView }
+  | { page: "egoGraph"; kind: "project" | "brick" | "workspace"; namespace: string; name: string; depth: 1 | 2; view: GraphView }
   | { page: "selfService"; offer?: string | undefined }
   | { page: "me" }
   /** Out of the grammar (RFC 0015 §4.2): the « introuvable » panel. */
@@ -76,6 +76,11 @@ export function parseRoute(address: string): Route {
       // `team=` is RFC 0014's filter: a group of the overview by team.
       const group = q.get("groupe") ?? (by === "team" ? q.get("team") : null);
       return { page: "graph", view, by, ...(group !== null && group !== "" && group.length <= 253 ? { group } : {}) };
+    }
+    // RFC 0016: a workspace of the viewer, by its name alone.
+    const ws = parts[2];
+    if (parts[1] === "workspaces" && parts.length === 3 && ws !== undefined && DNS.test(ws)) {
+      return { page: "egoGraph", kind: "workspace", namespace: "", name: ws, depth: q.get("profondeur") === "2" ? 2 : 1, view };
     }
     const brick = parts[1] === "briques";
     const [namespace, name] = brick ? [parts[2], parts[3]] : [parts[1], parts[2]];
@@ -176,7 +181,7 @@ export function graphHref(view: GraphView = "graph", by: GraphBy = "team", group
 }
 
 /** The view centred on a project or a brick (RFC 0015 §4.2). */
-export function egoHref(kind: "project" | "brick", namespace: string, name: string, depth: 1 | 2 = 1, view: GraphView = "graph"): string {
+export function egoHref(kind: "project" | "brick" | "workspace", namespace: string, name: string, depth: 1 | 2 = 1, view: GraphView = "graph"): string {
   const q = new URLSearchParams();
   if (depth === 2) {
     q.set("profondeur", "2");
@@ -184,7 +189,10 @@ export function egoHref(kind: "project" | "brick", namespace: string, name: stri
   if (view === "table") {
     q.set("vue", "tableau");
   }
-  const base = `/graphe/${kind === "brick" ? "briques/" : ""}${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
+  const base =
+    kind === "workspace"
+      ? `/graphe/workspaces/${encodeURIComponent(name)}`
+      : `/graphe/${kind === "brick" ? "briques/" : ""}${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
   const query = q.toString();
   return query === "" ? base : `${base}?${query}`;
 }

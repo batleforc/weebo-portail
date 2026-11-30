@@ -2,7 +2,7 @@
 
 | Field       | Value                                                        |
 | ----------- | ------------------------------------------------------------ |
-| Status      | Accepted (2026-11-30, décisions 2 à 4)                        |
+| Status      | Implemented (2026-11-30 ; phases 1 et 2 : `da2388f` et le commit de la phase 2) |
 | Short       | Briques et workspaces dans le graphe                          |
 | Settles     | Comment une brique dit ce qu'elle utilise, et comment les workspaces de la personne entrent dans le graphe (Eclipse Che → workspace → BatleHub) |
 | Author      | Max Batleforc                                                 |
@@ -549,3 +549,46 @@ Aucune.
 | R3 | weebo-si-hardening `docs/bricks/registry-config.md` (« … copied into every workspace namespace of a team », miroir BatleHub) ; `crates/weebo-si-registry-config-adapters/tests/registry_envtest.rs:262-271` (la copie porte `controller.devfile.io/mount-to-devworkspace: "true"` et `hardening.weebo.io/managed-by: weebo-si-operator`) | weebo-si-hardening `20615b2` | §1, §2, §4.2, §15 |
 | R4 | Choix de l'exploitant, session du 2026-11-30 (« Vraie fonctionnalité (RFC) ») | 2026-11-30 | §15 |
 | R5 | Décisions de l'exploitant, session du 2026-11-30 (« on prend tes reco ») | 2026-11-30 | §15 |
+
+---
+
+## 18. Revision against the tree (2026-11-30)
+
+Phase 1 `da2388f`, phase 2 dans le commit qui ajoute cette section.
+
+**Écarts avec le texte**
+
+- **Avertissements d'une brique (§4.3)** : pas de condition
+  `RelationInvalid` sur la `Resource` ; les références écartées vont dans
+  `ResourceSpec.relationWarnings` (8 au plus, 256 caractères). La status
+  d'une brique est écrite par la passe Build, qui la remplace entière : deux
+  écrivains se seraient effacés. La fiche de la brique les montre parmi ses
+  avertissements, comme prévu.
+- **`host_brick`, `mirror_brick` (§6.3)** : rendus par
+  `GET /api/v1/me/workspaces` (`WorkspaceList`), pas par `GET /api/v1/me` :
+  le graphe lit cette liste de toute façon. Le chart les expose
+  (`portal.dashboard.hostBrick`, `mirrorBrick`, vides par défaut).
+- **Le lien « miroir »** : la ConfigMap est lue par
+  `list_metadata` (métadonnées seules, jamais le contenu), décision 3.
+- **Revue RGAA** : le groupe « Mes workspaces » se dit en workspaces
+  (« 3 workspaces · 1 à traiter ») et son lien « ouvrir vos workspaces ».
+- **Facette `angos`** : le lien « image » compare le chemin de l'image sans
+  l'hôte du registre (`registry.internal:5000/weebo/x` → `weebo/x`) au nom
+  de la facette, sans casse.
+
+**Preuve (§6.P)** : observée par les suites automatisées et le stub
+(Che → workspaces, workspace → image, BatleHub). **Pas encore observée** sur
+un cluster : la §6.P.7 (le jeton d'une personne liste les ConfigMap de son
+namespace, et aucune autre feature du durcissement ne pose la même paire de
+labels) reste à faire au premier déploiement.
+
+**Menaces (§7.1)** : T1 `workspace_edges_are_the_viewers_only`
+(`ui/src/ProjectsPage.test.ts`) et la lecture dans le seul namespace du
+jeton (`portal-http/tests/workspaces_reads.rs`) ; T2
+`hostile_brick_annotation_is_bounded` (`domain/src/lib.rs`) et la cible de
+fuzz `descriptor` étendue à l'annotation ; T4 la requête bornée
+(`limit=1`, sélecteur) dans `workspaces_reads.rs` ; T6
+`the_image_is_a_bounded_repository` (`portal-http/src/dashboard/tests.rs`) ;
+T3 et T5 acceptés.
+
+**Supply chain (§8)** : aucune dépendance ajoutée.

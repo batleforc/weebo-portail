@@ -17,7 +17,7 @@ Statuts : `Draft`, `In review`, `Accepted`, `Implemented`, `Rejected`,
 | [0013](0013-agencement.md) | Agencement : retrouver ses objets | Accepted (phases 1 à 3 livrées) |
 | [0014](0014-relations-et-graphe.md) | Relations entre composants, graphe et détection en profondeur | Accepted (livrée en v0.5.0 et v0.6.0) ; page Graphe revue par la 0015 |
 | [0015](0015-graphe-a-l-echelle-et-adresses.md) | Un graphe qui tient à l'échelle, et des adresses réelles | Implemented |
-| [0016](0016-briques-et-workspaces-dans-le-graphe.md) | Les liens entre briques, et les workspaces dans le graphe | Accepted |
+| [0016](0016-briques-et-workspaces-dans-le-graphe.md) | Les liens entre briques, et les workspaces dans le graphe | Implemented |
 
 Les numéros continuent ceux de
 [weebo-si](https://github.com/batleforc/weebo-si), où ces trois RFC ont été

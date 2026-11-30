@@ -44,6 +44,9 @@ const ok = (name: string, reason: string): ProjectCheck => ({ name, value: "ok",
 function ws(name: string, over: Partial<Workspace> = {}): Workspace {
   return {
     name,
+    // RFC 0016: the dev image, and the mirror the hardening mounted.
+    image: "registry.weebo.poc/weebo/weebodevimage",
+    mirror: true,
     phase: "Running",
     state: "running",
     since: "2026-11-29T08:12:00Z",
@@ -79,7 +82,7 @@ const workspaces: Workspace[] = [
   }),
 ];
 
-export const workspaceList: WorkspaceList = { namespace: "dev-ws-max", cheUrl: CHE, items: workspaces, truncated: false };
+export const workspaceList: WorkspaceList = { namespace: "dev-ws-max", cheUrl: CHE, items: workspaces, truncated: false, hostBrick: "che", mirrorBrick: "batlehub" };
 
 export function workspaceDetail(name: string): WorkspaceDetail | undefined {
   const workspace = workspaces.find((w) => w.name === name);
@@ -157,7 +160,7 @@ export const projects: ProjectPage = {
       // RFC 0014: one brick, one unresolved reference.
       descriptorName: "WeeboDevImage",
       system: "weebo-dev",
-      facets: [{ source: "argocd", name: "weebodevimage" }],
+      facets: [{ source: "argocd", name: "weebodevimage" }, { source: "angos", name: "weebo/weebodevimage" }],
       relations: [
         { type: "dependsOn", kind: "resource", name: "forgejo" },
         { type: "dependsOn", kind: "component", name: "weebo-base" },

@@ -27,6 +27,7 @@ const CHE = "https://cde.dev.weebo.poc";
 function ws(name: string, over: Partial<Workspace> = {}): Workspace {
   return {
     name,
+    mirror: false,
     phase: "Running",
     state: "running",
     since: "2026-11-29T09:00:00Z",

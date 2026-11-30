@@ -9,6 +9,8 @@ fn dash() -> Dashboard {
         dormant_after: "30d".into(),
         volume_watch: 0.85,
         log_tail_lines: 200,
+        host_brick: None,
+        mirror_brick: None,
     };
     Dashboard::from_config(Some(&config)).unwrap().unwrap()
 }
@@ -44,6 +46,8 @@ fn off_unless_enabled() {
         dormant_after: "30d".into(),
         volume_watch: 0.85,
         log_tail_lines: 200,
+        host_brick: None,
+        mirror_brick: None,
     };
     assert!(Dashboard::from_config(Some(&config)).unwrap().is_none());
     config.enabled = true;
@@ -477,4 +481,24 @@ fn workspace_volume_watches_past_the_threshold_and_is_unknown_without_reading() 
             .quota
             .is_none()
     );
+}
+
+/// RFC 0016 T6: the image of the first container, without tag nor digest,
+/// bounded, never a control character; no container, no image.
+#[test]
+fn the_image_is_a_bounded_repository() {
+    let t = |image: &str| serde_json::json!({ "components": [{ "name": "a", "volume": {} }, { "name": "b", "container": { "image": image } }] });
+    assert_eq!(
+        image_repo(&t("registry.internal/weebo/weebodevimage:1.2")).as_deref(),
+        Some("registry.internal/weebo/weebodevimage")
+    );
+    assert_eq!(
+        image_repo(&t("host:5000/a/b@sha256:00")).as_deref(),
+        Some("host:5000/a/b")
+    );
+    assert_eq!(image_repo(&t("rust")).as_deref(), Some("rust"));
+    assert_eq!(image_repo(&t(&"x".repeat(600))), None);
+    assert_eq!(image_repo(&t("a/b\nc")), None);
+    assert_eq!(image_repo(&serde_json::json!({ "components": [] })), None);
+    assert_eq!(image_repo(&serde_json::json!(null)), None);
 }

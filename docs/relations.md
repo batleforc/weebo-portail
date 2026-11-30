@@ -86,6 +86,24 @@ dans »).
 - Une référence `component:` d'une brique doit nommer sa team : une brique
   n'en a pas.
 
+## Les workspaces dans le graphe (RFC 0016 phase 2)
+
+- Seulement les workspaces de la personne, lus avec son jeton
+  (`GET /api/v1/me/workspaces`), et seulement quand le tableau de bord est
+  allumé : aucun graphe ne montre ceux d'une autre.
+- Trois liens par workspace, en pointillé (connus, pas déclarés) :
+  **hébergé par** `features.dashboard.host_brick` (chart
+  `portal.dashboard.hostBrick`), **image** vers le projet dont une facette
+  `angos` porte le dépôt de l'image du premier conteneur du devfile
+  (`Workspace.image`, sans étiquette ni condensat), **miroir de paquets**
+  vers `mirror_brick` quand le namespace porte une ConfigMap montée par le
+  durcissement (`hardening.weebo.io/managed-by=weebo-si-operator` et
+  `controller.devfile.io/mount-to-devworkspace=true`, `limit=1`, présence
+  seule ; sans le droit : pas de lien).
+- Vue d'ensemble : un groupe « Mes workspaces » ; vue centrée :
+  `/graphe/workspaces/<nom>` ; la fiche d'un workspace a « Voir le graphe »,
+  celle d'une brique liste les workspaces parmi « Utilisé par ».
+
 ## Compatibilité
 
 `RelationType`, `RelationKind` et `TechSource` ont une valeur `Unknown`

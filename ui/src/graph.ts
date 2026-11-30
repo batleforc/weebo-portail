@@ -5,19 +5,20 @@
 // always say the same thing, and none of it asks anything of the network.
 import { needsAttention } from "./bricks";
 import { buildMark, codeMark, deployMark, isMine, type Mark } from "./catalogue";
-import type { Brick, ProjectSummary } from "./client";
+import type { Brick, ProjectSummary, Workspace, WorkspaceState } from "./client";
 import { messages } from "./messages";
-import { type Declarer, type Edge, declared, isBrick } from "./relations";
-import { brickHref, egoHref, graphHref, projectHref, type GraphBy } from "./route";
+import { type Declarer, type Edge, declared, isBrick, isWorkspace } from "./relations";
+import { brickHref, egoHref, graphHref, projectHref, workspaceHref, workspacesHref, type GraphBy } from "./route";
 
 /** Most nodes per column of the centred view (RFC 0015 decision 4). */
 export const MAX_SIDE = 24;
 
-export type Nature = "project" | "brick" | "source" | "group";
+export type Nature = "project" | "brick" | "source" | "group" | "workspace";
 /** A node's state: `todo` and `watch` ask for something, `none` was not judged. */
 export type State = "todo" | "watch" | "ok" | "none" | "refused";
 
-export type GraphNode = { key: string; label: string; nature: Nature; state: State; href?: string | undefined };
+/** `word`: a state said in its own words (a workspace's « actif »), else the state's. */
+export type GraphNode = { key: string; label: string; nature: Nature; state: State; href?: string | undefined; word?: string };
 
 const WORST: readonly Mark[] = ["todo", "watch", "ok"];
 const RANK: Record<State | "unresolved", number> = { refused: 0, todo: 1, watch: 2, unresolved: 3, none: 4, ok: 5 };
@@ -44,13 +45,29 @@ function brickNode(b: Brick): GraphNode {
   return { key: `b:${b.namespace}/${b.name}`, label: b.title, nature: "brick", state: needsAttention(b) ? "watch" : "ok", href: brickHref(b.namespace, b.name) };
 }
 
-/** Who declares an edge, as a node: a project, or a brick (RFC 0016). */
+/** The key of the overview's « Mes workspaces » group. */
+export const WORKSPACES_GROUP = "g:@workspaces";
+
+/** A workspace's state as the graph colours it; its word stays the dashboard's. */
+const WORKSPACE_STATE: Record<WorkspaceState, State> = { failed: "todo", starting: "watch", stopping: "watch", running: "ok", stopped: "none", unknown: "none" };
+
+function workspaceNode(w: Workspace): GraphNode {
+  return { key: `w:${w.name}`, label: w.name, nature: "workspace", state: WORKSPACE_STATE[w.state], word: messages.dashboard.state[w.state], href: workspaceHref(w.name) };
+}
+
+/** Who declares an edge, as a node: a project, a brick or a workspace (RFC 0016). */
 function declarerNode(d: Declarer): GraphNode {
+  if (isWorkspace(d)) {
+    return workspaceNode(d);
+  }
   return isBrick(d) ? brickNode(d) : projectNode(d);
 }
 
-/** A declarer's name in words: a project as `projectLabel`, a brick by its title. */
+/** A declarer's name in words: a project as `projectLabel`, a brick by its title, a workspace by its name. */
 export function declarerLabel(d: Declarer): string {
+  if (isWorkspace(d)) {
+    return d.name;
+  }
   return isBrick(d) ? d.title : projectLabel(d);
 }
 
@@ -134,16 +151,32 @@ export function overview(projects: readonly ProjectSummary[], edges: readonly Ed
   }
   const counted = new Map<string, { from: number; to: number; count: number; declared: boolean }>();
   let unresolved = 0;
+  // The viewer's workspaces as one group, counted and said in their own
+  // words (never « projets »), the worst state first: it leads to their list.
+  const mine = [...new Set(edges.map((e) => e.from).filter(isWorkspace))];
+  const states = mine.map((w) => WORKSPACE_STATE[w.state]);
+  const action = states.filter((x) => RANK[x] < RANK.unresolved).length;
+  const workspacesGroup = (): GroupNode => ({
+    key: WORKSPACES_GROUP,
+    label: messages.graph.myWorkspaces,
+    nature: "group",
+    state: worst(states),
+    word: messages.graph.workspacesDetail(mine.length, action),
+    projects: mine.length,
+    internal: 0,
+    action,
+    href: workspacesHref(),
+  });
   const brickNodeOf = (b: Brick): number => add({ ...brickNode(b), href: egoHref("brick", b.namespace, b.name), projects: 0, internal: 0, action: 0 });
   for (const e of edges) {
-    // A brick that declares is its own node; a project, its group.
-    const from = isBrick(e.from) ? brickNodeOf(e.from) : add(groupNode(groupOf(e.from, by)));
+    // A brick that declares is its own node; a project, its group; a workspace, « Mes workspaces ».
+    const from = isWorkspace(e.from) ? add(workspacesGroup()) : isBrick(e.from) ? brickNodeOf(e.from) : add(groupNode(groupOf(e.from, by)));
     const t = targetNode(e);
     if (t === undefined) {
       unresolved += 1;
       continue;
     }
-    if (!isBrick(e.from) && e.target.kind === "project" && groupOf(e.target.project, by) === groupOf(e.from, by)) {
+    if (!isBrick(e.from) && !isWorkspace(e.from) && e.target.kind === "project" && groupOf(e.target.project, by) === groupOf(e.from, by)) {
       const n = nodes[from];
       if (n !== undefined) {
         n.internal += 1;
@@ -179,7 +212,19 @@ export type Ego = {
 };
 
 /** What a centred view is about: a listed project, or a read brick. */
-export type Centre = { kind: "project"; project: ProjectSummary } | { kind: "brick"; brick: Brick };
+export type Centre = { kind: "project"; project: ProjectSummary } | { kind: "brick"; brick: Brick } | { kind: "workspace"; workspace: Workspace };
+
+/** The object a centre stands for, as the lists hold it. */
+function centreOf(c: Centre): Declarer {
+  switch (c.kind) {
+    case "project":
+      return c.project;
+    case "brick":
+      return c.brick;
+    case "workspace":
+      return c.workspace;
+  }
+}
 
 /** The first `MAX_SIDE` by state then name, and how many are left out. */
 function bounded(found: Map<string, GraphNode>): { nodes: GraphNode[]; more: number } {
@@ -193,8 +238,8 @@ function bounded(found: Map<string, GraphNode>): { nodes: GraphNode[]; more: num
  * A breadth-first walk over the edges already resolved: linear, no request.
  */
 export function ego(centre: Centre, edges: readonly Edge[], depth: 1 | 2): Ego {
-  const c = centre.kind === "project" ? projectNode(centre.project) : brickNode(centre.brick);
-  const centreNode: GraphNode = { ...c, href: centre.kind === "project" ? projectHref(centre.project.namespace, centre.project.name) : c.href };
+  // The centre opens its card: the node's own link.
+  const centreNode = declarerNode(centreOf(centre));
   const placed = new Set<string>([centreNode.key]);
   const links: Ego["links"] = [];
   const columns: Column[] = [];
@@ -240,12 +285,15 @@ export function ego(centre: Centre, edges: readonly Edge[], depth: 1 | 2): Ego {
     centre: centreNode,
     columns: columns.sort((a, b) => order(a) - order(b)),
     links,
-    unresolved: edges.filter((e) => e.from === (centre.kind === "project" ? centre.project : centre.brick) && e.target.kind === "unresolved"),
+    unresolved: edges.filter((e) => e.from === centreOf(centre) && e.target.kind === "unresolved"),
   };
 }
 
 /** A neighbour's link recentres on it. */
 function egoOf(d: Declarer): string {
+  if (isWorkspace(d)) {
+    return egoHref("workspace", "", d.name);
+  }
   return egoHref(isBrick(d) ? "brick" : "project", d.namespace, d.name);
 }
 
@@ -259,20 +307,25 @@ function egoOfTarget(e: Edge): string | undefined {
 
 /** Whether an edge touches the centre: the table of a centred view. */
 export function touchesCentre(e: Edge, centre: Centre): boolean {
-  return centre.kind === "project"
-    ? e.from === centre.project || (e.target.kind === "project" && e.target.project === centre.project)
-    : e.from === centre.brick || (e.target.kind === "brick" && e.target.brick.namespace === centre.brick.namespace && e.target.brick.name === centre.brick.name);
+  const c = centreOf(centre);
+  if (e.from === c) {
+    return true;
+  }
+  return (e.target.kind === "project" && e.target.project === c) || (e.target.kind === "brick" && isBrick(c) && e.target.brick.namespace === c.namespace && e.target.brick.name === c.name);
 }
 
 /** Whether an edge touches a group of the overview: its declarer, or a project it leads to. */
 export function touchesGroup(e: Edge, by: GraphBy, group: string): boolean {
-  return (!isBrick(e.from) && groupOf(e.from, by) === group) || (e.target.kind === "project" && groupOf(e.target.project, by) === group);
+  return (!isBrick(e.from) && !isWorkspace(e.from) && groupOf(e.from, by) === group) || (e.target.kind === "project" && groupOf(e.target.project, by) === group);
 }
 
 // --- Words ------------------------------------------------------------------
 
 /** A node's state in words: a project's, or a brick's. */
 export function stateWord(n: GraphNode): string {
+  if (n.word !== undefined) {
+    return n.word;
+  }
   return (n.nature === "brick" || n.nature === "source" ? messages.graph.brickStates : messages.graph.states)[n.state];
 }
 

@@ -59,6 +59,8 @@ pub fn dashboard() -> portal_http::dashboard::Dashboard {
         dormant_after: "30d".into(),
         volume_watch: 0.85,
         log_tail_lines: 200,
+        host_brick: None,
+        mirror_brick: None,
     };
     portal_http::dashboard::Dashboard::from_config(Some(&config))
         .unwrap()

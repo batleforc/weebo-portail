@@ -50,13 +50,24 @@ fn recorder(seen: Seen) -> kube::Client {
                     "metadata": { "name": "catalog-index", "namespace": "catalog-public" },
                     "data": { "teamNamespaces": "[]", "heartbeat": beat, "resyncSeconds": "600" }
                 })
+            } else if path == "/api/v1/namespaces/dev-ws-max/configmaps" {
+                // RFC 0016: one copy mounted by the hardening, its metadata only.
+                serde_json::json!({
+                    "apiVersion": "meta.k8s.io/v1", "kind": "PartialObjectMetadataList",
+                    "metadata": {},
+                    "items": [{ "apiVersion": "meta.k8s.io/v1", "kind": "PartialObjectMetadata",
+                                "metadata": { "name": "registry-npmrc", "namespace": "dev-ws-max" } }]
+                })
             } else if path.ends_with("/devworkspaces") {
                 serde_json::json!({
                     "apiVersion": "workspace.devfile.io/v1alpha2", "kind": "DevWorkspaceList",
                     "metadata": {},
                     "items": [{ "apiVersion": "workspace.devfile.io/v1alpha2", "kind": "DevWorkspace",
                                 "metadata": { "name": "mine", "namespace": "dev-ws-max" },
-                                "spec": { "started": false }, "status": { "phase": "Stopped" } }]
+                                "spec": { "started": false, "template": { "components": [
+                                    { "name": "tools", "container": {
+                                        "image": "registry.internal:5000/weebo/weebodevimage:1.2@sha256:0123" } }] } },
+                                "status": { "phase": "Stopped" } }]
                 })
             } else {
                 serde_json::json!({ "apiVersion": "v1", "kind": "EventList", "metadata": {}, "items": [] })
@@ -84,6 +95,12 @@ async fn the_workspace_routes_send_gets_in_the_viewers_namespace_only() {
     assert_eq!(list["namespace"], "dev-ws-max");
     assert_eq!(list["items"][0]["name"], "mine");
     assert_eq!(list["items"][0]["volume"]["percent"], 93);
+    // RFC 0016: the image without tag nor digest (a port is no tag), and the mirror.
+    assert_eq!(
+        list["items"][0]["image"],
+        "registry.internal:5000/weebo/weebodevimage"
+    );
+    assert_eq!(list["items"][0]["mirror"], true);
     assert_eq!(
         portal
             .get("/api/v1/me/workspaces/mine", Some(&max))
@@ -116,9 +133,18 @@ async fn the_workspace_routes_send_gets_in_the_viewers_namespace_only() {
                 || path == "/api/v1/namespaces/dev-ws-max/events"
                 || path
                     == "/apis/catalog.weebo.io/v1alpha1/namespaces/dev-ws-max/workspaceusages/usage"
-                || path == "/api/v1/namespaces/catalog-public/configmaps/catalog-index",
+                || path == "/api/v1/namespaces/catalog-public/configmaps/catalog-index"
+                || path == "/api/v1/namespaces/dev-ws-max/configmaps",
             "{uri}"
         );
+        // RFC 0016 T4: one object at most, chosen by the apiserver by labels.
+        if path == "/api/v1/namespaces/dev-ws-max/configmaps" {
+            assert!(uri.contains("limit=1"), "{uri}");
+            assert!(
+                uri.contains("labelSelector=hardening.weebo.io%2Fmanaged-by%3Dweebo-si-operator%2Ccontroller.devfile.io%2Fmount-to-devworkspace%3Dtrue"),
+                "{uri}"
+            );
+        }
     }
 
     // A username that gives no DNS label: an empty block, nothing sent.

@@ -263,6 +263,10 @@ const EVENT_PAGE: u32 = 250;
 /// ```
 pub struct WorkspaceClient(kube::Client);
 
+/// The hardening's own objects, mounted by Che in every workspace
+/// (weebo-si-hardening `registry_envtest.rs`, RFC 0016 [R3]).
+pub const MOUNTED_CONFIG: &str = "hardening.weebo.io/managed-by=weebo-si-operator,controller.devfile.io/mount-to-devworkspace=true";
+
 impl WorkspaceClient {
     pub fn for_viewer(source: &dyn ClientSource, viewer: &Viewer) -> Result<Self, ClientError> {
         source.client_for(viewer).map(Self)
@@ -283,6 +287,18 @@ impl WorkspaceClient {
         Api::<Event>::namespaced(self.0.clone(), namespace)
             .list(&ListParams::default().limit(EVENT_PAGE))
             .await
+    }
+
+    /// RFC 0016 §4.2: whether `namespace` holds a configuration the
+    /// hardening mounts in its workspaces (`registry-config`'s copies carry
+    /// both labels). One object at most, its presence only: never its
+    /// content (T4).
+    pub async fn has_mounted_config(&self, namespace: &str) -> Result<bool, kube::Error> {
+        let list =
+            Api::<k8s_openapi::api::core::v1::ConfigMap>::namespaced(self.0.clone(), namespace)
+                .list_metadata(&ListParams::default().labels(MOUNTED_CONFIG).limit(1))
+                .await?;
+        Ok(!list.items.is_empty())
     }
 
     /// The `WorkspaceUsage` of `namespace` (RFC 0009 §6.2), written by the

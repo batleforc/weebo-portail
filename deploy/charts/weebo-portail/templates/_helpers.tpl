@@ -158,6 +158,12 @@ che_url = {{ .cheUrl | quote }}
 dormant_after = {{ .dormantAfter | quote }}
 volume_watch = {{ .volumeWatch }}
 log_tail_lines = {{ .logTailLines | int }}
+{{- with .hostBrick }}
+host_brick = {{ . | quote }}
+{{- end }}
+{{- with .mirrorBrick }}
+mirror_brick = {{ . | quote }}
+{{- end }}
 {{- end }}
 {{- with .Values.portal.daily }}
 {{- if or .message .memes }}

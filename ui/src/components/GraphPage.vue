@@ -6,8 +6,8 @@
 // complete representation (RGAA). Names are text, never markup (T7); every
 // href comes from a listed project or brick, or from `route.ts`.
 import { computed } from "vue";
-import type { Brick, ProjectSummary } from "../client";
-import { type GroupNode, overview, declarerLabel, relationWord, rowsOf, stateWord, touchesGroup } from "../graph";
+import type { Brick, ProjectSummary, WorkspaceList } from "../client";
+import { type GroupNode, WORKSPACES_GROUP, overview, declarerLabel, relationWord, rowsOf, stateWord, touchesGroup } from "../graph";
 import { layout } from "../layout";
 import { messages } from "../messages";
 import { resolve } from "../relations";
@@ -25,10 +25,12 @@ const props = defineProps<{
   by: GraphBy;
   /** The Tableau view of one group. */
   group?: string | undefined;
+  /** RFC 0016: the viewer's workspaces, when the dashboard is on. */
+  workspaces?: WorkspaceList | undefined;
 }>();
 const t = messages.graph;
 
-const edges = computed(() => resolve(props.projects, props.bricks));
+const edges = computed(() => resolve(props.projects, props.bricks, props.workspaces));
 const ov = computed(() => overview(props.projects, edges.value, props.by));
 const groups = computed(() => ov.value.nodes.filter((n) => n.nature === "group").length);
 const rows = computed(() => {
@@ -42,6 +44,9 @@ function label(n: GroupNode): string {
 }
 
 function detail(n: GroupNode): string {
+  if (n.word !== undefined) {
+    return n.word;
+  }
   return n.nature === "group" ? `${t.groupDetail(n.projects, n.internal)} · ${t.groupAction(n.action)}` : `${t.nature[n.nature]} · ${stateWord(n)}`;
 }
 
@@ -204,7 +209,7 @@ function pickBy(event: Event): void {
           :class="[p.n.nature, p.n.state]"
           :href="p.n.href"
           :role="p.n.href ? undefined : 'img'"
-          :aria-label="t.nodeLabel(label(p.n), t.nature[p.n.nature], detail(p.n), p.n.href ? (p.n.nature === 'group' ? t.openTable : t.recentre) : undefined)"
+          :aria-label="t.nodeLabel(label(p.n), t.nature[p.n.nature], detail(p.n), p.n.href ? (p.n.key === WORKSPACES_GROUP ? t.openWorkspaces : p.n.nature === 'group' ? t.openTable : t.recentre) : undefined)"
         >
           <rect
             :x="p.x"

@@ -1,6 +1,6 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { Brick, BrickPage, Me, Project, ProjectPage, ProjectSummary, TeamTodo } from "./client";
+import type { Brick, BrickPage, Me, WorkspaceList, Project, ProjectPage, ProjectSummary, TeamTodo } from "./client";
 import type { Result } from "./api";
 
 const api = vi.hoisted(() => ({
@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   fetchProjects: vi.fn<() => Promise<Result<ProjectPage>>>(),
   fetchProject: vi.fn<(ns: string, name: string) => Promise<Result<Project>>>(),
   fetchTeamTodo: vi.fn<(team: string) => Promise<Result<TeamTodo>>>(),
+  fetchWorkspaces: vi.fn<() => Promise<Result<WorkspaceList>>>(),
   signOut: vi.fn<() => Promise<void>>(),
 }));
 vi.mock("./api", () => api);
@@ -511,4 +512,27 @@ test("RFC 0015: nothing to show says so; unreadable bricks are said", async () =
   expect(wrapper.text()).toContain("Briques illisibles");
   wrapper = await at("/graphe/team-weebo/lonely");
   expect(wrapper.text()).toContain("lonely n'utilise rien et n'est utilisé par aucun projet que vous lisez.");
+});
+
+test("workspace_edges_are_the_viewers_only (RFC 0016 T1): without the dashboard, no workspace is read nor drawn; with it, only the viewer's list, and another name is not found", async () => {
+  graphLists();
+  const off = await at("/graphe/briques/catalog-public/forgejo");
+  expect(api.fetchWorkspaces).not.toHaveBeenCalled();
+  expect(off.findAll("svg a.n.workspace")).toHaveLength(0);
+  graphLists();
+  api.fetchMe.mockResolvedValue({ ok: true, value: { ...me, dashboard: true } });
+  api.fetchWorkspaces.mockResolvedValue({
+    ok: true,
+    value: {
+      namespace: "dev-ws-max",
+      cheUrl: "https://cde.example",
+      truncated: false,
+      hostBrick: "forgejo",
+      items: [{ name: "mine", phase: "Running", state: "running", since: null, message: null, checks: [], diagnostics: [], open: { kind: "ide", url: "https://cde.example" }, mirror: false }],
+    },
+  });
+  const on = await at("/graphe/briques/catalog-public/forgejo");
+  expect(on.findAll("svg a.n.workspace").map((a) => a.attributes("aria-label"))).toEqual(["mine, workspace, En marche, recentrer, utilisé par"]);
+  const theirs = await at("/graphe/workspaces/theirs");
+  expect(theirs.get("main .panel").text()).toContain("Ce workspace n'est pas parmi les vôtres.");
 });

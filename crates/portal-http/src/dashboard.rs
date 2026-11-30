@@ -90,6 +90,9 @@ pub struct Dashboard {
     volume_watch: f64,
     /// The lines of a clone log read (§4.3: 1 to 1 000).
     log_tail_lines: u32,
+    /// RFC 0016: the bricks that host the workspaces and mirror their packages.
+    host_brick: Option<String>,
+    mirror_brick: Option<String>,
 }
 
 /// What the portal knows of a namespace's volumes and quotas (RFC 0009
@@ -138,7 +141,17 @@ impl Dashboard {
             dormant_after: c.dormant_after()?,
             volume_watch: c.volume_watch,
             log_tail_lines: c.log_tail_lines,
+            host_brick: c.host_brick.clone(),
+            mirror_brick: c.mirror_brick.clone(),
         }))
+    }
+
+    pub fn host_brick(&self) -> Option<&str> {
+        self.host_brick.as_deref()
+    }
+
+    pub fn mirror_brick(&self) -> Option<&str> {
+        self.mirror_brick.as_deref()
     }
 
     pub fn log_tail_lines(&self) -> u32 {
@@ -223,6 +236,8 @@ impl Dashboard {
             diagnostics: diagnostics(message.as_deref(), &own),
             message,
             open: self.open_link(dw, namespace),
+            image: image_repo(&dw.spec.template),
+            mirror: false,
         }
     }
 
@@ -357,6 +372,31 @@ pub enum DiagnosticSource {
     Event,
 }
 
+/// Longest image kept (RFC 0016 T6).
+const MAX_IMAGE: usize = 512;
+
+/// The image of the first container of a flattened devfile, without its
+/// tag nor its digest: what a project publishes (RFC 0016 §4.2). Text only,
+/// bounded, never a link (T6).
+pub fn image_repo(template: &serde_json::Value) -> Option<String> {
+    let image = template
+        .get("components")?
+        .as_array()?
+        .iter()
+        .find_map(|c| c.get("container")?.get("image")?.as_str())?;
+    let image = image.split('@').next().unwrap_or(image);
+    // A tag follows the last `:` of the last segment, never a port's.
+    let (head, last) = image.rsplit_once('/').unwrap_or(("", image));
+    let last = last.split(':').next().unwrap_or(last);
+    let repo = if head.is_empty() {
+        last.to_owned()
+    } else {
+        format!("{head}/{last}")
+    };
+    (!repo.is_empty() && repo.len() <= MAX_IMAGE && !repo.contains(char::is_control))
+        .then_some(repo)
+}
+
 /// A named failure: the page says its sentence **above** `raw`, never in
 /// its place (§4.2). It triggers nothing (threat T6).
 #[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
@@ -390,6 +430,13 @@ pub struct Workspace {
     pub volume: Option<WorkspaceVolume>,
     pub diagnostics: Vec<Diagnostic>,
     pub open: OpenLink,
+    /// RFC 0016 §4.4: the image of its first container, without tag nor
+    /// digest (`registry.internal/weebo/weebodevimage`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    /// Its namespace holds the configuration the hardening mounts in every
+    /// workspace (`registry-config`): its packages come from the mirror.
+    pub mirror: bool,
 }
 
 /// A workspace's volume (RFC 0009 §6.2): Longhorn's allocated blocks, an

@@ -39,6 +39,12 @@ pub struct WorkspaceList {
     pub items: Vec<Workspace>,
     /// More than one page (100) of workspaces.
     pub truncated: bool,
+    /// RFC 0016: the bricks the graph links every workspace to; absent
+    /// when not configured.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host_brick: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mirror_brick: Option<String>,
 }
 
 fn dashboard(state: &AppState) -> Result<&Dashboard, ApiError> {
@@ -62,6 +68,8 @@ struct Read {
     truncated: bool,
     events: Vec<Event>,
     usage: Usage,
+    /// RFC 0016: the hardening's mounted configuration is there.
+    mirror: bool,
 }
 
 /// The workspaces, the 50 most recent events and the `WorkspaceUsage` of
@@ -73,12 +81,15 @@ struct Read {
 async fn read(state: &AppState, viewer: &Viewer, namespace: &str) -> Result<Read, ApiError> {
     let client = client(state, viewer)?;
     let catalog = crate::routes::projects::client(state, viewer)?;
-    let (workspaces, events, usage, index) = tokio::join!(
+    let (workspaces, events, usage, index, mounted) = tokio::join!(
         client.list_devworkspaces(namespace),
         client.list_events(namespace),
         client.get_usage(namespace),
-        read_index(&catalog, &state.public_namespace)
+        read_index(&catalog, &state.public_namespace),
+        client.has_mounted_config(namespace)
     );
+    // RFC 0016 decision 3: no right, or no answer, is no link; never an error.
+    let mirror = mounted.unwrap_or(false);
     let (items, truncated) = match workspaces {
         Ok(list) => {
             let more = list.metadata.continue_.is_some_and(|c| !c.is_empty());
@@ -112,6 +123,7 @@ async fn read(state: &AppState, viewer: &Viewer, namespace: &str) -> Result<Read
         truncated,
         events,
         usage,
+        mirror,
     })
 }
 
@@ -140,6 +152,8 @@ pub async fn list_workspaces(
             che_url,
             items: Vec::new(),
             truncated: false,
+            host_brick: dash.host_brick().map(str::to_owned),
+            mirror_brick: dash.mirror_brick().map(str::to_owned),
         }));
     };
     let read = read(&state, &viewer, &namespace).await?;
@@ -148,7 +162,11 @@ pub async fn list_workspaces(
     let mut items: Vec<Workspace> = read
         .items
         .iter()
-        .map(|dw| dash.summary(dw, &namespace, &read.events, &read.usage, now))
+        .map(|dw| {
+            let mut w = dash.summary(dw, &namespace, &read.events, &read.usage, now);
+            w.mirror = read.mirror;
+            w
+        })
         .collect();
     items.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(Json(WorkspaceList {
@@ -156,6 +174,8 @@ pub async fn list_workspaces(
         che_url,
         items,
         truncated,
+        host_brick: dash.host_brick().map(str::to_owned),
+        mirror_brick: dash.mirror_brick().map(str::to_owned),
     }))
 }
 

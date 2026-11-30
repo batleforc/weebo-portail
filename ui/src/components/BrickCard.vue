@@ -6,7 +6,7 @@
 // apiserver let the viewer read them (its owner, decision R5): otherwise
 // they say « Réservé ».
 import { computed, nextTick } from "vue";
-import type { Brick, BrickDetail, ProjectSummary } from "../client";
+import type { Brick, BrickDetail, ProjectSummary, WorkspaceList } from "../client";
 import { needsAttention, safeHref } from "../bricks";
 import { markOf } from "../catalogue";
 import { messages } from "../messages";
@@ -18,7 +18,7 @@ import RelatedUses from "./RelatedUses.vue";
 import StateMatrix from "./StateMatrix.vue";
 
 // RFC 0016: the lists the session already read, to resolve relations against.
-const props = defineProps<{ detail: BrickDetail; projects?: readonly ProjectSummary[] | undefined; bricks?: readonly Brick[] | undefined }>();
+const props = defineProps<{ detail: BrickDetail; projects?: readonly ProjectSummary[] | undefined; bricks?: readonly Brick[] | undefined; workspaces?: WorkspaceList | undefined }>();
 
 /** The bricks to resolve against, this one as its card read it (with its relations). */
 const known = computed((): Brick[] => [
@@ -150,6 +150,7 @@ const band = computed((): Cell[] => {
       :self="detail.brick"
       :projects="projects ?? []"
       :bricks="known"
+      :workspaces="workspaces"
     />
   </section>
 

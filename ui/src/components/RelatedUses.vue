@@ -8,8 +8,9 @@
 import { computed } from "vue";
 import type { Brick, ProjectSummary } from "../client";
 import { messages } from "../messages";
-import { type Declarer, type Edge, isBrick, resolve, usedBy, uses } from "../relations";
-import { brickHref, projectHref } from "../route";
+import type { WorkspaceList } from "../client";
+import { type Declarer, type Edge, isBrick, isWorkspace, resolve, usedBy, uses } from "../relations";
+import { brickHref, projectHref, workspaceHref } from "../route";
 
 const props = defineProps<{
   /** The card's object, as the lists hold it; absent: no slot. */
@@ -18,6 +19,8 @@ const props = defineProps<{
   team?: string | null | undefined;
   projects: readonly ProjectSummary[];
   bricks: readonly Brick[];
+  /** RFC 0016: the viewer's workspaces, among the users of a brick. */
+  workspaces?: WorkspaceList | undefined;
 }>();
 const t = messages.project;
 
@@ -25,7 +28,7 @@ const related = computed((): { uses: Edge[]; usedBy: Edge[] } => {
   if (props.self === undefined) {
     return { uses: [], usedBy: [] };
   }
-  const edges = resolve(props.projects, props.bricks);
+  const edges = resolve(props.projects, props.bricks, props.workspaces);
   return { uses: uses(props.self, edges), usedBy: usedBy(props.self, edges) };
 });
 
@@ -56,6 +59,9 @@ function useLine(e: Edge): Line {
 /** A project always as `team/name`, a brick by its title. */
 function usedByLine(e: Edge): Line {
   const d = e.from;
+  if (isWorkspace(d)) {
+    return { label: d.name, href: workspaceHref(d.name), nature: messages.graph.nature.workspace, relation: relationWord(e) };
+  }
   if (isBrick(d)) {
     return { label: d.title, href: brickHref(d.namespace, d.name), nature: t.natureBrick, relation: relationWord(e) };
   }

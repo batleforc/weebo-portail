@@ -23,6 +23,7 @@ const HOSTILE = "<script>alert(1)</script><img src=x onerror=alert(2)>";
 function ws(name: string, over: Partial<Workspace> = {}): Workspace {
   return {
     name,
+    mirror: false,
     phase: "Running",
     state: "running",
     since: null,

@@ -5,7 +5,7 @@
 // the centre opens its card. A centre the viewer does not list gives one
 // text whether it is absent or unreadable, and no request (T3).
 import { computed } from "vue";
-import type { Brick, ProjectSummary } from "../client";
+import type { Brick, ProjectSummary, WorkspaceList } from "../client";
 import { type Centre, type GraphNode, ego, declarerLabel, relationWord, rowsOf, stateWord, touchesCentre } from "../graph";
 import { messages } from "../messages";
 import { resolve } from "../relations";
@@ -18,11 +18,13 @@ const props = defineProps<{
   bricks: readonly Brick[];
   truncated: boolean;
   bricksUnread: boolean;
-  kind: "project" | "brick";
+  kind: "project" | "brick" | "workspace";
   namespace: string;
   name: string;
   depth: 1 | 2;
   view: GraphView;
+  /** RFC 0016: the viewer's workspaces, when the dashboard is on. */
+  workspaces?: WorkspaceList | undefined;
 }>();
 const t = messages.graph;
 
@@ -31,10 +33,15 @@ const centre = computed((): Centre | undefined => {
     const project = props.projects.find((p) => p.namespace === props.namespace && p.name === props.name);
     return project === undefined ? undefined : { kind: "project", project };
   }
+  if (props.kind === "workspace") {
+    // Only the viewer's own list: another's workspace is never found (T1).
+    const workspace = props.workspaces?.items.find((w) => w.name === props.name);
+    return workspace === undefined ? undefined : { kind: "workspace", workspace };
+  }
   const brick = props.bricks.find((b) => b.namespace === props.namespace && b.name === props.name);
   return brick === undefined ? undefined : { kind: "brick", brick };
 });
-const edges = computed(() => resolve(props.projects, props.bricks));
+const edges = computed(() => resolve(props.projects, props.bricks, props.workspaces));
 const view = computed(() => (centre.value === undefined ? undefined : ego(centre.value, edges.value, props.depth)));
 const rows = computed(() => {
   const c = centre.value;
@@ -112,7 +119,7 @@ function pickDepth(event: Event): void {
     v-if="centre === undefined"
     class="panel"
   >
-    <p>{{ kind === 'project' ? t.notListed : t.brickNotListed }}</p>
+    <p>{{ kind === 'project' ? t.notListed : kind === 'workspace' ? t.workspaceNotListed : t.brickNotListed }}</p>
     <a :href="graphHref()">{{ t.toOverview }}</a>
   </div>
 
