@@ -56,13 +56,12 @@ design. Les maquettes validées sont dans `docs/rfc/assets/0013-*.html`.
 
 - Phase 1 (faite) : baie avec comptes, navigation à trois entrées,
   catalogue des projets filtrable, briques toutes visibles.
-- Phase 2 (faite, non poussée) : l'accueil « Mon périmètre », les
+- Phase 2 (faite) : l'accueil « Mon périmètre », les
   facettes filtrables workspaces et briques, « Ce qui bloque » dans la
   baie. Écarts avec la maquette au §18 de la RFC.
-- **Phase 3 (à faire)** : les fiches. Fil d'Ariane qui garde l'état,
-  bande d'état à cinq cases **toutes chargées à l'ouverture**, colonne
-  « objets liés » construite avec ses cinq emplacements (team, workspaces,
-  utilise, utilisé par, liens), un emplacement vide n'étant pas affiché.
+- Phase 3 (faite, non poussée) : les fiches, fil d'Ariane avec l'état,
+  bande d'état, sections empilées, objets liés. Reste la preuve §6.P sur
+  le portail réel, puis le passage à `Implemented`.
 - Fin de phase 1 (faite) : thème sombre vérifié en capture ; test T3 ;
   revues accessibilité et écoconception passées, leurs constats majeurs
   corrigés (région `status` permanente du filtre, compte inconnu et « non

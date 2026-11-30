@@ -15,7 +15,8 @@ const t = messages.interfaces;
 </script>
 
 <template>
-  <section aria-labelledby="interfaces-title">
+  <!-- Its region is the card's section (RFC 0013 phase 3), named by this h3. -->
+  <div>
     <h3 id="interfaces-title">
       {{ t.title }}
     </h3>
@@ -97,7 +98,7 @@ const t = messages.interfaces;
       </h4>
       <CheckList :checks="checks" />
     </section>
-  </section>
+  </div>
 </template>
 
 <style scoped>

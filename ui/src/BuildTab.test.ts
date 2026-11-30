@@ -74,9 +74,9 @@ async function at(hash: string): Promise<ReturnType<typeof mount>> {
 test("the Build tab lists the statuses, its link goes to the forge, and its checks count", async () => {
   api.fetchProject.mockResolvedValue({ ok: true, value: card });
   const wrapper = await at("#/projets/team-weebo/weebodevimage/build");
-  const tabs = wrapper.findAll("nav.tabs a").map((a) => a.text());
-  expect(tabs).toEqual(["Code", "Build (accès restreint)", "Interfaces", "Déploiement"]);
-  expect(wrapper.get("nav.tabs [aria-current='page']").text()).toContain("Build");
+  const build = wrapper.findAll(".band li")[1];
+  expect(build?.get(".dim").text()).toBe("Build (accès restreint)");
+  expect(build?.text()).toContain("À faire");
   expect(wrapper.text()).toContain("1 à faire · 0 à surveiller · 1 bon");
   expect(wrapper.text()).toContain("main · a1b2c3d");
   expect(wrapper.get(`a[href='${RUN}']`).attributes("target")).toBe("_blank");
@@ -88,13 +88,13 @@ test("the Build tab lists the statuses, its link goes to the forge, and its chec
   expect(wrapper.find("a[href^='javascript']").exists()).toBe(false);
 });
 
-test("without the right to read it, the tab is absent and its checks are not counted", async () => {
+test("without the right to read it, Build says « Réservé » and its checks are not counted", async () => {
   api.fetchProject.mockResolvedValue({ ok: true, value: { ...card, build: null } });
   const wrapper = await at("#/projets/team-weebo/weebodevimage");
-  expect(wrapper.findAll("nav.tabs a").map((a) => a.text())).toEqual(["Code", "Interfaces", "Déploiement"]);
+  expect(wrapper.findAll(".band li")[1]?.text()).toContain("Réservé");
   expect(wrapper.text()).toContain("0 à faire · 0 à surveiller · 1 bon");
-  const asked = await at("#/projets/team-weebo/weebodevimage/build");
-  expect(asked.text()).toContain("Cette page n'existe pas, ou vous n'y avez pas accès.");
+  expect(wrapper.get("#sec-build").text()).toContain("n'est lisible que par l'équipe propriétaire");
+  expect(wrapper.find(`a[href='${RUN}']`).exists()).toBe(false);
 });
 
 test("a refusal of the forge does not look like a project without CI", async () => {
@@ -118,10 +118,10 @@ test("a brick's card: Déploiement, and Build for its owner only", async () => {
   api.fetchBrick.mockResolvedValue({ ok: true, value: brick });
   const other = await at("#/briques/catalog-public/angos");
   expect(other.text()).toContain("weebo_moderator (brique globale)");
-  expect(other.findAll("nav.tabs a").map((a) => a.text())).toEqual(["Déploiement"]);
+  expect(other.findAll(".band li").map((c) => c.text())).toEqual(["DéploiementÀ jour", "Build (accès restreint)Réservélisible par la team seulement", "Exploitation (accès restreint)Réservélisible par la team seulement"]);
   api.fetchBrick.mockResolvedValue({ ok: true, value: { ...brick, build } });
   const owner = await at("#/briques/catalog-public/angos/build");
-  expect(owner.findAll("nav.tabs a").map((a) => a.text())).toEqual(["Déploiement", "Build (accès restreint)"]);
+  expect(owner.findAll(".band li")[1]?.text()).toBe("Build (accès restreint)À faire");
   expect(owner.find(`a[href="${RUN}"]`).exists()).toBe(true);
 });
 

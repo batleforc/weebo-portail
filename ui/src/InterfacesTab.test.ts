@@ -65,13 +65,13 @@ async function at(hash: string): Promise<ReturnType<typeof mount>> {
 test("the Interfaces tab: each interface, its definition's state in words, the exposed hosts, its checks", async () => {
   api.fetchProject.mockResolvedValue({ ok: true, value: card });
   const wrapper = await at("#/projets/team-weebo/weebodevimage/interfaces");
-  expect(wrapper.findAll("nav.tabs a").map((a) => a.text())).toEqual([
+  expect(wrapper.findAll(".band .dim").map((a) => a.text())).toEqual([
     "Code",
+    "Build (accès restreint)",
     "Interfaces",
     "Déploiement",
     "Exploitation (accès restreint)",
   ]);
-  expect(wrapper.get("nav.tabs [aria-current='page']").text()).toBe("Interfaces");
   expect(wrapper.text()).toContain("lue dans docs/openapi.yaml");
   expect(wrapper.text()).toContain("non lue");
   expect(wrapper.text()).toContain("illisible");
@@ -82,10 +82,11 @@ test("the Interfaces tab: each interface, its definition's state in words, the e
   // T4: the https link is a link, opened elsewhere; javascript: is none.
   expect(wrapper.get("a[href='https://169.254.169.254/latest/meta-data']").attributes("rel")).toContain("noopener");
   expect(wrapper.find("a[href^='javascript']").exists()).toBe(false);
-  // Its checks are on this tab, not on Déploiement.
-  const deploy = await at("#/projets/team-weebo/weebodevimage/deploiement");
+  // Its checks are in its section, not in Déploiement.
+  const deploy = wrapper.get("#sec-deploiement");
   expect(deploy.text()).not.toContain("api-spec");
   expect(deploy.text()).not.toContain("une spécification n'a pas été lue");
+  expect(wrapper.get("#sec-interfaces").text()).toContain("une spécification n'a pas été lue");
 });
 
 test("nothing declared, nothing exposed: said in words", async () => {
@@ -103,8 +104,8 @@ test("the Exploitation tab: a link to ClickStack, absent without the right to re
   expect(link.attributes("aria-label")).toContain("weebodevimage");
   api.fetchProject.mockResolvedValue({ ok: true, value: { ...card, operations: null } });
   const other = await at("#/projets/team-weebo/weebodevimage/exploitation");
-  expect(other.findAll("nav.tabs a").map((a) => a.text())).toEqual(["Code", "Interfaces", "Déploiement"]);
-  expect(other.text()).toContain("Cette page n'existe pas, ou vous n'y avez pas accès.");
+  expect(other.findAll(".band li")[4]?.text()).toContain("Réservé");
+  expect(other.find(`a[href='${CLICKSTACK}']`).exists()).toBe(false);
   api.fetchProject.mockResolvedValue({ ok: true, value: { ...card, operations: { dashboardUrl: "javascript:alert(1)" } } });
   const evil = await at("#/projets/team-weebo/weebodevimage/exploitation");
   expect(evil.find("a[href^='javascript']").exists()).toBe(false);
@@ -122,10 +123,10 @@ test("a brick's Exploitation, for its owner only", async () => {
   };
   api.fetchBrick.mockResolvedValue({ ok: true, value: brick });
   const owner = await at("#/briques/catalog-public/angos/exploitation");
-  expect(owner.findAll("nav.tabs a").map((a) => a.text())).toEqual(["Déploiement", "Exploitation (accès restreint)"]);
+  expect(owner.findAll(".band li")[2]?.text()).toBe("Exploitation (accès restreint)Supervisé");
   expect(owner.find("a[href='https://clickstack.weebo.poc/search?service=angos']").exists()).toBe(true);
   api.fetchBrick.mockResolvedValue({ ok: true, value: { ...brick, operations: null } });
   const other = await at("#/briques/catalog-public/angos/exploitation");
-  expect(other.findAll("nav.tabs a").map((a) => a.text())).toEqual(["Déploiement"]);
-  expect(other.text()).toContain("Cette page n'existe pas, ou vous n'y avez pas accès.");
+  expect(other.findAll(".band li")[2]?.text()).toBe("Exploitation (accès restreint)Réservélisible par la team seulement");
+  expect(other.find("a[href='https://clickstack.weebo.poc/search?service=angos']").exists()).toBe(false);
 });

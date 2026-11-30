@@ -166,11 +166,11 @@ const pageTitle = computed(() => {
     case "bricks":
       return m.bricks.title;
     case "brick":
-      return `${brick.value?.brick.title ?? route.value.name} — ${m.tabs[route.value.tab]}`;
+      return brick.value?.brick.title ?? route.value.name;
     case "projects":
       return route.value.team === undefined ? m.projects.title : `${m.projects.title} · ${m.bay.team(route.value.team)}`;
     case "project":
-      return `${project.value?.title ?? route.value.name} — ${m.tabs[route.value.tab]}`;
+      return project.value?.title ?? route.value.name;
     case "todo":
       return m.todo.title(route.value.team);
     case "selfService":
@@ -215,11 +215,22 @@ watchEffect(() => {
   document.title = `${panel?.title ?? pageTitle.value} · ${m.brand}`;
 });
 
-/** The button that had focus is gone: land on the page's content, or on « Ce qui bloque » when asked for. */
+/** Where the address points inside a page: « Ce qui bloque », a card's section (RFC 0013). */
+function anchorOf(r: typeof route.value): string | undefined {
+  if (r.page === "home" && r.at === "bloque") {
+    return "bloque";
+  }
+  if ((r.page === "project" && r.tab !== "code") || (r.page === "brick" && r.tab !== "deploiement")) {
+    return `sec-${r.tab}`;
+  }
+  return undefined;
+}
+
+/** The button that had focus is gone: land on the page's content, or where the address points. */
 async function focusMain(): Promise<void> {
   await nextTick();
-  const r = route.value;
-  const at = r.page === "home" && r.at === "bloque" ? document.getElementById("bloque") : null;
+  const id = anchorOf(route.value);
+  const at = id === undefined ? null : document.getElementById(id);
   (at ?? document.getElementById("main"))?.focus();
 }
 
@@ -228,8 +239,7 @@ async function load(refocus = false): Promise<void> {
   try {
     await fetchAll();
   } finally {
-    const r = route.value;
-    if (refocus || (r.page === "home" && r.at === "bloque")) {
+    if (refocus || anchorOf(route.value) !== undefined) {
       await focusMain();
     }
   }
@@ -392,12 +402,15 @@ async function fetchAll(): Promise<void> {
 function onHash(): void {
   const was = route.value;
   route.value = parseRoute(window.location.hash);
-  // Another tab of the same card: nothing to read again.
+  // Another section of the same card: nothing to read again, the focus goes there (its first one included).
   const r = route.value;
-  if (r.page === "project" && was.page === "project" && r.namespace === was.namespace && r.name === was.name && project.value) {
-    return;
-  }
-  if (r.page === "brick" && was.page === "brick" && r.namespace === was.namespace && r.name === was.name && brick.value) {
+  const section =
+    (r.page === "project" && was.page === "project" && r.namespace === was.namespace && r.name === was.name && project.value !== undefined) ||
+    (r.page === "brick" && was.page === "brick" && r.namespace === was.namespace && r.name === was.name && brick.value !== undefined)
+      ? `sec-${r.tab}`
+      : undefined;
+  if (section !== undefined) {
+    void nextTick(() => document.getElementById(section)?.focus());
     return;
   }
   // The home page, at « Ce qui bloque » or back: nothing to read again.
@@ -647,12 +660,10 @@ onBeforeUnmount(() => {
         <BrickCard
           v-else-if="route.page === 'brick' && brick"
           :detail="brick"
-          :tab="route.tab"
         />
         <ProjectCard
           v-else-if="route.page === 'project' && project"
           :project="project"
-          :tab="route.tab"
         />
         <TodoPage
           v-else-if="route.page === 'todo' && todo"

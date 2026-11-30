@@ -200,7 +200,7 @@ test("a project card shows its locations, an unconfirmed one empty, and https li
   expect(wrapper.text()).toContain("not confirmed, nothing read");
   // T9: the javascript: link is no link.
   expect(wrapper.find("a[href^='javascript']").exists()).toBe(false);
-  expect(document.title).toBe("weebodevimage — Code · Weebo-SI");
+  expect(document.title).toBe("weebodevimage · Weebo-SI");
 });
 
 test("RFC 0008 §6.P.1/§6.P.2: the Code tab lists each technology with its source; end of life only when shown", async () => {
@@ -258,7 +258,8 @@ test("§6.P.4: a mirror behind GitHub says so on the card, with the mirror check
   expect(rows[0]?.text()).not.toContain("miroir");
   expect(wrapper.text()).toContain("un miroir est en retard");
   // The argocd check belongs to Déploiement, not to Code.
-  expect(wrapper.text()).not.toContain("une Application Argo CD est dégradée");
+  expect(wrapper.get("#sec-code").text()).not.toContain("une Application Argo CD est dégradée");
+  expect(wrapper.get("#sec-deploiement").text()).toContain("une Application Argo CD est dégradée");
   wrapper.unmount();
   api.fetchProject.mockResolvedValue({
     ok: true,
@@ -301,19 +302,50 @@ test("following the hash changes page without reloading", async () => {
   expect(wrapper.findAll("tbody tr:not(.grp)")).toHaveLength(1);
 });
 
-test("a project card counts its checks and opens on Code; Déploiement lists its Applications", async () => {
+test("RFC 0013 phase 3: a card's breadcrumb keeps its state, its band says each dimension, a cell leads to its section", async () => {
   api.fetchProject.mockResolvedValue({ ok: true, value: card });
-  const wrapper = await at("#/projets/team-weebo/weebodevimage");
-  expect(wrapper.text()).toContain("2 à faire · 0 à surveiller · 0 bon");
-  const tabs = wrapper.get("nav[aria-label='Onglets du projet']");
-  expect(tabs.get("[aria-current='page']").text()).toBe("Code");
-  expect(wrapper.get("a[href='#/teams/weebo/a-faire']").text()).toBe("Ce que la team weebo a à faire");
-
+  const wrapper = mount(App, { attachTo: document.body });
+  window.history.replaceState(null, "", "/#/projets/team-weebo/weebodevimage");
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+  await flushPromises();
+  const crumbs = wrapper.get("nav[aria-label=\"Fil d'Ariane\"]");
+  expect(crumbs.findAll("a").map((a) => [a.text(), a.attributes("href")])).toEqual([
+    ["Catalogue", "#/projets"],
+    ["Team weebo", "#/projets?team=weebo"],
+    ["weebodevimage", "#/projets/team-weebo/weebodevimage"],
+  ]);
+  expect(crumbs.text()).toContain("À faire");
+  expect(crumbs.text()).toContain("2 à faire · 0 à surveiller · 0 bon");
+  // Five cells, always; Build and Exploitation not read by this viewer say « Réservé ».
+  const cells = wrapper.findAll(".band li");
+  expect(cells.map((c) => c.get(".dim").text())).toEqual(["Code", "Build (accès restreint)", "Interfaces", "Déploiement", "Exploitation (accès restreint)"]);
+  expect(cells[1]?.text()).toContain("Réservé");
+  expect(cells[3]?.text()).toContain("À faire");
+  expect(cells[3]?.text()).toContain("une Application Argo CD est dégradée");
+  expect(cells[3]?.get("a").attributes("href")).toBe("#/projets/team-weebo/weebodevimage/deploiement");
+  // Every section is on the page; the address points at one, which takes the focus.
   window.location.hash = "#/projets/team-weebo/weebodevimage/deploiement";
   window.dispatchEvent(new HashChangeEvent("hashchange"));
   await flushPromises();
-  expect(wrapper.get("nav[aria-label='Onglets du projet'] [aria-current='page']").text()).toBe("Déploiement");
-  const rows = wrapper.findAll("tbody tr");
+  expect(document.activeElement?.id).toBe("sec-deploiement");
+  // Back to the bare address: its first section, not the top of the page.
+  window.location.hash = "#/projets/team-weebo/weebodevimage";
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+  await flushPromises();
+  expect(document.activeElement?.id).toBe("sec-code");
+  // Objets liés: the team; no slot without data.
+  const related = wrapper.get("aside");
+  expect(related.get("a[href='#/teams/weebo/a-faire']").text()).toBe("Ce que la team weebo a à faire");
+  expect(related.text()).not.toContain("Workspaces");
+  expect(related.text()).toContain("Liens");
+  wrapper.unmount();
+});
+
+test("a project card counts its checks; Déploiement lists its Applications", async () => {
+  api.fetchProject.mockResolvedValue({ ok: true, value: card });
+  const wrapper = await at("#/projets/team-weebo/weebodevimage/deploiement");
+  expect(wrapper.text()).toContain("2 à faire · 0 à surveiller · 0 bon");
+  const rows = wrapper.get("#sec-deploiement").findAll("tbody tr");
   expect(rows).toHaveLength(3);
   // RFC 0007 phase 4: an angos CR, named with its brick, no sync column.
   expect(rows[2]?.text()).toContain("angos/weebodevimage");

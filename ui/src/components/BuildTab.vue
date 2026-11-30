@@ -29,7 +29,8 @@ function kindOf(state: ProjectBuild["statuses"][number]["state"]): "ok" | "stale
 </script>
 
 <template>
-  <section aria-labelledby="build-title">
+  <!-- Its region is the card's section (RFC 0013 phase 3), named by this h3. -->
+  <div>
     <h3 id="build-title">
       {{ t.title }}
     </h3>
@@ -122,7 +123,7 @@ function kindOf(state: ProjectBuild["statuses"][number]["state"]): "ok" | "stale
       </h4>
       <CheckList :checks="build.checks" />
     </section>
-  </section>
+  </div>
 </template>
 
 <style scoped>

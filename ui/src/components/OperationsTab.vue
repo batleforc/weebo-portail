@@ -12,7 +12,8 @@ const t = messages.operations;
 </script>
 
 <template>
-  <section aria-labelledby="operations-title">
+  <!-- Its region is the card's section (RFC 0013 phase 3), named by this h3. -->
+  <div>
     <h3 id="operations-title">
       {{ t.title }}
     </h3>
@@ -32,7 +33,7 @@ const t = messages.operations;
     <p v-else>
       {{ t.none }}
     </p>
-  </section>
+  </div>
 </template>
 
 <style scoped>

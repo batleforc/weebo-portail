@@ -7,7 +7,8 @@ import { BUILD_CHECKS, CODE_CHECKS, INTERFACE_CHECKS } from "./health";
 /** The worst of a set of checks; `none`: nothing was judged. */
 export type Mark = "todo" | "watch" | "ok" | "none";
 
-function worst(checks: readonly ProjectCheck[]): Mark {
+/** The worst of a set of checks: a dimension's mark in a row or in a card's band. */
+export function markOf(checks: readonly ProjectCheck[]): Mark {
   if (checks.some((c) => c.value === "todo")) {
     return "todo";
   }
@@ -18,12 +19,12 @@ function worst(checks: readonly ProjectCheck[]): Mark {
 }
 
 export function codeMark(p: ProjectSummary): Mark {
-  return worst(p.checks.filter((c) => CODE_CHECKS.includes(c.name)));
+  return markOf(p.checks.filter((c) => CODE_CHECKS.includes(c.name)));
 }
 
 /** Déploiement's checks are the ones no other dimension claims (health.ts). */
 export function deployMark(p: ProjectSummary): Mark {
-  return worst(p.checks.filter((c) => !CODE_CHECKS.includes(c.name) && !INTERFACE_CHECKS.includes(c.name) && !BUILD_CHECKS.includes(c.name)));
+  return markOf(p.checks.filter((c) => !CODE_CHECKS.includes(c.name) && !INTERFACE_CHECKS.includes(c.name) && !BUILD_CHECKS.includes(c.name)));
 }
 
 /** From the Build object's counts; `none`: no status, or not readable by the viewer. */

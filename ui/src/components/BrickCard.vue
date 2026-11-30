@@ -1,33 +1,70 @@
 <script setup lang="ts">
-// The card of a brick (RFC 0008 §4.5, correction V7): the same card as a
-// project, reduced to the tabs it has. Déploiement always; Build only when
-// the apiserver let the viewer read it (its owner, decision R5); likewise
-// Exploitation (RFC 0008 phase 5).
+// The card of a brick (RFC 0008 §4.5, correction V7; RFC 0013 phase 3):
+// the same card as a project, reduced to the dimensions it has. A
+// breadcrumb with its state, a band of three cells, the sections one
+// below the other. Build and Exploitation are read only when the
+// apiserver let the viewer read them (its owner, decision R5): otherwise
+// they say « Réservé ».
+import { computed, nextTick } from "vue";
 import type { BrickDetail } from "../client";
-import { safeHref } from "../bricks";
+import { needsAttention, safeHref } from "../bricks";
+import { markOf } from "../catalogue";
 import { messages } from "../messages";
 import { brickHref, type BrickTab } from "../route";
 import BuildTab from "./BuildTab.vue";
-import OperationsTab from "./OperationsTab.vue";
 import DotIcon from "./DotIcon.vue";
+import OperationsTab from "./OperationsTab.vue";
+import StateMatrix from "./StateMatrix.vue";
 
-defineProps<{ detail: BrickDetail; tab: BrickTab }>();
+const props = defineProps<{ detail: BrickDetail }>();
 const t = messages.brick;
+const p = messages.project;
 
-function tabsOf(d: BrickDetail): BrickTab[] {
-  const all: [BrickTab, boolean][] = [
-    ["deploiement", true],
-    ["build", d.build != null],
-    ["exploitation", d.operations != null],
-  ];
-  return all.filter(([, shown]) => shown).map(([k]) => k);
+type Cell = { tab: BrickTab; restricted: boolean; kind?: "ok" | "stale" | "attention"; word: string; detail?: string };
+
+/** A band cell already at its address: no hashchange comes, the focus moves to its section. */
+function again(tab: string): void {
+  void nextTick(() => document.getElementById(`sec-${tab}`)?.focus());
 }
+
+const attention = computed(() => needsAttention(props.detail.brick));
+
+const band = computed((): Cell[] => {
+  const d = props.detail;
+  const build = d.build ? markOf(d.build.checks) : undefined;
+  return [
+    { tab: "deploiement", restricted: false, kind: attention.value ? "attention" : "ok", word: attention.value ? messages.bricks.attention : messages.bricks.ok },
+    build === undefined
+      ? { tab: "build", restricted: true, word: p.reservedWord, detail: p.reservedDetail }
+      : build === "none"
+        ? { tab: "build", restricted: true, word: p.notJudged }
+        : { tab: "build", restricted: true, kind: build === "todo" ? "attention" : build === "watch" ? "stale" : "ok", word: messages.projects.marks[build] },
+    d.operations
+      ? { tab: "exploitation", restricted: true, word: safeHref(d.operations.dashboardUrl) ? p.supervised : p.notJudged }
+      : { tab: "exploitation", restricted: true, word: p.reservedWord, detail: p.reservedDetail },
+  ];
+});
 </script>
 
 <template>
-  <p class="back">
-    <a href="#/briques">{{ t.back }}</a>
-  </p>
+  <nav
+    class="crumbs"
+    :aria-label="p.crumbs"
+  >
+    <ol>
+      <li><a href="#/briques">{{ messages.bricks.title }}</a></li>
+      <li>
+        <a
+          :href="brickHref(detail.namespace, detail.brick.name)"
+          aria-current="page"
+        >{{ detail.brick.name }}</a>
+      </li>
+    </ol>
+    <StateMatrix
+      :kind="attention ? 'attention' : 'ok'"
+      :word="attention ? messages.bricks.attention : messages.bricks.ok"
+    />
+  </nav>
   <h2 class="pixel name">
     {{ detail.brick.title }}
   </h2>
@@ -43,45 +80,37 @@ function tabsOf(d: BrickDetail): BrickTab[] {
       <dd>{{ detail.global ? t.global(detail.brick.owner) : detail.brick.owner }}</dd>
     </div>
   </dl>
-  <nav
-    class="tabs"
-    :aria-label="t.tabsLabel"
+
+  <ol
+    class="band"
+    :aria-label="p.band"
   >
-    <a
-      v-for="k in tabsOf(detail)"
-      :key="k"
-      class="tab"
-      :class="{ current: tab === k }"
-      :href="brickHref(detail.namespace, detail.brick.name, k)"
-      :aria-current="tab === k ? 'page' : undefined"
-    >{{ messages.tabs[k] }}<template v-if="k !== 'deploiement'"><DotIcon name="lock" /><span class="visually-hidden"> ({{ messages.tabs.restricted }})</span></template></a>
-  </nav>
-  <BuildTab
-    v-if="tab === 'build' && detail.build"
-    :build="detail.build"
-  />
-  <OperationsTab
-    v-else-if="tab === 'exploitation' && detail.operations"
-    :operations="detail.operations"
-    :name="detail.brick.title"
-  />
-  <p
-    v-else-if="tab === 'build' || tab === 'exploitation'"
-    class="refused"
-  >
-    {{ messages.notFound.body }}
-  </p>
-  <template v-else>
-    <p>
+    <li
+      v-for="c in band"
+      :key="c.tab"
+    >
       <a
-        v-if="safeHref(detail.brick.link)"
-        :href="safeHref(detail.brick.link)"
-        target="_blank"
-        rel="noopener noreferrer"
-        :aria-label="messages.bricks.linkLabel(detail.brick.title)"
-      >{{ t.link }}<DotIcon name="out" /></a>
-    </p>
-  </template>
+        :href="brickHref(detail.namespace, detail.brick.name, c.tab)"
+        @click="again(c.tab)"
+      >
+        <span class="dim">{{ messages.tabs[c.tab] }}<template v-if="c.restricted"><DotIcon name="lock" /><span class="visually-hidden"> ({{ messages.tabs.restricted }})</span></template></span>
+        <StateMatrix
+          v-if="c.kind"
+          :kind="c.kind"
+          :word="c.word"
+        />
+        <span
+          v-else
+          class="word"
+        >{{ c.word }}</span>
+        <span
+          v-if="c.detail"
+          class="detail"
+        >{{ c.detail }}</span>
+      </a>
+    </li>
+  </ol>
+
   <section
     v-if="detail.warnings.length > 0"
     aria-labelledby="brick-warnings-title"
@@ -100,10 +129,67 @@ function tabsOf(d: BrickDetail): BrickTab[] {
       </li>
     </ul>
   </section>
+
+  <section
+    id="sec-deploiement"
+    tabindex="-1"
+    aria-labelledby="brick-deploy-title"
+  >
+    <h3 id="brick-deploy-title">
+      {{ messages.tabs.deploiement }}
+    </h3>
+    <p v-if="!safeHref(detail.brick.link)">
+      {{ t.noLink }}
+    </p>
+    <p v-else>
+      <a
+        :href="safeHref(detail.brick.link)"
+        target="_blank"
+        rel="noopener noreferrer"
+        :aria-label="messages.bricks.linkLabel(detail.brick.title)"
+      >{{ t.link }}<DotIcon name="out" /></a>
+    </p>
+  </section>
+  <section
+    id="sec-build"
+    tabindex="-1"
+    aria-labelledby="build-title"
+  >
+    <BuildTab
+      v-if="detail.build"
+      :build="detail.build"
+    />
+    <template v-else>
+      <h3 id="build-title">
+        {{ messages.tabs.build }}
+      </h3>
+      <p class="refused">
+        {{ p.reserved }}
+      </p>
+    </template>
+  </section>
+  <section
+    id="sec-exploitation"
+    tabindex="-1"
+    aria-labelledby="operations-title"
+  >
+    <OperationsTab
+      v-if="detail.operations"
+      :operations="detail.operations"
+      :name="detail.brick.title"
+    />
+    <template v-else>
+      <h3 id="operations-title">
+        {{ messages.tabs.exploitation }}
+      </h3>
+      <p class="refused">
+        {{ p.reserved }}
+      </p>
+    </template>
+  </section>
 </template>
 
 <style scoped>
-.back { margin: 0 0 var(--s4); }
 .name { font-size: var(--t-px-md); font-weight: 700; margin: 0 0 var(--s3); overflow-wrap: anywhere; }
 h3 {
   font-size: var(--t-meta);
@@ -113,6 +199,24 @@ h3 {
   color: var(--ink-dim);
   margin: var(--s5) 0 var(--s2);
 }
+.crumbs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin: calc(-1 * var(--s5)) 0 var(--s4);
+  padding: var(--s3) 0;
+  background: var(--ground);
+  border-bottom: 1px dashed var(--rule-soft);
+}
+.crumbs ol { display: flex; flex-wrap: wrap; gap: var(--s2); list-style: none; margin: 0; padding: 0; font-size: var(--t-meta); }
+.crumbs li + li::before { content: "/"; margin-right: var(--s2); color: var(--ink-dim); }
+.crumbs a { color: var(--ink-dim); }
+.crumbs a[aria-current] { color: var(--ink); text-decoration: none; }
 .facts { display: flex; flex-wrap: wrap; gap: var(--s5); margin: var(--s3) 0 var(--s5); }
 .facts dt {
   font-size: var(--t-meta);
@@ -121,16 +225,23 @@ h3 {
   color: var(--ink-dim);
 }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
-.tabs { display: flex; flex-wrap: wrap; border: 1px solid var(--rule-strong); width: fit-content; margin: 0 0 var(--s4); }
-.tab {
-  padding: var(--s2) var(--s3);
-  font-size: var(--t-meta);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--ink-dim);
-  text-decoration: none;
+.band {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  list-style: none;
+  margin: 0 0 var(--s4);
+  padding: 0;
+  border: 1px solid var(--rule-strong);
 }
-.tab.current { background: var(--ink); color: var(--ground); font-weight: 700; }
+.band li { border-right: 1px solid var(--rule-soft); min-width: 0; }
+.band li:last-child { border-right: 0; }
+.band a { display: flex; flex-direction: column; gap: var(--s2); height: 100%; padding: var(--s3); color: var(--ink); text-decoration: none; }
+.band a:hover { background: var(--ground-raised); }
+.band .dim { font-size: var(--t-meta); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-dim); }
+.band .detail { font-size: var(--t-meta); color: var(--ink-dim); }
+.band .word { font-size: var(--t-meta); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-dim); }
+section[tabindex]:focus { outline: none; }
+section[tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .refused { color: var(--copper); overflow-wrap: anywhere; }
 ul { margin: 0; padding-left: var(--s5); }
 </style>

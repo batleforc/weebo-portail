@@ -2,7 +2,7 @@
 
 | Field       | Value                                                        |
 | ----------- | ------------------------------------------------------------ |
-| Status      | Accepted (2026-11-30) — phase 1 livrée, phases 2 et 3 à faire |
+| Status      | Accepted (2026-11-30) — phases 1 à 3 livrées ; preuve §6.P sur le portail réel à faire |
 | Short       | Agencement                                                    |
 | Settles     | Comment le portail range et montre les objets d'une personne : coquille, accueil, listes, fiches |
 | Author      | Max Batleforc                                                 |
@@ -490,7 +490,27 @@ Chaque phase laisse les tests verts et le portail utilisable.
 
 ## 18. Revision against the tree (2026-11-30)
 
-Phases 1 et 2 ; la RFC n'est pas `Implemented` (phase 3, les fiches, à faire).
+Phases 1 à 3 ; la RFC n'est pas `Implemented` : la preuve du §6.P sur
+`portal.weebo.poc` n'est pas faite, seulement sur les données factices.
+
+**Phase 3, livré** : `ProjectCard.vue` et `BrickCard.vue` sans onglets. Un
+fil d'Ariane collant porte l'état ; une bande d'état (cinq cases pour un
+projet, trois pour une brique) mène chacune à sa section ; toutes les
+sections sont sur la page, lues en une seule réponse (`build` et
+`operations` font déjà partie de `Project`), donc **aucune lecture de
+plus** (question 5). Les adresses à onglet (`…/deploiement`) restent
+valides : elles mettent le focus sur la section, sans relire. Une colonne
+« Objets liés » montre la team et les liens.
+
+**Phase 3, écarts**
+
+| Texte ou maquette | Dans l'arbre | Pourquoi |
+| --- | --- | --- |
+| objets liés : workspaces, utilise, utilisé par | absents | aucune donnée ; un emplacement vide n'est pas affiché (question 6), la RFC 0014 les remplira |
+| bande : « Interfaces publiées [n] routes » | l'état des contrôles d'interface, ou « Non jugé » | le compte de routes n'est pas une donnée du projet |
+| bande : révision déployée dans Déploiement | l'état des contrôles de déploiement | donnée nouvelle (RFC suivante) |
+| sections titrées par dimension | Build, Interfaces, Exploitation gardent leur titre (« Statuts du dernier commit », « Interfaces déclarées », « Supervision ») ; Déploiement reste « Briques du projet » | composants réutilisés tels quels |
+| fiche d'une brique : objets liés | absents | rien à y mettre aujourd'hui |
 
 **Phase 2, livré** : `HomePage.vue` (« Mon périmètre » : ligne de
 périmètre, verdict en une phrase, Mes projets, Ce qui bloque, Mes

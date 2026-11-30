@@ -10,12 +10,14 @@
 // padlock and its words; its checks count in the health line. Phase 4:
 // the Interfaces tab, read with the project. Phase 5: the Exploitation
 // tab, like Build only when the apiserver let the viewer read it.
-import type { Project } from "../client";
+import { computed, nextTick } from "vue";
+import type { Project, ProjectCheck } from "../client";
 import { safeHref } from "../bricks";
-import { CODE_CHECKS, INTERFACE_CHECKS, countChecks } from "../health";
+import { type Mark, markOf } from "../catalogue";
+import { CODE_CHECKS, INTERFACE_CHECKS, countChecks, phraseOf, sortChecks } from "../health";
 import { messages } from "../messages";
 import { mirrorNote, shortCommit, supportNote, versionNote } from "../projects";
-import { projectHref, todoHref, type Tab } from "../route";
+import { projectHref, projectsHref, todoHref, type Tab } from "../route";
 import BuildTab from "./BuildTab.vue";
 import CheckList from "./CheckList.vue";
 import InterfacesTab from "./InterfacesTab.vue";
@@ -23,25 +25,59 @@ import OperationsTab from "./OperationsTab.vue";
 import StateMatrix from "./StateMatrix.vue";
 import DotIcon from "./DotIcon.vue";
 
-defineProps<{ project: Project; tab: Tab }>();
+const props = defineProps<{ project: Project }>();
 const t = messages.project;
 
-/** Always in the same order; a tab one cannot read is absent. */
-function tabsOf(p: Project): Tab[] {
-  const all: [Tab, boolean][] = [
-    ["code", true],
-    ["build", p.build != null],
-    ["interfaces", true],
-    ["deploiement", true],
-    ["exploitation", p.operations != null],
-  ];
-  return all.filter(([, shown]) => shown).map(([k]) => k);
+type Kind = "ok" | "stale" | "attention";
+const KIND: Record<Exclude<Mark, "none">, Kind> = { todo: "attention", watch: "stale", ok: "ok" };
+
+/** A mark in pattern, word and hue; nothing judged is a word alone. */
+function shown(m: Mark): { kind?: Kind; word: string } {
+  return m === "none" ? { word: t.notJudged } : { kind: KIND[m], word: messages.projects.marks[m] };
 }
 
-/** Build and Exploitation are objects of their own, not read by everyone. */
-function restricted(k: Tab): boolean {
-  return k === "build" || k === "exploitation";
+/** The first thing to do or to watch, in words: the cell's second line. */
+function firstFlag(checks: readonly ProjectCheck[]): string | undefined {
+  const c = sortChecks(checks).find((x) => x.value === "todo" || x.value === "watch");
+  return c === undefined ? undefined : phraseOf(c).text;
 }
+
+type Cell = { tab: Tab; restricted: boolean; kind?: Kind; word: string; detail?: string | undefined };
+
+/**
+ * The state band (RFC 0013 phase 3): the five dimensions, always in the
+ * same order, all read with the project. Build and Exploitation are objects
+ * of their own: one the viewer cannot read says « Réservé », not absent.
+ */
+const band = computed((): Cell[] => {
+  const p = props.project;
+  const judged = (tab: Tab, checks: readonly ProjectCheck[], restricted = false): Cell => ({ tab, restricted, ...shown(markOf(checks)), detail: firstFlag(checks) });
+  const reserved = (tab: Tab): Cell => ({ tab, restricted: true, word: t.reservedWord, detail: t.reservedDetail });
+  return [
+    judged("code", codeChecks(p)),
+    p.build ? judged("build", p.build.checks, true) : reserved("build"),
+    judged("interfaces", interfaceChecks(p)),
+    judged("deploiement", deployChecks(p)),
+    p.operations
+      ? { tab: "exploitation", restricted: true, word: safeHref(p.operations.dashboardUrl) ? t.supervised : t.notJudged }
+      : reserved("exploitation"),
+  ];
+});
+
+/** A band cell already at its address: no hashchange comes, the focus moves to its section. */
+function again(tab: string): void {
+  void nextTick(() => document.getElementById(`sec-${tab}`)?.focus());
+}
+
+/** The breadcrumb's state: refused or pending, else the worst of every check read. */
+const overall = computed((): { kind: Kind; word: string } => {
+  const p = props.project;
+  if (p.ready !== true) {
+    return { kind: "attention", word: p.ready === false ? messages.projects.refused : messages.projects.pending };
+  }
+  const s = shown(markOf(allChecks(p)));
+  return { kind: s.kind ?? "ok", word: s.kind ? s.word : messages.projects.ready };
+});
 
 /** Every check read: the project's and its Build's. */
 function allChecks(p: Project): Project["checks"] {
@@ -77,9 +113,34 @@ function kindLine(p: Project): string {
 </script>
 
 <template>
-  <p class="back">
-    <a href="#/projets">{{ t.back }}</a>
-  </p>
+  <!-- RFC 0013 phase 3: the breadcrumb keeps the project's state on screen. -->
+  <nav
+    class="crumbs"
+    :aria-label="t.crumbs"
+  >
+    <ol>
+      <li><a :href="projectsHref()">{{ messages.navCatalogue }}</a></li>
+      <li v-if="project.team">
+        <a :href="projectsHref(project.team)">{{ messages.bay.team(project.team) }}</a>
+      </li>
+      <li>
+        <a
+          :href="projectHref(project.namespace, project.name)"
+          aria-current="page"
+        >{{ project.name }}</a>
+      </li>
+    </ol>
+    <span class="state">
+      <StateMatrix
+        :kind="overall.kind"
+        :word="overall.word"
+      />
+      <span
+        v-if="project.ready === true"
+        class="meta"
+      >{{ healthLine(project) }}</span>
+    </span>
+  </nav>
   <h2 class="pixel name">
     {{ project.title ?? project.name }}
   </h2>
@@ -119,17 +180,6 @@ function kindLine(p: Project): string {
     </p>
     <dl class="facts">
       <div>
-        <dt>{{ t.team }}</dt>
-        <dd>
-          {{ project.team }}
-          <a
-            v-if="project.team"
-            class="todo-link"
-            :href="todoHref(project.team)"
-          >{{ messages.todo.link(project.team) }}</a>
-        </dd>
-      </div>
-      <div>
         <dt>{{ t.visibility }}</dt>
         <dd lang="en">
           {{ project.visibility }}
@@ -139,345 +189,408 @@ function kindLine(p: Project): string {
         <dt>{{ t.sharedWith }}</dt>
         <dd>{{ project.sharedWith.length > 0 ? project.sharedWith.join(", ") : t.nobody }}</dd>
       </div>
-      <div>
-        <dt>{{ t.health }}</dt>
-        <dd>{{ healthLine(project) }}</dd>
-      </div>
     </dl>
 
-    <nav
-      class="tabs"
-      :aria-label="messages.tabs.label"
+    <!-- The state band: each dimension read at the opening, a cell leads to its section. -->
+    <ol
+      class="band"
+      :aria-label="t.band"
     >
-      <a
-        v-for="k in tabsOf(project)"
-        :key="k"
-        class="tab"
-        :class="{ current: tab === k }"
-        :href="projectHref(project.namespace, project.name, k)"
-        :aria-current="tab === k ? 'page' : undefined"
-      >{{ messages.tabs[k] }}<template v-if="restricted(k)"><DotIcon name="lock" /><span class="visually-hidden"> ({{ messages.tabs.restricted }})</span></template></a>
-    </nav>
-
-    <BuildTab
-      v-if="tab === 'build' && project.build"
-      :build="project.build"
-    />
-    <p
-      v-else-if="tab === 'build'"
-      class="refused"
-    >
-      {{ messages.notFound.body }}
-    </p>
-
-    <OperationsTab
-      v-else-if="tab === 'exploitation' && project.operations"
-      :operations="project.operations"
-      :name="project.title ?? project.name"
-    />
-    <p
-      v-else-if="tab === 'exploitation'"
-      class="refused"
-    >
-      {{ messages.notFound.body }}
-    </p>
-
-    <InterfacesTab
-      v-else-if="tab === 'interfaces'"
-      :project="project"
-      :checks="interfaceChecks(project)"
-    />
+      <li
+        v-for="c in band"
+        :key="c.tab"
+      >
+        <a
+          :href="projectHref(project.namespace, project.name, c.tab)"
+          @click="again(c.tab)"
+        >
+          <span class="dim">{{ messages.tabs[c.tab] }}<template v-if="c.restricted"><DotIcon name="lock" /><span class="visually-hidden"> ({{ messages.tabs.restricted }})</span></template></span>
+          <StateMatrix
+            v-if="c.kind"
+            :kind="c.kind"
+            :word="c.word"
+          />
+          <span
+            v-else
+            class="word"
+          >{{ c.word }}</span>
+          <span
+            v-if="c.detail"
+            class="detail"
+          >{{ c.detail }}</span>
+        </a>
+      </li>
+    </ol>
 
     <section
-      v-else-if="tab === 'deploiement'"
-      aria-labelledby="deploy-title"
+      v-if="project.warnings.length > 0"
+      class="warnings"
+      aria-labelledby="warnings-title"
     >
-      <h3 id="deploy-title">
-        {{ messages.deploy.title }}
+      <h3 id="warnings-title">
+        {{ t.warnings }}
       </h3>
-      <p v-if="project.deployments.length === 0">
-        {{ messages.deploy.none }}
-      </p>
-      <div
-        v-else
-        class="table-wrap"
-      >
-        <table>
-          <caption class="visually-hidden">
-            {{ messages.deploy.title }}
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">
-                {{ messages.deploy.colApp }}
-              </th>
-              <th scope="col">
-                {{ messages.deploy.colSource }}
-              </th>
-              <th scope="col">
-                {{ messages.deploy.colSync }}
-              </th>
-              <th scope="col">
-                {{ messages.deploy.colHealth }}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="d in project.deployments"
-              :key="`${d.source}/${d.name}`"
-            >
-              <th
-                scope="row"
-                class="slug"
-              >
-                <a
-                  v-if="safeHref(d.link)"
-                  :href="safeHref(d.link)"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  :aria-label="messages.deploy.linkLabel(d.name)"
-                >{{ d.name }}<DotIcon name="out" /></a>
-                <template v-else>
-                  {{ d.name }}
-                </template>
-              </th>
-              <td>
-                {{ messages.deploy.source(d.source) }}
-              </td>
-              <td :lang="d.sync ? 'en' : undefined">
-                {{ d.sync ?? (d.source === "argocd" ? messages.bricks.unknown : messages.deploy.noSync) }}
-              </td>
-              <td :lang="d.health ? 'en' : undefined">
-                {{ d.health ?? messages.bricks.unknown }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <section
-        v-if="deployChecks(project).length > 0"
-        aria-labelledby="checks-title"
-      >
-        <h4 id="checks-title">
-          {{ messages.deploy.checks }}
-        </h4>
-        <CheckList :checks="deployChecks(project)" />
-      </section>
+      <ul>
+        <li
+          v-for="w in project.warnings"
+          :key="w"
+          lang="en"
+        >
+          {{ w }}
+        </li>
+      </ul>
     </section>
 
-    <template v-else>
-      <div class="table-wrap">
-        <table>
-          <caption>{{ t.locations }}</caption>
-          <thead>
-            <tr>
-              <th scope="col">
-                {{ t.colForge }}
-              </th>
-              <th scope="col">
-                {{ t.colSlug }}
-              </th>
-              <th scope="col">
-                {{ t.colVisibility }}
-              </th>
-              <th scope="col">
-                {{ t.colBranch }}
-              </th>
-              <th scope="col">
-                {{ t.colHead }}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="l in project.locations"
-              :key="`${l.forge}:${l.slug}`"
+    <div class="sheet">
+      <div class="sections">
+        <section
+          id="sec-code"
+          tabindex="-1"
+          aria-labelledby="code-title"
+        >
+          <h3 id="code-title">
+            {{ messages.tabs.code }}
+          </h3>
+          <div class="table-wrap">
+            <table>
+              <caption>{{ t.locations }}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">
+                    {{ t.colForge }}
+                  </th>
+                  <th scope="col">
+                    {{ t.colSlug }}
+                  </th>
+                  <th scope="col">
+                    {{ t.colVisibility }}
+                  </th>
+                  <th scope="col">
+                    {{ t.colBranch }}
+                  </th>
+                  <th scope="col">
+                    {{ t.colHead }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="l in project.locations"
+                  :key="`${l.forge}:${l.slug}`"
+                >
+                  <td>{{ l.forge }}</td>
+                  <th
+                    scope="row"
+                    class="slug"
+                  >
+                    <a
+                      v-if="safeHref(l.url)"
+                      :href="safeHref(l.url)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      :aria-label="t.repoLabel(l.slug, l.forge)"
+                    >{{ l.slug }}<DotIcon name="out" /></a>
+                    <template v-else>
+                      {{ l.slug }}
+                    </template>
+                  </th>
+                  <td
+                    v-if="!l.confirmed"
+                    colspan="3"
+                    class="unconfirmed"
+                  >
+                    {{ t.unconfirmed }}
+                  </td>
+                  <template v-else>
+                    <td lang="en">
+                      {{ l.archived === true ? `${l.visibility ?? ""} · ${t.archived}` : l.visibility }}
+                    </td>
+                    <td>{{ l.defaultBranch }}</td>
+                    <td>
+                      <code>{{ shortCommit(l.head) }}</code>
+                      <!-- The head is what lags: the note sits with it, not in the row header. -->
+                      <span
+                        v-if="mirrorNote(l)"
+                        class="mirror"
+                        :class="{ behind: l.behind }"
+                      >{{ mirrorNote(l) }}</span>
+                    </td>
+                  </template>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div>
+            <h4 id="tech-title">
+              {{ messages.tech.title }}
+            </h4>
+            <p v-if="project.technologies.length === 0">
+              {{ messages.tech.none }}
+            </p>
+            <div
+              v-else
+              class="table-wrap"
             >
-              <td>{{ l.forge }}</td>
-              <th
-                scope="row"
-                class="slug"
-              >
-                <a
-                  v-if="safeHref(l.url)"
-                  :href="safeHref(l.url)"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  :aria-label="t.repoLabel(l.slug, l.forge)"
-                >{{ l.slug }}<DotIcon name="out" /></a>
-                <template v-else>
-                  {{ l.slug }}
-                </template>
-              </th>
-              <td
-                v-if="!l.confirmed"
-                colspan="3"
-                class="unconfirmed"
-              >
-                {{ t.unconfirmed }}
-              </td>
-              <template v-else>
-                <td lang="en">
-                  {{ l.archived === true ? `${l.visibility ?? ""} · ${t.archived}` : l.visibility }}
-                </td>
-                <td>{{ l.defaultBranch }}</td>
-                <td>
-                  <code>{{ shortCommit(l.head) }}</code>
-                  <!-- The head is what lags: the note sits with it, not in the row header. -->
-                  <span
-                    v-if="mirrorNote(l)"
-                    class="mirror"
-                    :class="{ behind: l.behind }"
-                  >{{ mirrorNote(l) }}</span>
-                </td>
-              </template>
-            </tr>
-          </tbody>
-        </table>
+              <table>
+                <caption class="visually-hidden">
+                  {{ messages.tech.title }}
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">
+                      {{ messages.tech.colName }}
+                    </th>
+                    <th scope="col">
+                      {{ messages.tech.colVersion }}
+                    </th>
+                    <th
+                      v-if="project.eolShown"
+                      scope="col"
+                    >
+                      {{ messages.tech.colSupport }}
+                    </th>
+                    <th scope="col">
+                      {{ messages.tech.colSource }}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="(x, i) in project.technologies"
+                    :key="`${x.source}:${x.name}:${String(i)}`"
+                  >
+                    <th
+                      scope="row"
+                      class="slug"
+                    >
+                      {{ x.name }}
+                    </th>
+                    <td class="slug">
+                      <code>{{ x.version }}</code>
+                      <span
+                        v-if="versionNote(x)"
+                        class="mirror behind"
+                      >{{ versionNote(x) }}</span>
+                    </td>
+                    <td v-if="project.eolShown">
+                      <!-- Three Channel: pattern, word and hue for an end of life. -->
+                      <StateMatrix
+                        v-if="supportNote(x).eol"
+                        kind="attention"
+                        :word="supportNote(x).text"
+                      />
+                      <template v-else>
+                        {{ supportNote(x).text }}
+                      </template>
+                    </td>
+                    <td><code>{{ x.source }}</code></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p
+              v-if="project.eolShown"
+              class="credit"
+            >
+              {{ messages.tech.credit }}
+              <a
+                href="https://endoflife.date"
+                target="_blank"
+                rel="noopener noreferrer"
+              >{{ messages.tech.creditLink }}</a>
+            </p>
+          </div>
+
+          <div
+            v-if="codeChecks(project).length > 0"
+          >
+            <h4 id="code-checks-title">
+              {{ messages.deploy.checks }}
+            </h4>
+            <CheckList :checks="codeChecks(project)" />
+          </div>
+        </section>
+
+        <section
+          id="sec-build"
+          tabindex="-1"
+          aria-labelledby="build-title"
+        >
+          <BuildTab
+            v-if="project.build"
+            :build="project.build"
+          />
+          <template v-else>
+            <h3 id="build-title">
+              {{ messages.tabs.build }}
+            </h3>
+            <p class="refused">
+              {{ t.reserved }}
+            </p>
+          </template>
+        </section>
+
+        <section
+          id="sec-interfaces"
+          tabindex="-1"
+          aria-labelledby="interfaces-title"
+        >
+          <InterfacesTab
+            :project="project"
+            :checks="interfaceChecks(project)"
+          />
+        </section>
+
+        <section
+          id="sec-deploiement"
+          tabindex="-1"
+          aria-labelledby="deploy-title"
+        >
+          <h3 id="deploy-title">
+            {{ messages.deploy.title }}
+          </h3>
+          <p v-if="project.deployments.length === 0">
+            {{ messages.deploy.none }}
+          </p>
+          <div
+            v-else
+            class="table-wrap"
+          >
+            <table>
+              <caption class="visually-hidden">
+                {{ messages.deploy.title }}
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">
+                    {{ messages.deploy.colApp }}
+                  </th>
+                  <th scope="col">
+                    {{ messages.deploy.colSource }}
+                  </th>
+                  <th scope="col">
+                    {{ messages.deploy.colSync }}
+                  </th>
+                  <th scope="col">
+                    {{ messages.deploy.colHealth }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="d in project.deployments"
+                  :key="`${d.source}/${d.name}`"
+                >
+                  <th
+                    scope="row"
+                    class="slug"
+                  >
+                    <a
+                      v-if="safeHref(d.link)"
+                      :href="safeHref(d.link)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      :aria-label="messages.deploy.linkLabel(d.name)"
+                    >{{ d.name }}<DotIcon name="out" /></a>
+                    <template v-else>
+                      {{ d.name }}
+                    </template>
+                  </th>
+                  <td>
+                    {{ messages.deploy.source(d.source) }}
+                  </td>
+                  <td :lang="d.sync ? 'en' : undefined">
+                    {{ d.sync ?? (d.source === "argocd" ? messages.bricks.unknown : messages.deploy.noSync) }}
+                  </td>
+                  <td :lang="d.health ? 'en' : undefined">
+                    {{ d.health ?? messages.bricks.unknown }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div
+            v-if="deployChecks(project).length > 0"
+          >
+            <h4 id="deploy-checks-title">
+              {{ messages.deploy.checks }}
+            </h4>
+            <CheckList :checks="deployChecks(project)" />
+          </div>
+        </section>
+
+        <section
+          id="sec-exploitation"
+          tabindex="-1"
+          aria-labelledby="operations-title"
+        >
+          <OperationsTab
+            v-if="project.operations"
+            :operations="project.operations"
+            :name="project.title ?? project.name"
+          />
+          <template v-else>
+            <h3 id="operations-title">
+              {{ messages.tabs.exploitation }}
+            </h3>
+            <p class="refused">
+              {{ t.reserved }}
+            </p>
+          </template>
+        </section>
       </div>
 
-      <section aria-labelledby="tech-title">
-        <h3 id="tech-title">
-          {{ messages.tech.title }}
+      <!-- Objets liés (RFC 0013 question 6): five slots; one without data is not shown.
+           Workspaces, « utilise » and « utilisé par » have none yet (RFC 0014). -->
+      <aside
+        class="related"
+        aria-labelledby="related-title"
+      >
+        <h3 id="related-title">
+          {{ t.related }}
         </h3>
-        <p v-if="project.technologies.length === 0">
-          {{ messages.tech.none }}
-        </p>
         <div
-          v-else
-          class="table-wrap"
+          v-if="project.team"
         >
-          <table>
-            <caption class="visually-hidden">
-              {{ messages.tech.title }}
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">
-                  {{ messages.tech.colName }}
-                </th>
-                <th scope="col">
-                  {{ messages.tech.colVersion }}
-                </th>
-                <th
-                  v-if="project.eolShown"
-                  scope="col"
-                >
-                  {{ messages.tech.colSupport }}
-                </th>
-                <th scope="col">
-                  {{ messages.tech.colSource }}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="(x, i) in project.technologies"
-                :key="`${x.source}:${x.name}:${String(i)}`"
-              >
-                <th
-                  scope="row"
-                  class="slug"
-                >
-                  {{ x.name }}
-                </th>
-                <td class="slug">
-                  <code>{{ x.version }}</code>
-                  <span
-                    v-if="versionNote(x)"
-                    class="mirror behind"
-                  >{{ versionNote(x) }}</span>
-                </td>
-                <td v-if="project.eolShown">
-                  <!-- Three Channel: pattern, word and hue for an end of life. -->
-                  <StateMatrix
-                    v-if="supportNote(x).eol"
-                    kind="attention"
-                    :word="supportNote(x).text"
-                  />
-                  <template v-else>
-                    {{ supportNote(x).text }}
-                  </template>
-                </td>
-                <td><code>{{ x.source }}</code></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p
-          v-if="project.eolShown"
-          class="credit"
-        >
-          {{ messages.tech.credit }}
+          <h4 id="rel-team">
+            <a :href="projectsHref(project.team)">{{ messages.bay.team(project.team) }}</a>
+          </h4>
           <a
-            href="https://endoflife.date"
-            target="_blank"
-            rel="noopener noreferrer"
-          >{{ messages.tech.creditLink }}</a>
-        </p>
-      </section>
-
-      <section
-        v-if="codeChecks(project).length > 0"
-        aria-labelledby="code-checks-title"
-      >
-        <h3 id="code-checks-title">
-          {{ messages.deploy.checks }}
-        </h3>
-        <CheckList :checks="codeChecks(project)" />
-      </section>
-
-      <section
-        v-if="project.warnings.length > 0"
-        class="warnings"
-        aria-labelledby="warnings-title"
-      >
-        <h3 id="warnings-title">
-          {{ t.warnings }}
-        </h3>
-        <ul>
-          <li
-            v-for="w in project.warnings"
-            :key="w"
-            lang="en"
-          >
-            {{ w }}
-          </li>
-        </ul>
-      </section>
-
-      <section
-        v-if="project.links.length > 0"
-        aria-labelledby="links-title"
-      >
-        <h3 id="links-title">
-          {{ t.links }}
-        </h3>
-        <ul class="links">
-          <li
-            v-for="l in project.links"
-            :key="l.url"
-          >
-            <a
-              v-if="safeHref(l.url)"
-              :href="safeHref(l.url)"
-              target="_blank"
-              rel="noopener noreferrer"
-              :aria-label="t.linkLabel(l.title ?? l.url)"
-            >{{ l.title ?? l.url }}<DotIcon name="out" /></a>
-            <template v-else>
-              {{ l.title ?? l.url }}
-            </template>
-          </li>
-        </ul>
-      </section>
-    </template>
+            class="todo-link"
+            :href="todoHref(project.team)"
+          >{{ messages.todo.link(project.team) }}</a>
+        </div>
+        <div
+          v-if="project.links.length > 0"
+        >
+          <h4 id="rel-links">
+            {{ t.links }} <span class="count">{{ project.links.length }}</span>
+          </h4>
+          <ul class="links">
+            <li
+              v-for="l in project.links"
+              :key="l.url"
+            >
+              <a
+                v-if="safeHref(l.url)"
+                :href="safeHref(l.url)"
+                target="_blank"
+                rel="noopener noreferrer"
+                :aria-label="t.linkLabel(l.title ?? l.url)"
+              >{{ l.title ?? l.url }}<DotIcon name="out" /></a>
+              <template v-else>
+                {{ l.title ?? l.url }}
+              </template>
+            </li>
+          </ul>
+        </div>
+      </aside>
+    </div>
   </template>
 </template>
 
 <style scoped>
-.back { margin: 0 0 var(--s4); }
 .name { font-size: var(--t-px-md); font-weight: 700; margin: 0 0 var(--s3); overflow-wrap: anywhere; }
 .description { max-width: 72ch; margin: 0 0 var(--s4); }
 h3, h4 {
@@ -505,16 +618,63 @@ h3, h4 {
 }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 .todo-link { display: block; font-size: var(--t-meta); }
-.tabs { display: flex; flex-wrap: wrap; border: 1px solid var(--rule-strong); width: fit-content; margin: 0 0 var(--s4); }
-.tab {
-  padding: var(--s2) var(--s3);
-  font-size: var(--t-meta);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--ink-dim);
-  text-decoration: none;
+.links { padding-left: 0; list-style: none; }
+/* Sticky: the project's state stays on screen while the sections scroll (§6.P.6). */
+.crumbs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin: calc(-1 * var(--s5)) 0 var(--s4);
+  padding: var(--s3) 0;
+  background: var(--ground);
+  border-bottom: 1px dashed var(--rule-soft);
 }
-.tab.current { background: var(--ink); color: var(--ground); font-weight: 700; }
+.crumbs ol { display: flex; flex-wrap: wrap; gap: var(--s2); list-style: none; margin: 0; padding: 0; font-size: var(--t-meta); }
+.crumbs li + li::before { content: "/"; margin-right: var(--s2); color: var(--ink-dim); }
+.crumbs a { color: var(--ink-dim); }
+.crumbs a[aria-current] { color: var(--ink); text-decoration: none; }
+.crumbs .state { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: baseline; }
+.band {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  list-style: none;
+  margin: 0 0 var(--s4);
+  padding: 0;
+  border: 1px solid var(--rule-strong);
+}
+.band li { border-right: 1px solid var(--rule-soft); min-width: 0; }
+.band li:last-child { border-right: 0; }
+.band a { display: flex; flex-direction: column; gap: var(--s2); height: 100%; padding: var(--s3); color: var(--ink); text-decoration: none; }
+.band a:hover { background: var(--ground-raised); }
+.band .dim { font-size: var(--t-meta); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-dim); }
+.band .word { font-size: var(--t-meta); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-dim); }
+.band .detail { font-size: var(--t-meta); color: var(--ink-dim); overflow-wrap: anywhere; }
+.sheet { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); gap: var(--s6); align-items: start; }
+.sections > section:focus { outline: none; }
+.sections > section:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sections > section > h3:first-child, .sections > section > :deep(section > h3:first-child) {
+  font-family: var(--face-display);
+  font-size: var(--t-px-sm);
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: var(--ink);
+  padding-bottom: var(--s2);
+  border-bottom: 1px solid var(--rule-strong);
+}
+.related { border-left: 1px dashed var(--rule-soft); padding-left: var(--s5); }
+.related h3 { margin-top: 0; }
+.related > div { padding: var(--s3) 0; border-bottom: 1px dashed var(--rule-soft); }
+.related h4 { margin: 0 0 var(--s2); color: var(--ink); }
+.related .count { color: var(--ink-dim); }
+@media (max-width: 1024px) {
+  .sheet { grid-template-columns: minmax(0, 1fr); }
+  .related { border-left: 0; padding-left: 0; }
+}
 .table-wrap { overflow-x: auto; overscroll-behavior-x: contain; max-width: 100%; }
 table { width: 100%; border-collapse: collapse; font-size: var(--t-row); }
 caption {
