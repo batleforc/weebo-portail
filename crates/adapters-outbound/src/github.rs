@@ -33,13 +33,15 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use base64::Engine as _;
-use catalog_application::components::{BranchHead, FileRead, Forge, ForgeFailure};
+use catalog_application::components::{
+    BranchHead, FileRead, Forge, ForgeFailure, TreeAnswer, TreeRead,
+};
 use catalog_domain::build::{self, StatusBody};
 use catalog_domain::component::RepoMeta;
 use catalog_domain::descriptor::MAX_BYTES;
 use catalog_domain::interfaces::{MAX_DEFINITION, RepoPath};
 use catalog_domain::slug::Slug;
-use catalog_domain::technologies::{self, RootFile};
+use catalog_domain::technologies;
 use jiff::{SignedDuration, Timestamp};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use reqwest::Url;
@@ -48,7 +50,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::forgejo::{DESCRIPTOR, RepoJson, file};
 use crate::http::{
-    Body, ForgeError, MAX_JSON, ReadHttp, branch_ok, forbidden, parse, statuses, unreachable,
+    Body, ForgeError, MAX_JSON, MAX_TREE, ReadHttp, TreeItem, branch_ok, forbidden, parse,
+    statuses, unreachable,
 };
 
 const API_VERSION: &str = "2022-11-28";
@@ -108,6 +111,15 @@ struct InstallationJson {
 struct TokenJson {
     token: String,
     expires_at: Timestamp,
+}
+
+/// `GET …/git/trees/{sha}` [R12]: only `truncated` and the entries.
+#[derive(Deserialize)]
+struct TreeJson {
+    #[serde(default)]
+    truncated: bool,
+    #[serde(default)]
+    tree: Vec<TreeItem>,
 }
 
 #[derive(Deserialize)]
@@ -348,14 +360,45 @@ impl Forge for GithubForge {
         self.raw(slug, branch, DESCRIPTOR, MAX_BYTES).await
     }
 
-    async fn root_file(
+    async fn tech_file(
         &self,
         slug: &Slug,
         rev: &str,
-        name: RootFile,
+        path: &RepoPath,
     ) -> Result<FileRead, ForgeFailure> {
-        self.raw(slug, rev, name.path(), technologies::MAX_FILE)
+        self.raw(slug, rev, path.as_str(), technologies::MAX_FILE)
             .await
+    }
+
+    /// `GET …/git/trees/{sha}?recursive=1` [R12]: one call, 8 MiB at most;
+    /// `truncated: true` or a larger body is too large.
+    async fn tree(&self, slug: &Slug, rev: &str) -> Result<TreeAnswer, ForgeFailure> {
+        if !branch_ok(rev) || rev.contains('/') {
+            return Err(ForgeFailure::Unreachable("unusable commit".into()));
+        }
+        let auth = self.token(slug).await?;
+        let mut url = self.url(&Self::repo_path(slug, &format!("/git/trees/{rev}")))?;
+        url.query_pairs_mut().append_pair("recursive", "1");
+        let body = self
+            .client
+            .get(
+                url,
+                Self::headers(auth, "application/vnd.github+json"),
+                MAX_TREE,
+            )
+            .await?;
+        let read = match body {
+            Body::TooLarge => TreeRead::TooLarge,
+            other => {
+                let t: TreeJson = parse(other)?;
+                if t.truncated {
+                    TreeRead::TooLarge
+                } else {
+                    TreeRead::Listed(t.tree.into_iter().map(Into::into).collect())
+                }
+            }
+        };
+        Ok(TreeAnswer { read, pages: 1 })
     }
 
     /// `GET …/contents/{path}?ref={rev}`, raw: `path` is a [`RepoPath`] (T4).

@@ -7,6 +7,7 @@
 //! | `batleforc%2Fweebo-test` | 200 (public), descriptor `owner: weebo`, branch `main` |
 //! | `batleforc%2Finternal` | 200, `visibility: internal` |
 //! | `batleforc%2Fempty` | 200, `default_branch: null` |
+//! | `batleforc%2Fweebo-test` tree (RFC 0014 phase 3) | 2 keyset pages; the first's `Link` names another host (T9) |
 //! | `x%2Fquota` 429 + `ratelimit-remaining: 0` · `x%2Fbroken` 502 · `x%2Fmoved` 302 · anything else 404 |
 #![expect(
     clippy::unwrap_used,
@@ -90,6 +91,29 @@ async fn recorded(State(gl): State<RecordedGitlab>, req: Request) -> Response {
             if query == "ref=0a1b2c3d4e5f60718293a4b5c6d7e8f901234567" =>
         {
             "[tools]\npython = \"3.12\"\n".into_response()
+        }
+        // RFC 0014 phase 3: a keyset page whose `Link` points elsewhere:
+        // only its token may be taken (T9).
+        "batleforc%2Fweebo-test/repository/tree" if !query.contains("page_token") => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "application/json"),
+                (
+                    header::LINK,
+                    "<https://evil.example/api/v4/projects/1/repository/tree?page_token=t2&per_page=100>; rel=\"next\"",
+                ),
+            ],
+            r#"[{"id":"1","name":"ui","type":"tree","path":"ui","mode":"040000"},{"id":"2","name":"mise.toml","type":"blob","path":"mise.toml","mode":"100644"}]"#,
+        )
+            .into_response(),
+        "batleforc%2Fweebo-test/repository/tree" if query.contains("page_token=t2") => json(
+            StatusCode::OK,
+            r#"[{"id":"3","name":"package.json","type":"blob","path":"ui/package.json","mode":"100644"}]"#,
+        ),
+        "batleforc%2Fweebo-test/repository/files/ui%2Fpackage.json/raw"
+            if query == "ref=0a1b2c3d4e5f60718293a4b5c6d7e8f901234567" =>
+        {
+            r#"{"packageManager":"pnpm@10.33.0"}"#.into_response()
         }
         // RFC 0008 phase 4: a definition, its path as one encoded segment.
         "batleforc%2Fweebo-test/repository/files/docs%2Fopenapi.yaml/raw"

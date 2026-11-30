@@ -42,7 +42,8 @@ use catalog_domain::objects::{ObjectView, object_facets, objects_check};
 use catalog_domain::self_service::{BRANCH_PROTECTION, BranchProtection};
 use catalog_domain::slug::Slug;
 use catalog_domain::technologies::{
-    Files, RUNTIME_EOL, RUNTIME_PINNED, RootFile, collect, runtime_eol, runtime_pinned,
+    Files, RUNTIME_EOL, RUNTIME_PINNED, collect, runtime_eol, runtime_pinned,
+    tree::{self, TreeEntry},
 };
 use catalog_domain::{ApplicationView, ArgocdSettings};
 use jiff::tz::TimeZone;
@@ -215,8 +216,25 @@ pub struct BranchHead {
     pub protected: Option<bool>,
 }
 
-/// One forge, read only (threat T11): three `GET`s, nothing else (and,
-/// for a GitHub App, the creation of its read-only installation token).
+/// A repository's tree at a commit (RFC 0014 §6.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TreeRead {
+    Listed(Vec<TreeEntry>),
+    /// Past the forge's or our bounds: the root files only.
+    TooLarge,
+}
+
+/// A tree, and the pages it took (each one a call, `forge_calls`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeAnswer {
+    pub read: TreeRead,
+    pub pages: u32,
+}
+
+/// One forge, read only (threat T11): `GET`s of a repository, its branch,
+/// its descriptor, its tree and some of its files at a commit, the
+/// statuses of a commit, nothing else (and, for a GitHub App, the creation
+/// of its read-only installation token).
 pub trait Forge {
     fn repo(&self, slug: &Slug) -> impl Future<Output = Result<RepoMeta, ForgeFailure>> + Send;
     fn descriptor(
@@ -229,14 +247,22 @@ pub trait Forge {
         slug: &Slug,
         branch: &str,
     ) -> impl Future<Output = Result<BranchHead, ForgeFailure>> + Send;
-    /// A root file at commit `rev` (RFC 0008 §5.3): one of five exact
-    /// names, 64 KiB at most.
-    fn root_file(
+    /// A file for the technologies at commit `rev` (RFC 0014 §6.2): a
+    /// [`RepoPath`](catalog_domain::interfaces::RepoPath) chosen by
+    /// [`tree::filter`], 64 KiB at most.
+    fn tech_file(
         &self,
         slug: &Slug,
         rev: &str,
-        file: RootFile,
+        path: &catalog_domain::interfaces::RepoPath,
     ) -> impl Future<Output = Result<FileRead, ForgeFailure>> + Send;
+    /// The tree at commit `rev`, recursive, within a bounded number of
+    /// pages per forge; the next page is built by us, never followed.
+    fn tree(
+        &self,
+        slug: &Slug,
+        rev: &str,
+    ) -> impl Future<Output = Result<TreeAnswer, ForgeFailure>> + Send;
     /// The answers about the statuses of commit `rev` (RFC 0008 §5.3,
     /// §6.4), bounded; the pass parses them (links on the forge's host
     /// only, threat T7). Never a log (threat T10).
@@ -282,6 +308,10 @@ pub struct ForgeEntry<F> {
     /// `(slug, head commit)` → its root files: a commit never changes, so
     /// they are read again only when the head moves (RFC 0008 §6.6).
     files: BTreeMap<(String, String), Files>,
+    /// `(slug, head commit)` → which files to read and whether the tree was
+    /// too large (RFC 0014 §6.2), kept apart from `files`: a read stopped
+    /// by a quota after the tree resumes without listing it again.
+    trees: BTreeMap<(String, String), (tree::Selection, bool)>,
     /// `(slug, head commit)` → its statuses, read again at each poll: they
     /// change while the commit does not.
     statuses: BTreeMap<(String, String), build::StatusRead>,
@@ -304,6 +334,7 @@ impl<F> ForgeEntry<F> {
             cache: BTreeMap::new(),
             healthy: false,
             files: BTreeMap::new(),
+            trees: BTreeMap::new(),
             statuses: BTreeMap::new(),
             heads: BTreeMap::new(),
             definitions: BTreeMap::new(),
@@ -984,6 +1015,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             f.cache.retain(|k, _| set.contains(k));
             let set = poll.files_used.get(i).cloned().unwrap_or_default();
             f.files.retain(|k, _| set.contains(k));
+            f.trees.retain(|k, _| set.contains(k));
             let set = poll.statuses_used.get(i).cloned().unwrap_or_default();
             f.statuses.retain(|k, _| set.contains(k));
             let set = poll.heads_used.get(i).cloned().unwrap_or_default();
@@ -1114,11 +1146,16 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
         let old = c.status.clone().unwrap_or_default();
         let Some((files, eol)) = files else {
             status.technologies = old.technologies;
-            status.conditions.extend(
-                old.conditions
-                    .into_iter()
-                    .filter(|k| k.type_ == reason::FILE_UNREADABLE),
-            );
+            status
+                .conditions
+                .extend(old.conditions.into_iter().filter(|k| {
+                    [
+                        reason::FILE_UNREADABLE,
+                        reason::TREE_TRUNCATED,
+                        reason::TECH_FILES_TRUNCATED,
+                    ]
+                    .contains(&k.type_.as_str())
+                }));
             return old
                 .checks
                 .into_iter()
@@ -1141,14 +1178,33 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
         );
         let pinned = runtime_pinned(&techs);
         status.technologies = techs;
+        let warn = |type_: &str, message: String| Condition {
+            type_: type_.to_owned(),
+            status: "True".to_owned(),
+            reason: type_.to_owned(),
+            message: message.chars().take(1024).collect(),
+            last_transition_time: None,
+        };
         if !files.unreadable.is_empty() {
-            status.conditions.push(Condition {
-                type_: reason::FILE_UNREADABLE.to_owned(),
-                status: "True".to_owned(),
-                reason: reason::FILE_UNREADABLE.to_owned(),
-                message: format!("ignored: {}", files.unreadable.join("; ")),
-                last_transition_time: None,
-            });
+            status.conditions.push(warn(
+                reason::FILE_UNREADABLE,
+                format!("ignored: {}", files.unreadable.join("; ")),
+            ));
+        }
+        if files.tree_truncated {
+            status.conditions.push(warn(
+                reason::TREE_TRUNCATED,
+                "tree too large to list: root files only".to_owned(),
+            ));
+        }
+        if let Some(n) = files.candidates {
+            status.conditions.push(warn(
+                reason::TECH_FILES_TRUNCATED,
+                format!(
+                    "{n} candidate files, {} read (closest to the root)",
+                    tree::MAX_TECH_FILES
+                ),
+            ));
         }
         eol_check.into_iter().chain(pinned).collect()
     }
@@ -1196,8 +1252,13 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
     }
 }
 
-/// The five root files of `slug` at `head`; `None` on a failure or while a
-/// quota waits (the last state is kept).
+/// The technology files of `slug` at `head` (RFC 0014 §5.2): its tree,
+/// then the files [`tree::filter`] keeps (the six root names when the tree
+/// is too large). `None` on a failure or while a quota waits: the last
+/// state is kept, nothing cached, the next pass asks again. A file the
+/// forge refuses (a `4xx`) is unreadable, the others kept. The selection
+/// is kept per `(slug, commit)`: a read stopped after the tree resumes
+/// from the files.
 async fn read_files<F: Forge>(
     entry: &mut ForgeEntry<F>,
     slug: &Slug,
@@ -1208,19 +1269,56 @@ async fn read_files<F: Forge>(
     if entry.blocked_until.is_some_and(|t| t > now) {
         return None;
     }
-    let mut files = Files::default();
-    for file in RootFile::ALL {
+    let label = format!("{}:{slug}", entry.view.id);
+    let key = (slug.to_string(), head.to_owned());
+    let (selection, too_large) = match entry.trees.get(&key) {
+        Some(kept) => kept.clone(),
+        None => {
+            report.forge_calls = report.forge_calls.saturating_add(1);
+            let answer = match entry.client.tree(slug, head).await {
+                Ok(a) => a,
+                Err(f) => {
+                    if let LocationRead::Unreachable(m) = failure(entry, now, f) {
+                        report.errors.push(format!("tree of {label}: {m}"));
+                    }
+                    return None;
+                }
+            };
+            report.forge_calls = report.forge_calls.saturating_add(
+                usize::try_from(answer.pages.saturating_sub(1)).unwrap_or(usize::MAX),
+            );
+            let chosen = match answer.read {
+                TreeRead::TooLarge => (tree::root(), true),
+                TreeRead::Listed(entries) => (tree::filter(&entries), false),
+            };
+            entry.trees.insert(key, chosen.clone());
+            chosen
+        }
+    };
+    let mut files = Files {
+        tree_truncated: too_large,
+        ..Files::default()
+    };
+    if selection.candidates > selection.files.len() {
+        files.candidates = Some(selection.candidates);
+    }
+    for (path, file) in &selection.files {
         report.forge_calls = report.forge_calls.saturating_add(1);
-        match entry.client.root_file(slug, head, file).await {
-            Ok(FileRead::Absent) => files.add(file, None),
-            Ok(FileRead::Found(bytes)) => files.add(file, Some(&bytes)),
-            Ok(FileRead::TooLarge) => files.too_large(file),
+        match entry.client.tech_file(slug, head, path).await {
+            Ok(FileRead::Absent) => {}
+            Ok(FileRead::Found(bytes)) => files.add(path.as_str(), *file, Some(&bytes)),
+            Ok(FileRead::TooLarge) => files.too_large(path.as_str()),
+            Err(ForgeFailure::Forbidden) => files
+                .unreadable
+                .push(format!("{}: HTTP 403", path.as_str())),
+            Err(ForgeFailure::Unreachable(m)) if m.starts_with("HTTP 4") => {
+                files.unreadable.push(format!("{}: {m}", path.as_str()))
+            }
             Err(f) => {
-                let label = format!("{}:{slug}", entry.view.id);
                 if let LocationRead::Unreachable(m) = failure(entry, now, f) {
                     report
                         .errors
-                        .push(format!("{} of {label}: {m}", file.path()));
+                        .push(format!("{} of {label}: {m}", path.as_str()));
                 }
                 return None;
             }

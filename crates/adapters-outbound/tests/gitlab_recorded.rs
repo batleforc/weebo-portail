@@ -11,8 +11,8 @@
 use catalog_adapters_outbound::forgejo::ForgeToken;
 use catalog_adapters_outbound::gitlab::GitlabForge;
 use catalog_application::components::{BranchHead, FileRead, Forge, ForgeFailure};
+use catalog_domain::interfaces::RepoPath;
 use catalog_domain::slug::Slug;
-use catalog_domain::technologies::RootFile;
 use testkit::gitlab::RecordedGitlab;
 
 fn slug(s: &str) -> Slug {
@@ -32,15 +32,43 @@ async fn every_answer_of_the_table_reads_as_the_rfc_says() {
     // RFC 0008 phase 2: a root file at the head commit, raw.
     assert_eq!(
         forge
-            .root_file(
+            .tech_file(
                 &test,
                 "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
-                RootFile::DotMiseToml
+                &RepoPath::parse(".mise.toml").unwrap()
             )
             .await
             .unwrap(),
         FileRead::Found(b"[tools]\npython = \"3.12\"\n".to_vec())
     );
+    // RFC 0014 §6.2, T9: two keyset pages; the second asked of the
+    // configured host with the token alone, never of the `Link`'s host.
+    let head = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567";
+    let t = forge.tree(&test, head).await.unwrap();
+    assert_eq!(t.pages, 2);
+    match &t.read {
+        catalog_application::components::TreeRead::Listed(e) => assert_eq!(e.len(), 3),
+        other => panic!("{other:?}"),
+    }
+    let second = recorded
+        .seen()
+        .into_iter()
+        .find(|r| r.contains("page_token"))
+        .unwrap();
+    assert!(
+        second.starts_with("GET batleforc%2Fweebo-test/repository/tree?recursive=true&ref=")
+            && second.contains("&page_token=t2 "),
+        "{second}"
+    );
+    assert!(!recorded.seen().iter().any(|r| r.contains("evil")));
+    assert_eq!(
+        forge
+            .tech_file(&test, head, &RepoPath::parse("ui/package.json").unwrap())
+            .await
+            .unwrap(),
+        FileRead::Found(br#"{"packageManager":"pnpm@10.33.0"}"#.to_vec())
+    );
+
     let meta = forge.repo(&test).await.unwrap();
     assert_eq!(meta.default_branch, "main");
     assert!(!meta.private && !meta.archived);

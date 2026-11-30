@@ -86,8 +86,11 @@ Trois phases (§16) ; **phase 1 faite** (relations, fiche « Utilise » /
 « Utilisé par », `docs/relations.md`), à publier seule avant la phase 3.
 La vérification du CRD au démarrage (§6.3) lit son propre CRD par son
 nom (décision 10). **Phase 2 faite** (`facets`, page Graphe et vue
-Tableau, entrée « Graphe » de la baie). Reste la phase 3 (détection en
-profondeur), dans une version publiée après celle de la phase 1. La revue finale du 2026-11-30 a
+Tableau, entrée « Graphe » de la baie). **Phase 3 faite** (arbre sur les
+trois forges, `package.json`, `docs/technologies.md`) : à publier dans une
+version **après** celle de la phase 1 (§13). §6.P.5 mesuré sur GitHub
+(RFC §18 : `MAX_TREE` porté à 8 Mio) ; Forgejo et GitLab restent à
+mesurer depuis un poste qui les joint. La revue finale du 2026-11-30 a
 rouvert deux questions, tranchées le même jour (§15, décisions 8 et 9) ;
 la phase 3 part dans une version distincte de la phase 1 (§13).
 

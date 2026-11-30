@@ -2939,6 +2939,13 @@
           "name": {
             "type": "string"
           },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 0014: the file's path when not at the root (`ui/package.json`)."
+          },
           "product": {
             "type": [
               "string",
@@ -2948,7 +2955,7 @@
           },
           "source": {
             "type": "string",
-            "description": "The file it was read from: `mise.lock`, `mise.toml`,\n`Containerfile`, `Dockerfile`, or `catalog-info.yaml` (annotation)."
+            "description": "The kind of file it was read from: `mise.lock`, `mise.toml`,\n`Containerfile`, `Dockerfile`, `package.json`, or\n`catalog-info.yaml` (annotation); see `path` for where."
           },
           "support": {
             "oneOf": [

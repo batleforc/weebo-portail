@@ -435,7 +435,7 @@ function kindLine(p: Project): string {
                         {{ supportNote(x).text }}
                       </template>
                     </td>
-                    <td><code>{{ x.source }}</code></td>
+                    <td><code>{{ x.path ?? x.source }}</code></td>
                   </tr>
                 </tbody>
               </table>

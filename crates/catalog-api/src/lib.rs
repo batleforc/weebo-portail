@@ -374,6 +374,11 @@ pub struct Technology {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 10))]
     pub eol_from: Option<String>,
+    /// RFC 0014 §6.1: the file it was read from when not at the root
+    /// (`ui/package.json`); absent for the root and the annotation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 200))]
+    pub path: Option<String>,
 }
 
 #[derive(
@@ -386,6 +391,8 @@ pub enum TechSource {
     Dockerfile,
     /// The `endoflife.date/products` annotation of the descriptor.
     Descriptor,
+    /// RFC 0014 §6.1: `packageManager` and `engines.node`.
+    PackageJson,
     /// Written by a newer operator (RFC 0014 §13): read, never failing the
     /// whole typed list.
     #[serde(other)]
@@ -401,6 +408,7 @@ impl TechSource {
             Self::Containerfile => "Containerfile",
             Self::Dockerfile => "Dockerfile",
             Self::Descriptor => "catalog-info.yaml",
+            Self::PackageJson => "package.json",
             Self::Unknown => "unknown",
         }
     }
@@ -607,6 +615,10 @@ pub mod reason {
     pub const RELATION_INVALID: &str = "RelationInvalid";
     /// RFC 0014 §4.3: more than 32 relations; the first 32 kept.
     pub const RELATIONS_TRUNCATED: &str = "RelationsTruncated";
+    /// RFC 0014 §4.3: the tree is too large to list; root files only.
+    pub const TREE_TRUNCATED: &str = "TreeTruncated";
+    /// RFC 0014 §4.3: more than 16 candidate files; the closest read.
+    pub const TECH_FILES_TRUNCATED: &str = "TechFilesTruncated";
 }
 
 /// The Build tab of a project or a brick (RFC 0008 §4.2, §6.1): the

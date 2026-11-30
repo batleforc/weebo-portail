@@ -13,8 +13,8 @@
 
 use catalog_adapters_outbound::github::{AppKey, GithubForge};
 use catalog_application::components::{BranchHead, FileRead, Forge, ForgeFailure};
+use catalog_domain::interfaces::RepoPath;
 use catalog_domain::slug::Slug;
-use catalog_domain::technologies::RootFile;
 use testkit::github::{APP_ID, INSTALLATION_TOKEN, RecordedGithub, app_key};
 
 const DESCRIPTOR: &str = include_str!("../../testkit/fixtures/forgejo/catalog-info.yaml");
@@ -40,17 +40,29 @@ async fn every_answer_of_the_table_reads_as_the_rfc_says() {
     let head = "f0e1d2c3b4a5968778695a4b3c2d1e0f12345678";
     assert_eq!(
         forge
-            .root_file(&image, head, RootFile::Containerfile)
+            .tech_file(&image, head, &RepoPath::parse("Containerfile").unwrap())
             .await
             .unwrap(),
         FileRead::Found(b"FROM node:26-slim\n".to_vec())
     );
     assert_eq!(
         forge
-            .root_file(&image, head, RootFile::Dockerfile)
+            .tech_file(&image, head, &RepoPath::parse("Dockerfile").unwrap())
             .await
             .unwrap(),
         FileRead::Absent
+    );
+
+    // RFC 0014 §6.2: the recursive tree in one call; `truncated` is too large.
+    let t = forge.tree(&image, head).await.unwrap();
+    assert_eq!(t.pages, 1);
+    match t.read {
+        catalog_application::components::TreeRead::Listed(e) => assert_eq!(e.len(), 3),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        forge.tree(&slug("x/big"), head).await.unwrap().read,
+        catalog_application::components::TreeRead::TooLarge
     );
 
     let meta = forge.repo(&image).await.unwrap();

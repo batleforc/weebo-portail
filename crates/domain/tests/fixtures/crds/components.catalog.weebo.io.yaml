@@ -550,6 +550,12 @@
                           "maxLength": 128,
                           "type": "string"
                         },
+                        "path": {
+                          "description": "RFC 0014 §6.1: the file it was read from when not at the root\n(`ui/package.json`); absent for the root and the annotation.",
+                          "maxLength": 200,
+                          "nullable": true,
+                          "type": "string"
+                        },
                         "product": {
                           "description": "The endoflife.date product it is judged against (`nodejs`); absent:\nlisted, not judged.",
                           "maxLength": 63,
@@ -563,6 +569,7 @@
                             "Containerfile",
                             "Dockerfile",
                             "Descriptor",
+                            "PackageJson",
                             "Unknown"
                           ],
                           "type": "string"

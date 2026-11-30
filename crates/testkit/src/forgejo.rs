@@ -13,6 +13,8 @@
 //! | `batleforc-org/WeeboDevImage` root files (RFC 0008 phase 2) | `mise.lock` (weebo-base's [R1]) and `Containerfile` at commit `a1b2c3…`; the others 404 |
 //! | `batleforc-org/WeeboDevImage` statuses (RFC 0008 phase 3) | the combined status at `a1b2c3…`: `build` failing, `clippy`, `audit` |
 //! | `batleforc-org/WeeboDevImage` `docs/openapi.yaml` (RFC 0008 phase 4) | an OpenAPI definition at `a1b2c3…` |
+//! | `batleforc-org/WeeboDevImage` tree (RFC 0014 phase 3) | 2 pages at `a1b2c3…` (`total_count` 1001): `mise.lock`, `ui/package.json`, a link, a folder |
+//! | `x/huge` tree | a page that never ends (`total_count` 10⁶): past 5 pages |
 //! | `x/denied/…` | 403 (a statuses read refused) |
 //! | anything else | 404 |
 #![expect(
@@ -41,6 +43,18 @@ pub const CONTAINERFILE: &str = "FROM rust:1.98-slim-bookworm AS build\nFROM rus
 /// RFC 0008 phase 4: the definition its descriptor's first `kind: API` names.
 pub const OPENAPI: &str = include_str!("../fixtures/openapi.yaml");
 const IMAGE_LOWER: &str = "batleforc-org/weebodevimage";
+/// RFC 0014 phase 3: one page of a Forgejo tree (its own fields kept).
+fn tree_page(page: &str) -> String {
+    let items = if page == "page=1" {
+        r#"{"path":"mise.lock","mode":"100644","type":"blob","size":10,"sha":"1"},{"path":"Containerfile","mode":"100644","type":"blob","sha":"5"},{"path":"ui","mode":"040000","type":"tree","sha":"2"}"#
+    } else {
+        r#"{"path":"ui/package.json","mode":"100644","type":"blob","size":10,"sha":"3"},{"path":"package.json","mode":"120000","type":"blob","sha":"4"}"#
+    };
+    format!(
+        r#"{{"sha":"x","url":"u","tree":[{items}],"truncated":true,"page":1,"total_count":1001}}"#
+    )
+}
+
 /// The head commit of `branch.json`.
 pub const HEAD: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 
@@ -135,6 +149,22 @@ async fn recorded(State(forge): State<RecordedForgejo>, req: Request) -> Respons
         p if p == format!("batleforc-org/WeeboDevImage/commits/{HEAD}/status") => {
             json(StatusCode::OK, STATUSES)
         }
+        p if p == format!("batleforc-org/WeeboDevImage/git/trees/{HEAD}") => {
+            let page = query
+                .split('&')
+                .find(|q| q.starts_with("page="))
+                .unwrap_or("");
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "application/json")],
+                tree_page(page),
+            )
+                .into_response()
+        }
+        p if p.starts_with("x/huge/git/trees/") => json(
+            StatusCode::OK,
+            r#"{"tree":[{"path":"a","mode":"100644","type":"blob"}],"total_count":1000000}"#,
+        ),
         p if p.starts_with("x/denied/") => json(StatusCode::FORBIDDEN, UNAUTHORIZED),
         "x/private" => json(StatusCode::UNAUTHORIZED, UNAUTHORIZED),
         "x/quota" => (

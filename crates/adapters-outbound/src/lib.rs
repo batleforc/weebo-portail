@@ -15,12 +15,11 @@ pub mod routes;
 pub mod self_service;
 pub mod usage;
 
-use catalog_application::components::{BranchHead, FileRead, Forge, ForgeFailure};
+use catalog_application::components::{BranchHead, FileRead, Forge, ForgeFailure, TreeAnswer};
 use catalog_domain::build::StatusBody;
 use catalog_domain::component::RepoMeta;
 use catalog_domain::interfaces::RepoPath;
 use catalog_domain::slug::Slug;
-use catalog_domain::technologies::RootFile;
 
 /// One configured forge, whatever its `kind`: the projects pass holds one
 /// list of them.
@@ -55,16 +54,24 @@ impl Forge for AnyForge {
         }
     }
 
-    async fn root_file(
+    async fn tech_file(
         &self,
         slug: &Slug,
         rev: &str,
-        file: RootFile,
+        path: &catalog_domain::interfaces::RepoPath,
     ) -> Result<FileRead, ForgeFailure> {
         match self {
-            Self::Forgejo(f) => f.root_file(slug, rev, file).await,
-            Self::Github(f) => f.root_file(slug, rev, file).await,
-            Self::Gitlab(f) => f.root_file(slug, rev, file).await,
+            Self::Forgejo(f) => f.tech_file(slug, rev, path).await,
+            Self::Github(f) => f.tech_file(slug, rev, path).await,
+            Self::Gitlab(f) => f.tech_file(slug, rev, path).await,
+        }
+    }
+
+    async fn tree(&self, slug: &Slug, rev: &str) -> Result<TreeAnswer, ForgeFailure> {
+        match self {
+            Self::Forgejo(f) => f.tree(slug, rev).await,
+            Self::Github(f) => f.tree(slug, rev).await,
+            Self::Gitlab(f) => f.tree(slug, rev).await,
         }
     }
 

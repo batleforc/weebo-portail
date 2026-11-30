@@ -424,8 +424,9 @@ pub struct ProjectTechnology {
     pub name: String,
     /// Exact, asked (`latest`), or the image's tag.
     pub version: String,
-    /// The file it was read from: `mise.lock`, `mise.toml`,
-    /// `Containerfile`, `Dockerfile`, or `catalog-info.yaml` (annotation).
+    /// The kind of file it was read from: `mise.lock`, `mise.toml`,
+    /// `Containerfile`, `Dockerfile`, `package.json`, or
+    /// `catalog-info.yaml` (annotation); see `path` for where.
     pub source: String,
     /// The endoflife.date product it is judged against.
     pub product: Option<String>,
@@ -433,6 +434,9 @@ pub struct ProjectTechnology {
     pub support: Option<TechSupport>,
     /// End of life of its cycle, `YYYY-MM-DD`.
     pub eol_from: Option<String>,
+    /// RFC 0014: the file's path when not at the root (`ui/package.json`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 /// `todo`, `watch`, `unknown` or `ok` (RFC 0008 §4.2).
@@ -694,6 +698,7 @@ impl From<&Component> for Project {
                     Support::Unknown => TechSupport::Unknown,
                 }),
                 eol_from: t.eol_from.clone(),
+                path: t.path.clone(),
             })
             .collect();
         p.interfaces = status
@@ -1087,7 +1092,7 @@ mod tests {
     #[test]
     fn unknown_enum_values_read() {
         let status: ComponentStatus = serde_json::from_value(serde_json::json!({
-            "technologies": [{"name": "pnpm", "version": "10", "source": "PackageJson"}],
+            "technologies": [{"name": "pnpm", "version": "10", "source": "CargoToml"}],
             "relations": [
                 {"type": "Calls", "kind": "Component", "name": "a"},
                 {"type": "DependsOn", "kind": "System", "name": "b"},
@@ -1156,6 +1161,7 @@ mod tests {
             product: Some("rust".into()),
             support: Some(Support::Eol),
             eol_from: Some("2025-02-20".into()),
+            path: None,
         }];
         status.checks.push(Check {
             name: RUNTIME_EOL.into(),

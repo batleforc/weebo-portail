@@ -9,7 +9,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use catalog_application::components::ForgeFailure;
-use reqwest::header::{ETAG, HeaderMap, HeaderValue, IF_NONE_MATCH, RETRY_AFTER};
+use catalog_domain::technologies::tree::TreeEntry;
+use reqwest::header::{ETAG, HeaderMap, HeaderValue, IF_NONE_MATCH, LINK, RETRY_AFTER};
 use reqwest::{RequestBuilder, StatusCode, Url};
 use serde::Deserialize;
 
@@ -23,11 +24,64 @@ const MAX_ETAGS: usize = 8192;
 /// most per forge. A larger one is simply read again.
 const MAX_KEPT: usize = 16 * 1024;
 
-/// A read at a commit (`?ref=<40 hex>`): it never changes and the pass keeps
-/// it per head, so it is never asked twice. No cache entry for it.
+/// Largest tree answer read (RFC 0014 §6.2, §18): above GitHub's own 7 MB,
+/// so its `truncated` decides there; a 20 971-entry tree weighs 5.7 MB.
+pub(crate) const MAX_TREE: usize = 8 * 1024 * 1024;
+
+fn sha(v: &str) -> bool {
+    v.len() == 40 && v.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// A read at a commit (`?ref=<40 hex>`, or `…/git/trees/<40 hex>`): it
+/// never changes and the pass keeps it per head, so it is never asked
+/// twice. No cache entry for it.
 fn pinned(url: &Url) -> bool {
-    url.query_pairs()
-        .any(|(k, v)| k == "ref" && v.len() == 40 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+    url.query_pairs().any(|(k, v)| k == "ref" && sha(&v))
+        || url.path_segments().is_some_and(|s| {
+            let s: Vec<&str> = s.collect();
+            s.windows(2)
+                .any(|w| matches!(w, [t, c] if *t == "trees" && sha(c)))
+        })
+}
+
+/// One entry of a tree, as GitHub, Forgejo and GitLab all say it; only
+/// these three fields are kept.
+#[derive(Deserialize)]
+pub(crate) struct TreeItem {
+    path: String,
+    #[serde(rename = "type")]
+    kind: String,
+    mode: String,
+}
+
+impl From<TreeItem> for TreeEntry {
+    fn from(t: TreeItem) -> Self {
+        Self {
+            path: t.path,
+            kind: t.kind,
+            mode: t.mode,
+        }
+    }
+}
+
+/// The `page_token` of a `Link: <…>; rel="next"` header (GitLab's keyset
+/// pagination), and nothing else of it: the next URL is built by us, so
+/// the token never leaves the configured host (threat T9). At most 256
+/// characters of `[A-Za-z0-9_=-]`.
+pub(crate) fn next_token(link: &str) -> Option<String> {
+    let part = link.split(',').find(|p| p.contains("rel=\"next\""))?;
+    let target = part.split_once('<')?.1.split_once('>')?.0;
+    let url = Url::parse(target).ok()?;
+    let token = url
+        .query_pairs()
+        .find(|(k, _)| k == "page_token")
+        .map(|(_, v)| v.into_owned())?;
+    (!token.is_empty()
+        && token.len() <= 256
+        && token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'=' | b'-')))
+    .then_some(token)
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -155,10 +209,33 @@ impl ReadHttp {
     /// conditional request: a `304` gives back the cached body.
     pub(crate) async fn fetch(
         &self,
-        mut req: RequestBuilder,
+        req: RequestBuilder,
         etag_key: Option<&str>,
         limit: usize,
     ) -> Result<Body, ForgeFailure> {
+        self.fetch_linked(req, etag_key, limit)
+            .await
+            .map(|(b, _)| b)
+    }
+
+    /// A `GET` that also gives the `Link` header (2 KiB at most), never
+    /// cached: one page of a list.
+    pub(crate) async fn page(
+        &self,
+        url: Url,
+        headers: HeaderMap,
+        limit: usize,
+    ) -> Result<(Body, Option<String>), ForgeFailure> {
+        self.fetch_linked(self.http.get(url).headers(headers), None, limit)
+            .await
+    }
+
+    async fn fetch_linked(
+        &self,
+        mut req: RequestBuilder,
+        etag_key: Option<&str>,
+        limit: usize,
+    ) -> Result<(Body, Option<String>), ForgeFailure> {
         let cached = etag_key.and_then(|k| self.etags.lock().ok().and_then(|m| m.get(k).cloned()));
         if let Some((etag, _)) = &cached {
             req = req.header(IF_NONE_MATCH, etag.clone());
@@ -167,11 +244,11 @@ impl ReadHttp {
         let status = res.status();
         if status == StatusCode::NOT_MODIFIED {
             return cached
-                .map(|(_, body)| Body::Ok(body))
+                .map(|(_, body)| (Body::Ok(body), None))
                 .ok_or_else(|| unreachable(status));
         }
         if status == StatusCode::NOT_FOUND {
-            return Ok(Body::NotFound);
+            return Ok((Body::NotFound, None));
         }
         if let Some(q) = quota(&res) {
             return Err(q);
@@ -183,9 +260,15 @@ impl ReadHttp {
             .content_length()
             .is_some_and(|n| n > u64::try_from(limit).unwrap_or(u64::MAX))
         {
-            return Ok(Body::TooLarge);
+            return Ok((Body::TooLarge, None));
         }
         let etag = res.headers().get(ETAG).cloned();
+        let link = res
+            .headers()
+            .get(LINK)
+            .and_then(|v| v.to_str().ok())
+            .filter(|v| v.len() <= 2048)
+            .map(str::to_owned);
         let mut body = Vec::new();
         while let Some(chunk) = res
             .chunk()
@@ -193,7 +276,7 @@ impl ReadHttp {
             .map_err(|_| ForgeFailure::Down("transport error".into()))?
         {
             if body.len().saturating_add(chunk.len()) > limit {
-                return Ok(Body::TooLarge);
+                return Ok((Body::TooLarge, None));
             }
             body.extend_from_slice(&chunk);
         }
@@ -205,7 +288,7 @@ impl ReadHttp {
             }
             m.insert(key.to_owned(), (etag, body.clone()));
         }
-        Ok(Body::Ok(body))
+        Ok((Body::Ok(body), link))
     }
 
     /// A conditional `GET` with `headers`.
@@ -254,11 +337,41 @@ mod tests {
         }
     }
 
+    /// T9: only the token of the next page is taken, whatever host the
+    /// header names; a hostile token is refused.
+    #[test]
+    fn the_next_page_is_a_token_never_a_url() {
+        let link = r#"<https://evil.example/x?page_token=abc_DEF=-1&per_page=100>; rel="next", <https://g/x?page_token=zzz>; rel="first""#;
+        assert_eq!(next_token(link).as_deref(), Some("abc_DEF=-1"));
+        assert_eq!(
+            next_token(r#"<https://g/x?page_token=a%2Fb>; rel="next""#),
+            None
+        );
+        assert_eq!(
+            next_token(&format!(
+                r#"<https://g/x?page_token={}>; rel="next""#,
+                "a".repeat(257)
+            )),
+            None
+        );
+        assert_eq!(
+            next_token(r#"<https://g/x?page_token=a>; rel="prev""#),
+            None
+        );
+        assert_eq!(next_token("garbage"), None);
+    }
+
     #[test]
     fn only_a_read_at_a_commit_skips_the_cache() {
         let url = |q: &str| Url::parse(&format!("https://f.example/raw/a?ref={q}")).unwrap();
         assert!(pinned(&url("0123456789abcdef0123456789abcdef01234567")));
         assert!(!pinned(&url("main")));
+        assert!(pinned(
+            &Url::parse(
+                "https://f.example/repos/a/b/git/trees/0123456789abcdef0123456789abcdef01234567?recursive=1"
+            )
+            .unwrap()
+        ));
         assert!(!pinned(
             &Url::parse(
                 "https://f.example/commits/0123456789abcdef0123456789abcdef01234567/status"

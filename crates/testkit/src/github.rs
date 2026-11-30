@@ -241,6 +241,16 @@ async fn recorded(State(gh): State<RecordedGithub>, req: Request) -> Response {
             crate::forgejo::OPENAPI.into_response()
         }
         "batleforc/WeeboDevImage/branches/main" => json(StatusCode::OK, BRANCH),
+        // RFC 0014 phase 3: the recursive tree, one call; `x/big`'s is truncated.
+        p if p == format!("batleforc/WeeboDevImage/git/trees/{HEAD}") && query == "recursive=1" => {
+            json(
+                StatusCode::OK,
+                r#"{"sha":"x","truncated":false,"tree":[{"path":"Containerfile","mode":"100644","type":"blob","sha":"1","size":20},{"path":"crates","mode":"040000","type":"tree","sha":"2"},{"path":"crates/x/Containerfile","mode":"100755","type":"blob","sha":"3"}]}"#,
+            )
+        }
+        p if p == format!("x/big/git/trees/{HEAD}") => {
+            json(StatusCode::OK, r#"{"sha":"x","truncated":true,"tree":[]}"#)
+        }
         // RFC 0008 phase 2: a root file at the head commit.
         "batleforc/WeeboDevImage/contents/Containerfile"
             if raw && query == "ref=f0e1d2c3b4a5968778695a4b3c2d1e0f12345678" =>

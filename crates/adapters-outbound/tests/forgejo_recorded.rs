@@ -9,12 +9,16 @@
 )]
 
 use catalog_adapters_outbound::forgejo::{ForgeToken, ForgejoForge};
-use catalog_application::components::{BranchHead, FileRead, Forge, ForgeFailure};
+use catalog_application::components::{BranchHead, FileRead, Forge, ForgeFailure, TreeRead};
+use catalog_domain::interfaces::RepoPath;
 use catalog_domain::slug::Slug;
-use catalog_domain::technologies::RootFile;
 use testkit::forgejo::RecordedForgejo;
 
 const DESCRIPTOR: &str = include_str!("../../testkit/fixtures/forgejo/catalog-info.yaml");
+
+fn path(s: &str) -> RepoPath {
+    RepoPath::parse(s).unwrap()
+}
 
 fn slug(s: &str) -> Slug {
     Slug::parse(s).unwrap()
@@ -36,21 +40,21 @@ async fn every_answer_of_the_table_reads_as_the_rfc_says() {
     let head = testkit::forgejo::HEAD;
     assert_eq!(
         forge
-            .root_file(&image, head, RootFile::MiseLock)
+            .tech_file(&image, head, &path("mise.lock"))
             .await
             .unwrap(),
         FileRead::Found(testkit::forgejo::MISE_LOCK.as_bytes().to_vec())
     );
     assert_eq!(
         forge
-            .root_file(&image, head, RootFile::DotMiseToml)
+            .tech_file(&image, head, &path(".mise.toml"))
             .await
             .unwrap(),
         FileRead::Absent
     );
     assert!(
         forge
-            .root_file(&image, "../x", RootFile::MiseLock)
+            .tech_file(&image, "../x", &path("mise.lock"))
             .await
             .is_err()
     );
@@ -185,4 +189,35 @@ async fn a_definition_is_read_by_its_path_at_the_head() {
             format!("GET batleforc-org/WeeboDevImage/raw/docs/none.json?ref={head} []"),
         ]
     );
+}
+
+/// RFC 0014 §6.2: the tree in pages of 1000, done once `page × 1000`
+/// reaches `total_count` (Forgejo's `truncated` is not read); past 5
+/// pages, too large; tree URLs are never cached (a commit in the path).
+#[tokio::test]
+async fn tree_pages_are_bounded() {
+    let recorded = RecordedForgejo::start().await;
+    let forge = ForgejoForge::new(&recorded.url, None, None).unwrap();
+    let head = testkit::forgejo::HEAD;
+    let a = forge
+        .tree(&slug("batleforc-org/WeeboDevImage"), head)
+        .await
+        .unwrap();
+    assert_eq!(a.pages, 2);
+    let TreeRead::Listed(entries) = a.read else {
+        panic!("listed")
+    };
+    let kept = catalog_domain::technologies::tree::filter(&entries);
+    let paths: Vec<&str> = kept.files.iter().map(|(p, _)| p.as_str()).collect();
+    assert_eq!(
+        paths,
+        ["Containerfile", "mise.lock", "ui/package.json"],
+        "a link is not read"
+    );
+    assert!(recorded.seen().iter().any(|r| r.contains(&format!(
+        "git/trees/{head}?recursive=true&per_page=1000&page=2"
+    ))));
+    let huge = forge.tree(&slug("x/huge"), head).await.unwrap();
+    assert_eq!((huge.read, huge.pages), (TreeRead::TooLarge, 5));
+    assert!(forge.tree(&slug("x/huge"), "../x").await.is_err());
 }

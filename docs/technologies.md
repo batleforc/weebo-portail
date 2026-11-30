@@ -9,7 +9,7 @@ contrôles de l'onglet Code qui en sont tirés, `runtime-pinned` et
 
 ```mermaid
 flowchart LR
-    F["forges<br/>(5 fichiers racine,<br/>au commit de tête)"] --> O["catalog-operator"]
+    F["forges<br/>(arbre + 16 fichiers au plus,<br/>au commit de tête)"] --> O["catalog-operator"]
     E["endoflife.date<br/>(1 lecture par produit et par jour)"] --> O
     O -- "status.technologies,<br/>runtime-eol, runtime-pinned" --> C["Component (team-x)"]
     W["portal"] -- "jeton de l'utilisateur" --> C
@@ -20,13 +20,29 @@ flowchart LR
   (`https://` seulement), `eol_refresh` (24h), `eol_max_age` (7d),
   `eol_grace` (90d). Refusé au démarrage : `eol_url` hors `https://`, aucune
   forge, une durée illisible.
-- **Lecture.** Pour un projet confirmé, sur son **premier** emplacement, au
-  **commit de tête** : `mise.lock`, `mise.toml`, `.mise.toml`,
-  `Containerfile`, `Dockerfile` (cinq noms exacts, `RootFile`, jamais de
-  liste de la racine). 64 Kio par fichier. Les cinq réponses sont gardées
-  par `(dépôt, commit)` : elles ne sont relues que quand le commit de tête
-  bouge. Une forge en échec garde les dernières technologies, les derniers
-  contrôles et le dernier avertissement.
+- **Lecture** (RFC 0014 phase 3). Pour un projet confirmé, sur son
+  **premier** emplacement, au **commit de tête** : l'arbre du dépôt
+  (GitHub 1 appel ≤ 8 Mio, Forgejo ≤ 5 pages de 1 000, GitLab ≤ 20 pages
+  de 100, page suivante reconstruite avec le seul `page_token`), puis les
+  fichiers dont le **dernier segment** est l'un de six noms exacts
+  (`TechFile`) : `mise.lock`, `mise.toml`, `.mise.toml`, `Containerfile`,
+  `Dockerfile`, `package.json`.
+  - **Profondeur** : la racine et jusqu'à **trois dossiers** en dessous.
+  - **Dossiers exclus** : `node_modules`, `vendor`, `target`, `dist`,
+    `build`, `examples`, `example`, `test`, `tests`, `testdata`,
+    `fixtures`, `docs`, et tout dossier commençant par un point.
+  - Fichiers ordinaires seulement (modes `100644`, `100755` : un lien
+    symbolique est écarté), chemin accepté par `RepoPath`.
+  - Les **16** plus proches de la racine, puis par ordre alphabétique ;
+    au-delà, avertissement `TechFilesTruncated`.
+  - Arbre trop grand : les six noms à la racine, avertissement
+    `TreeTruncated`. Quota ou panne : rien ne change.
+
+  64 Kio par fichier. Le résultat est gardé par `(dépôt, commit)` : relu
+  seulement quand le commit de tête bouge. Une forge en échec garde les
+  dernières technologies, les derniers contrôles et les derniers
+  avertissements. Un fichier refusé (`4xx`) est dit illisible, les autres
+  gardés.
 - **Analyse** (`catalog_domain::technologies`) :
   - `mise.lock` : `[[tools.<nom>]]`, son `version` ;
   - `mise.toml` / `.mise.toml` : `[tools]`, chaîne, tableau (le premier),
@@ -35,12 +51,18 @@ flowchart LR
     connu seulement (`rust`, `node`, `python`, `golang`, `ruby`, `php`) ;
     alias d'étape, `scratch`, variables, `@@gabarit@@`, autres registres
     ignorés ; sans tag : `latest` ; épinglé par condensat : `digest` ;
+  - `package.json` : `packageManager` (`pnpm@10.33.0+sha512.…` →
+    `pnpm 10.33.0`) et `engines.node` ; une version exacte de node est
+    jugée, un intervalle (`>=20`) listé « non jugé (intervalle) » ;
   - annotation `endoflife.date/products: rust@1.84` du descripteur, huit
     produits au plus, produits de la table seulement.
-- **Fusion** : `mise.lock` à ses versions exactes, puis les outils de
-  `mise.toml` qu'il ne tient pas, puis les images, puis l'annotation, qui
-  l'emporte pour son produit (les autres entrées de ce produit sont listées,
-  non jugées). 64 entrées au plus, chacune avec sa source.
+- **Fusion** : l'annotation d'abord, qui l'emporte pour son produit (les
+  autres entrées de ce produit sont listées, non jugées) et n'est jamais
+  coupée ; puis dossier par dossier, la racine d'abord : `mise.lock` à ses
+  versions exactes, les outils du `mise.toml` **du même dossier** qu'il ne
+  tient pas, les images, `package.json`. 64 entrées au plus, chacune avec
+  sa source et, hors racine, son chemin (`ui/package.json`), que la fiche
+  et les messages des contrôles affichent.
 - **Fichier illisible ou trop gros** : ignoré, avertissement
   `FileUnreadable` (`Ready` reste vrai).
 - **Fin de vie** : `GET {eol_url}/api/v1/products/{produit}` pour les

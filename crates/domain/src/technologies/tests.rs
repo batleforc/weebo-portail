@@ -103,10 +103,10 @@ fn hostile_files_are_bounded_errors() {
 
 fn files() -> Files {
     let mut f = Files::default();
-    f.add(RootFile::MiseLock, Some(LOCK.as_bytes()));
-    f.add(RootFile::MiseToml, Some(TOML.as_bytes()));
-    f.add(RootFile::Containerfile, Some(CONTAINERFILE.as_bytes()));
-    f.add(RootFile::Dockerfile, None);
+    f.add_root(TechFile::MiseLock, Some(LOCK.as_bytes()));
+    f.add_root(TechFile::MiseToml, Some(TOML.as_bytes()));
+    f.add_root(TechFile::Containerfile, Some(CONTAINERFILE.as_bytes()));
+    f.add_root(TechFile::Dockerfile, None);
     f
 }
 
@@ -142,8 +142,8 @@ fn every_lock_tool_and_image_is_listed_once() {
 #[test]
 fn an_unreadable_file_is_ignored_and_said() {
     let mut f = Files::default();
-    f.add(RootFile::MiseToml, Some(b"[tools"));
-    f.too_large(RootFile::Containerfile);
+    f.add_root(TechFile::MiseToml, Some(b"[tools"));
+    f.too_large(TechFile::Containerfile.path());
     assert!(collect(&f, &[]).is_empty());
     assert_eq!(
         f.unreadable,
@@ -159,7 +159,7 @@ fn an_unreadable_file_is_ignored_and_said() {
 #[test]
 fn runtime_pinned_watches_latest() {
     let mut f = Files::default();
-    f.add(RootFile::Containerfile, Some(b"FROM rust:latest\n"));
+    f.add_root(TechFile::Containerfile, Some(b"FROM rust:latest\n"));
     let c = runtime_pinned(&collect(&f, &[])).unwrap();
     assert_eq!(
         (c.value, c.reason.as_str()),
@@ -167,7 +167,7 @@ fn runtime_pinned_watches_latest() {
     );
     assert_eq!(c.message, "rust latest (Containerfile)");
     let mut f = Files::default();
-    f.add(RootFile::MiseToml, Some(TOML.as_bytes()));
+    f.add_root(TechFile::MiseToml, Some(TOML.as_bytes()));
     let c = runtime_pinned(&collect(&f, &[])).unwrap();
     assert_eq!(c.value, CheckValue::Watch);
     assert!(!c.message.contains("node 26"), "{}", c.message);
@@ -177,8 +177,8 @@ fn runtime_pinned_watches_latest() {
     );
     assert!(c.message.ends_with("(and 3 more)"), "{}", c.message);
     let mut f = Files::default();
-    f.add(RootFile::MiseLock, Some(LOCK.as_bytes()));
-    f.add(RootFile::MiseToml, Some(TOML.as_bytes()));
+    f.add_root(TechFile::MiseLock, Some(LOCK.as_bytes()));
+    f.add_root(TechFile::MiseToml, Some(TOML.as_bytes()));
     assert_eq!(
         runtime_pinned(&collect(&f, &[])).unwrap().value,
         CheckValue::Ok
@@ -288,13 +288,119 @@ fn no_answer_is_unknown_never_good() {
 /// T13: 65 technologies are bounded to 64.
 #[test]
 fn technologies_are_bounded() {
+    let entries = |file, path: &str, e: Vec<Entry>| FileEntries {
+        path: path.into(),
+        file,
+        entries: e,
+    };
     let f = Files {
-        lock: (0..40).map(|i| (format!("a{i}"), "1".into())).collect(),
-        containerfile: (0..40).map(|_| ("rust".into(), "1".into())).collect(),
+        read: vec![
+            entries(
+                TechFile::MiseLock,
+                "mise.lock",
+                (0..40).map(|i| (format!("a{i}"), "1".into())).collect(),
+            ),
+            entries(
+                TechFile::Containerfile,
+                "Containerfile",
+                (0..40).map(|_| ("rust".into(), "1".into())).collect(),
+            ),
+        ],
         ..Files::default()
     };
-    assert_eq!(
-        collect(&f, &parse_annotation("rust@1")).len(),
-        MAX_TECHNOLOGIES
+    let techs = collect(&f, &parse_annotation("rust@1"));
+    assert_eq!(techs.len(), MAX_TECHNOLOGIES);
+    // RFC 0014 §6.1: the annotation comes first, so it is never cut.
+    assert_eq!(techs[0].source, TechSource::Descriptor);
+}
+
+/// RFC 0014 §6.1: files of several folders, `mise.toml` paired with the
+/// `mise.lock` of its own folder only, the path said when not at the root.
+#[test]
+fn files_of_several_folders_keep_their_path() {
+    let mut f = Files::default();
+    f.add_root(
+        TechFile::MiseLock,
+        Some(b"[[tools.node]]\nversion = \"24.1.0\"\n"),
     );
+    f.add(
+        "ui/mise.toml",
+        TechFile::MiseToml,
+        Some(b"[tools]\nnode = \"latest\"\n"),
+    );
+    f.add(
+        "crates/x/Containerfile",
+        TechFile::Containerfile,
+        Some(b"FROM rust:latest\n"),
+    );
+    f.add(
+        "Containerfile",
+        TechFile::Containerfile,
+        Some(b"FROM rust:1.99\n"),
+    );
+    let got: Vec<(String, String, Option<String>)> = collect(&f, &[])
+        .into_iter()
+        .map(|t| (t.name, t.version, t.path))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("node".into(), "24.1.0".into(), None),
+            ("rust".into(), "1.99".into(), None),
+            ("node".into(), "latest".into(), Some("ui/mise.toml".into())),
+            (
+                "rust".into(),
+                "latest".into(),
+                Some("crates/x/Containerfile".into())
+            ),
+        ]
+    );
+    let c = runtime_pinned(&collect(&f, &[])).unwrap();
+    assert!(
+        c.message.contains("rust latest (crates/x/Containerfile)"),
+        "{}",
+        c.message
+    );
+}
+
+/// RFC 0014 §6.1: two keys; the `+sha512` suffix dropped; an exact engine
+/// judged, a range listed without a product.
+#[test]
+fn package_json_gives_its_tool_and_engine() {
+    let pj = br#"{"packageManager":"pnpm@10.33.0+sha512.abcdef","engines":{"node":">=20"},"dependencies":{"x":"1"}}"#;
+    assert_eq!(
+        parse_package_json(pj).unwrap(),
+        [
+            ("pnpm".into(), "10.33.0".into()),
+            ("node".into(), ">=20".into())
+        ]
+    );
+    let mut f = Files::default();
+    f.add("ui/package.json", TechFile::PackageJson, Some(pj));
+    f.add(
+        "b/package.json",
+        TechFile::PackageJson,
+        Some(br#"{"engines":{"node":"22.11.0"}}"#),
+    );
+    let products: Vec<Option<String>> = collect(&f, &[]).into_iter().map(|t| t.product).collect();
+    assert_eq!(products, [None, None, Some("nodejs".into())]);
+    assert_eq!(parse_package_json(b"{}").unwrap(), []);
+}
+
+/// T5: hostile `package.json` is a bounded error or bounded entries.
+#[test]
+fn hostile_package_json_is_a_bounded_error() {
+    assert_eq!(parse_package_json(b"{"), Err(FileError::Json));
+    assert_eq!(parse_package_json(&[0xff]), Err(FileError::NotUtf8));
+    let big = format!("{{\"a\":\"{}\"}}", "x".repeat(MAX_FILE));
+    assert_eq!(parse_package_json(big.as_bytes()), Err(FileError::TooLarge));
+    let long = format!(
+        r#"{{"packageManager":"pnpm@{}","engines":{{"node":["20"]}}}}"#,
+        "9".repeat(65)
+    );
+    assert_eq!(parse_package_json(long.as_bytes()).unwrap(), []);
+    let deep = format!("{}{}", "[".repeat(10_000), "]".repeat(10_000));
+    assert!(parse_package_json(deep.as_bytes()).is_err());
+    let control = br#"{"packageManager":"pnpm@1\u0000"}"#;
+    assert_eq!(parse_package_json(control).unwrap(), []);
 }

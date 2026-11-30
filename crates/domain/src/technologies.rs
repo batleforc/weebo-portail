@@ -1,7 +1,9 @@
 //! The technologies of a project (RFC 0008 §4.2, §6.3, phase 2): what its
-//! `mise.lock`, `mise.toml` / `.mise.toml`, `Containerfile` / `Dockerfile`
-//! and the `endoflife.date/products` annotation say, and the two checks of
-//! the Code tab drawn from them, `runtime-pinned` and `runtime-eol`.
+//! `mise.lock`, `mise.toml` / `.mise.toml`, `Containerfile` / `Dockerfile`,
+//! `package.json` (RFC 0014 phase 3, at the root or up to three folders
+//! down, see [`tree`]) and the `endoflife.date/products` annotation say,
+//! and the two checks of the Code tab drawn from them, `runtime-pinned`
+//! and `runtime-eol`.
 //!
 //! Every file is written by a contributor (threat T6): 64 KiB at most,
 //! parsed into strict types, every kept string bounded, never a panic. Each
@@ -11,6 +13,7 @@ use catalog_api::{Check, CheckValue, MAX_TECHNOLOGIES, Support, TechSource, Tech
 use jiff::civil::Date;
 
 pub mod eol;
+pub mod tree;
 
 pub use eol::{EolError, EolRelease};
 
@@ -27,26 +30,29 @@ pub const RUNTIME_PINNED: &str = "runtime-pinned";
 /// Entries named in a check's message; the rest are counted.
 const NAMED: usize = 8;
 
-/// The root files read, five exact names: no listing of the root, no
-/// pattern (RFC 0008 §5.3, threat T4).
+/// The files read, six exact names: a file is read only when its last
+/// segment is one of them, never by a pattern (RFC 0014 §4.2, threat T3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum RootFile {
+pub enum TechFile {
     MiseToml,
     DotMiseToml,
     MiseLock,
     Containerfile,
     Dockerfile,
+    PackageJson,
 }
 
-impl RootFile {
-    pub const ALL: [Self; 5] = [
+impl TechFile {
+    pub const ALL: [Self; 6] = [
         Self::MiseLock,
         Self::MiseToml,
         Self::DotMiseToml,
         Self::Containerfile,
         Self::Dockerfile,
+        Self::PackageJson,
     ];
 
+    /// Its exact name, which is also its path at the root.
     pub const fn path(self) -> &'static str {
         match self {
             Self::MiseToml => "mise.toml",
@@ -54,7 +60,13 @@ impl RootFile {
             Self::MiseLock => "mise.lock",
             Self::Containerfile => "Containerfile",
             Self::Dockerfile => "Dockerfile",
+            Self::PackageJson => "package.json",
         }
+    }
+
+    /// The file a last segment names, compared exactly.
+    pub fn of_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.path() == name)
     }
 }
 
@@ -65,6 +77,7 @@ pub enum FileError {
     TooLarge,
     NotUtf8,
     Toml,
+    Json,
 }
 
 impl std::fmt::Display for FileError {
@@ -73,6 +86,7 @@ impl std::fmt::Display for FileError {
             Self::TooLarge => write!(f, "larger than {MAX_FILE} bytes"),
             Self::NotUtf8 => write!(f, "not UTF-8"),
             Self::Toml => write!(f, "unreadable TOML"),
+            Self::Json => write!(f, "unreadable JSON"),
         }
     }
 }
@@ -231,6 +245,40 @@ fn image_entry(image: &str) -> Option<Entry> {
     bounded(name, tag)
 }
 
+/// `package.json` (RFC 0014 §6.1): two keys, nothing else. `packageManager`
+/// (`pnpm@10.33.0+sha512.…` → `pnpm`, `10.33.0`: the `+…` suffix dropped
+/// before the bound) and `engines.node`, as `node`, kept as written: an
+/// exact version is judged, a range only listed (see [`collect`]).
+pub fn parse_package_json(bytes: &[u8]) -> Result<Vec<Entry>, FileError> {
+    let value: serde_json::Value =
+        serde_json::from_str(text(bytes)?).map_err(|_| FileError::Json)?;
+    let mut found = Vec::new();
+    if let Some((name, version)) = value
+        .get("packageManager")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|pm| pm.split('+').next()?.trim().split_once('@'))
+        && let Some(entry) = bounded(name, version)
+    {
+        found.push(entry);
+    }
+    if let Some(entry) = value
+        .get("engines")
+        .and_then(|e| e.get("node"))
+        .and_then(serde_json::Value::as_str)
+        .and_then(|v| bounded("node", v.trim()))
+    {
+        found.push(entry);
+    }
+    Ok(found)
+}
+
+/// A version that names one release (`20`, `20.11.1`, `v20.11.1`), not a
+/// range: only those are judged when they come from a `package.json`.
+fn exact(version: &str) -> bool {
+    let v = version.strip_prefix('v').unwrap_or(version);
+    !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.')
+}
+
 /// `rust@1.84, nodejs@20`: the products of the table only, 8 at most; a
 /// malformed entry is dropped.
 pub fn parse_annotation(value: &str) -> Vec<Entry> {
@@ -251,41 +299,65 @@ pub fn parse_annotation(value: &str) -> Vec<Entry> {
         .collect()
 }
 
-/// What the root files of one commit gave: the entries of each readable
-/// file, and the files that could not be read.
+/// One file read: where, which, and what it gave.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileEntries {
+    /// Its path in the repository (`ui/package.json`, `mise.lock`).
+    pub path: String,
+    pub file: TechFile,
+    pub entries: Vec<Entry>,
+}
+
+impl FileEntries {
+    /// Its folder, `""` at the root.
+    fn dir(&self) -> &str {
+        self.path.rsplit_once('/').map_or("", |(d, _)| d)
+    }
+}
+
+/// What the files of one commit gave (RFC 0014 §6.1): the entries of each
+/// readable file, in reading order (the root first), the files that could
+/// not be read, and what the selection left out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Files {
-    pub lock: Vec<Entry>,
-    pub toml: Vec<Entry>,
-    pub containerfile: Vec<Entry>,
-    pub dockerfile: Vec<Entry>,
-    /// `mise.toml: larger than 65536 bytes`, ...
+    pub read: Vec<FileEntries>,
+    /// `ui/package.json: larger than 65536 bytes`, ...
     pub unreadable: Vec<String>,
+    /// The tree was too large to list: the root only (`TreeTruncated`).
+    pub tree_truncated: bool,
+    /// Candidate files in the tree, when more than were read
+    /// (`TechFilesTruncated`).
+    pub candidates: Option<usize>,
 }
 
 impl Files {
-    /// Adds what `file` holds (`None`: absent).
-    pub fn add(&mut self, file: RootFile, bytes: Option<&[u8]>) {
+    /// Adds what the file at `path` holds (`None`: absent).
+    pub fn add(&mut self, path: &str, file: TechFile, bytes: Option<&[u8]>) {
         let Some(bytes) = bytes else { return };
         let parsed = match file {
-            RootFile::MiseLock => parse_mise_lock(bytes),
-            RootFile::MiseToml | RootFile::DotMiseToml => parse_mise_toml(bytes),
-            RootFile::Containerfile | RootFile::Dockerfile => parse_containerfile(bytes),
+            TechFile::MiseLock => parse_mise_lock(bytes),
+            TechFile::MiseToml | TechFile::DotMiseToml => parse_mise_toml(bytes),
+            TechFile::Containerfile | TechFile::Dockerfile => parse_containerfile(bytes),
+            TechFile::PackageJson => parse_package_json(bytes),
         };
         match parsed {
-            Ok(entries) => match file {
-                RootFile::MiseLock => self.lock = entries,
-                RootFile::MiseToml | RootFile::DotMiseToml => self.toml.extend(entries),
-                RootFile::Containerfile => self.containerfile = entries,
-                RootFile::Dockerfile => self.dockerfile = entries,
-            },
-            Err(e) => self.unreadable.push(format!("{}: {e}", file.path())),
+            Ok(entries) => self.read.push(FileEntries {
+                path: path.to_owned(),
+                file,
+                entries,
+            }),
+            Err(e) => self.unreadable.push(format!("{path}: {e}")),
         }
     }
 
-    pub fn too_large(&mut self, file: RootFile) {
+    /// A root file: its name is its path.
+    pub fn add_root(&mut self, file: TechFile, bytes: Option<&[u8]>) {
+        self.add(file.path(), file, bytes);
+    }
+
+    pub fn too_large(&mut self, path: &str) {
         self.unreadable
-            .push(format!("{}: {}", file.path(), FileError::TooLarge));
+            .push(format!("{path}: {}", FileError::TooLarge));
     }
 }
 
@@ -297,54 +369,89 @@ fn tech(name: &str, version: &str, source: TechSource) -> Technology {
         product: product_of(name).map(str::to_owned),
         support: None,
         eol_from: None,
+        path: None,
     }
 }
 
-/// The technologies of a project (RFC 0008 §4.2): `mise.lock` at its exact
-/// versions, then the `mise.toml` tools it does not hold, then the images,
-/// then the annotation, which wins for the products it names (the other
-/// entries of those products are listed, not judged). 64 at most.
-pub fn collect(files: &Files, annotation: &[Entry]) -> Vec<Technology> {
-    let mut out: Vec<Technology> = files
-        .lock
-        .iter()
-        .map(|(n, v)| tech(n, v, TechSource::MiseLock))
-        .collect();
-    for (n, v) in &files.toml {
-        if !out.iter().any(|t| t.name == *n) {
-            out.push(tech(n, v, TechSource::MiseToml));
-        }
+const fn source_of(file: TechFile) -> TechSource {
+    match file {
+        TechFile::MiseLock => TechSource::MiseLock,
+        TechFile::MiseToml | TechFile::DotMiseToml => TechSource::MiseToml,
+        TechFile::Containerfile => TechSource::Containerfile,
+        TechFile::Dockerfile => TechSource::Dockerfile,
+        TechFile::PackageJson => TechSource::PackageJson,
     }
-    out.extend(
-        files
-            .containerfile
-            .iter()
-            .map(|(n, v)| tech(n, v, TechSource::Containerfile)),
-    );
-    out.extend(
-        files
-            .dockerfile
-            .iter()
-            .map(|(n, v)| tech(n, v, TechSource::Dockerfile)),
-    );
-    for (product, cycle) in annotation {
-        for t in out
-            .iter_mut()
-            .filter(|t| t.product.as_deref() == Some(product))
-        {
-            t.product = None;
-        }
-        out.push(Technology {
+}
+
+/// The technologies of a project (RFC 0008 §4.2, RFC 0014 §6.1): the
+/// annotation first, which wins for the products it names (their other
+/// entries are listed, not judged) and is never cut; then folder by
+/// folder in reading order, the root first: `mise.lock` at its exact
+/// versions, the tools of that folder's `mise.toml` it does not hold, the
+/// images, `package.json`. A range from a `package.json` is listed, not
+/// judged. 64 at most.
+pub fn collect(files: &Files, annotation: &[Entry]) -> Vec<Technology> {
+    let mut out: Vec<Technology> = annotation
+        .iter()
+        .map(|(product, cycle)| Technology {
             product: Some(product.clone()),
             ..tech(product, cycle, TechSource::Descriptor)
-        });
+        })
+        .collect();
+    let mut dirs: Vec<&str> = Vec::new();
+    for f in &files.read {
+        if !dirs.contains(&f.dir()) {
+            dirs.push(f.dir());
+        }
+    }
+    for dir in dirs {
+        let here: Vec<&FileEntries> = files.read.iter().filter(|f| f.dir() == dir).collect();
+        let locked: Vec<&str> = here
+            .iter()
+            .filter(|f| f.file == TechFile::MiseLock)
+            .flat_map(|f| f.entries.iter().map(|(n, _)| n.as_str()))
+            .collect();
+        let mut kinds = here.clone();
+        // The order of the files of a folder: lock, toml, images, package.
+        kinds.sort_by_key(|f| source_of(f.file));
+        let mut asked: Vec<&str> = Vec::new();
+        for f in kinds {
+            let source = source_of(f.file);
+            for (n, v) in &f.entries {
+                if source == TechSource::MiseToml {
+                    // A tool `mise.lock` pins, or `mise.toml` and `.mise.toml` both ask: once.
+                    if locked.contains(&n.as_str()) || asked.contains(&n.as_str()) {
+                        continue;
+                    }
+                    asked.push(n);
+                }
+                let mut t = tech(n, v, source);
+                t.path = (!dir.is_empty()).then(|| f.path.clone());
+                if source == TechSource::PackageJson && !exact(v) {
+                    t.product = None;
+                }
+                if annotation
+                    .iter()
+                    .any(|(p, _)| t.product.as_deref() == Some(p))
+                {
+                    t.product = None;
+                }
+                out.push(t);
+            }
+        }
     }
     out.truncate(MAX_TECHNOLOGIES);
     out
 }
 
+/// `rust latest (crates/x/Containerfile)`: the path when not at the root.
 fn label(t: &Technology) -> String {
-    format!("{} {} ({})", t.name, t.version, t.source.file())
+    format!(
+        "{} {} ({})",
+        t.name,
+        t.version,
+        t.path.as_deref().unwrap_or(t.source.file())
+    )
 }
 
 fn message(items: &[String]) -> String {

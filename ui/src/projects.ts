@@ -35,9 +35,12 @@ export function mirrorNote(l: ProjectLocation): string | undefined {
   return l.behind ? t.notSame(forgeOf(l.behind)) : undefined;
 }
 
-/** What the card says of a technology's version: `non épinglé` for a `latest` not locked. */
+/** What the card says of a technology's version: `non épinglé` for a `latest` not locked; a `package.json` range is not judged (RFC 0014). */
 export function versionNote(t: ProjectTechnology): string | undefined {
-  return t.version.toLowerCase() === "latest" && t.source !== "mise.lock" ? messages.tech.unpinned : undefined;
+  if (t.version.toLowerCase() === "latest" && t.source !== "mise.lock") {
+    return messages.tech.unpinned;
+  }
+  return t.source === "package.json" && t.name === "node" && t.product == null ? messages.tech.range : undefined;
 }
 
 /** The end of life of a technology, in words (RFC 0008 §4.5); not judged: `non suivi`. */

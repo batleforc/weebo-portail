@@ -15,10 +15,12 @@ fuzz_target!(|data: &[u8]| {
             assert!(!version.is_empty() && version.chars().count() <= 64);
         }
         // Whatever was read stays bounded once collected and judged.
-        let files = technologies::Files {
-            lock: entries,
-            ..technologies::Files::default()
-        };
+        let mut files = technologies::Files::default();
+        files.read.push(technologies::FileEntries {
+            path: "a/b".into(),
+            file: technologies::TechFile::MiseLock,
+            entries,
+        });
         let techs = technologies::collect(&files, &[]);
         assert!(techs.len() <= MAX_TECHNOLOGIES);
         if let Some(c) = technologies::runtime_pinned(&techs) {

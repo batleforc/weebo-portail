@@ -14,19 +14,24 @@
 //! fn escape(f: catalog_adapters_outbound::gitlab::GitlabForge) -> reqwest::Client { f.client.http }
 //! ```
 
-use catalog_application::components::{BranchHead, FileRead, Forge, ForgeFailure};
+use catalog_application::components::{
+    BranchHead, FileRead, Forge, ForgeFailure, TreeAnswer, TreeRead,
+};
 use catalog_domain::build::{self, StatusBody};
 use catalog_domain::component::RepoMeta;
 use catalog_domain::descriptor::MAX_BYTES;
 use catalog_domain::interfaces::{MAX_DEFINITION, RepoPath};
 use catalog_domain::slug::Slug;
-use catalog_domain::technologies::{self, RootFile};
+use catalog_domain::technologies;
 use reqwest::Url;
 use reqwest::header::HeaderMap;
 use serde::Deserialize;
 
 use crate::forgejo::{DESCRIPTOR, ForgeToken, file};
-use crate::http::{ForgeError, ReadHttp, branch_ok, forbidden, statuses};
+use crate::http::{
+    Body, ForgeError, MAX_TREE, ReadHttp, TreeItem, branch_ok, forbidden, next_token, parse,
+    statuses,
+};
 
 #[derive(Deserialize)]
 struct ProjectJson {
@@ -58,6 +63,9 @@ pub struct GitlabForge {
     client: ReadHttp,
     token: Option<ForgeToken>,
 }
+
+/// Pages of a tree read (RFC 0014 §6.2): 2 000 entries, folders included.
+const TREE_PAGES: u32 = 20;
 
 impl GitlabForge {
     /// `base_url` is the configured `https://` origin (gitlab.com).
@@ -126,14 +134,65 @@ impl Forge for GitlabForge {
         self.raw(slug, branch, DESCRIPTOR, MAX_BYTES).await
     }
 
-    async fn root_file(
+    /// The path as one segment, its `/` encoded, as for `repo_file`.
+    async fn tech_file(
         &self,
         slug: &Slug,
         rev: &str,
-        name: RootFile,
+        path: &RepoPath,
     ) -> Result<FileRead, ForgeFailure> {
-        self.raw(slug, rev, name.path(), technologies::MAX_FILE)
-            .await
+        self.raw(
+            slug,
+            rev,
+            &path.as_str().replace('/', "%2F"),
+            technologies::MAX_FILE,
+        )
+        .await
+    }
+
+    /// `GET …/repository/tree?recursive=true&ref=…&per_page=100&pagination=keyset`
+    /// [R14], 20 pages at most. The next page is rebuilt here with the
+    /// `page_token` of the `Link` header alone, never by following its URL
+    /// (threat T9).
+    async fn tree(&self, slug: &Slug, rev: &str) -> Result<TreeAnswer, ForgeFailure> {
+        if !branch_ok(rev) {
+            return Err(ForgeFailure::Unreachable("unusable commit".into()));
+        }
+        let mut entries = Vec::new();
+        let mut token: Option<String> = None;
+        for page in 1..=TREE_PAGES {
+            let mut url = self.url(slug, "/repository/tree")?;
+            {
+                let mut q = url.query_pairs_mut();
+                q.append_pair("recursive", "true")
+                    .append_pair("ref", rev)
+                    .append_pair("per_page", "100")
+                    .append_pair("pagination", "keyset");
+                if let Some(t) = &token {
+                    q.append_pair("page_token", t);
+                }
+            }
+            let (body, link) = self.client.page(url, self.headers(), MAX_TREE).await?;
+            if matches!(body, Body::TooLarge) {
+                return Ok(TreeAnswer {
+                    read: TreeRead::TooLarge,
+                    pages: page,
+                });
+            }
+            let items: Vec<TreeItem> = parse(body)?;
+            entries.extend(items.into_iter().map(Into::into));
+            token = link.as_deref().and_then(next_token);
+            if token.is_none() {
+                return Ok(TreeAnswer {
+                    read: TreeRead::Listed(entries),
+                    pages: page,
+                });
+            }
+        }
+        Ok(TreeAnswer {
+            read: TreeRead::TooLarge,
+            pages: TREE_PAGES,
+        })
     }
 
     /// `GET /projects/:id/repository/commits/:sha/statuses` [R7]. Its jobs'

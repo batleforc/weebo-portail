@@ -118,3 +118,15 @@ name = "path_values"
 path = "fuzz_targets/path_values.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "package_json"
+path = "fuzz_targets/package_json.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "tech_tree"
+path = "fuzz_targets/tech_tree.rs"
+test = false
+doc = false

@@ -213,8 +213,12 @@ struct FakeForge {
     calls: Mutex<Vec<String>>,
     /// Head commit per repository (default `a1b2c3d`).
     heads: Mutex<BTreeMap<String, String>>,
-    /// Root files (RFC 0008 phase 2) by `slug path`; absent by default.
+    /// Technology files (RFC 0008 phase 2, RFC 0014 phase 3) by
+    /// `slug path`; absent by default. The tree lists them, unless `trees`
+    /// says otherwise.
     root: Mutex<BTreeMap<String, Result<FileRead, ForgeFailure>>>,
+    /// A tree answer by slug, in place of the one drawn from `root`.
+    trees: Mutex<BTreeMap<String, Result<TreeAnswer, ForgeFailure>>>,
     /// Commit statuses (phase 3) by slug; none by default.
     statuses: Mutex<BTreeMap<String, Result<Vec<catalog_api::CommitStatus>, ForgeFailure>>>,
     /// Repository files (phase 4) by `slug path`; absent by default.
@@ -260,22 +264,48 @@ impl Forge for &FakeForge {
                 },
             ))
     }
-    async fn root_file(
+    async fn tech_file(
         &self,
         slug: &Slug,
         rev: &str,
-        file: RootFile,
+        path: &catalog_domain::interfaces::RepoPath,
     ) -> Result<FileRead, ForgeFailure> {
         self.calls
             .lock()
             .unwrap()
-            .push(format!("root {slug} {} @{rev}", file.path()));
+            .push(format!("root {slug} {} @{rev}", path.as_str()));
         self.root
             .lock()
             .unwrap()
-            .get(&format!("{slug} {}", file.path()))
+            .get(&format!("{slug} {}", path.as_str()))
             .cloned()
             .unwrap_or(Ok(FileRead::Absent))
+    }
+    async fn tree(&self, slug: &Slug, rev: &str) -> Result<TreeAnswer, ForgeFailure> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("tree {slug} @{rev}"));
+        if let Some(a) = self.trees.lock().unwrap().get(&slug.to_string()) {
+            return a.clone();
+        }
+        let prefix = format!("{slug} ");
+        let entries = self
+            .root
+            .lock()
+            .unwrap()
+            .keys()
+            .filter_map(|k| k.strip_prefix(&prefix))
+            .map(|path| catalog_domain::technologies::tree::TreeEntry {
+                path: path.to_owned(),
+                kind: "blob".into(),
+                mode: "100644".into(),
+            })
+            .collect();
+        Ok(TreeAnswer {
+            read: TreeRead::Listed(entries),
+            pages: 1,
+        })
     }
     /// The recorded statuses, as Forgejo's combined status says them.
     async fn commit_statuses(
@@ -378,6 +408,7 @@ fn forge() -> FakeForge {
         ]
         .into(),
         calls: Mutex::default(),
+        trees: Mutex::default(),
         heads: Mutex::default(),
         root: Mutex::default(),
         statuses: Mutex::default(),

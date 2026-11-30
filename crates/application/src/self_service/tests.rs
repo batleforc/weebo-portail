@@ -1,9 +1,9 @@
 use std::sync::Mutex;
 
+use crate::components::TreeAnswer;
 use catalog_domain::build::StatusBody;
 use catalog_domain::component::RepoMeta;
 use catalog_domain::interfaces::RepoPath;
-use catalog_domain::technologies::RootFile;
 use serde_json::json;
 
 use super::*;
@@ -79,7 +79,10 @@ impl Forge for &Repos {
             protected: Some(protected),
         })
     }
-    async fn root_file(&self, _: &Slug, _: &str, _: RootFile) -> Result<FileRead, ForgeFailure> {
+    async fn tech_file(&self, _: &Slug, _: &str, _: &RepoPath) -> Result<FileRead, ForgeFailure> {
+        Err(ForgeFailure::Forbidden)
+    }
+    async fn tree(&self, _: &Slug, _: &str) -> Result<TreeAnswer, ForgeFailure> {
         Err(ForgeFailure::Forbidden)
     }
     async fn commit_statuses(&self, _: &Slug, _: &str) -> Result<Vec<StatusBody>, ForgeFailure> {

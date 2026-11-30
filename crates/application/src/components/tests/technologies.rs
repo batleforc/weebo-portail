@@ -95,13 +95,14 @@ async fn technologies_follow_the_head_commit() {
     let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>)
         .with_technologies(Some(Technologies::new(&e, settings())));
     let r = pass.run(at("2026-11-29T21:00:00Z")).await;
-    assert_eq!(r.forge_calls, 8, "3 of RFC 0007, 5 root files");
-    assert!(
-        f.calls
-            .lock()
-            .unwrap()
-            .contains(&format!("root {IMAGE} .mise.toml @a1b2c3d"))
+    assert_eq!(
+        r.forge_calls, 6,
+        "3 of RFC 0007, 1 tree page, the 2 files it lists"
     );
+    let calls = f.calls.lock().unwrap().clone();
+    assert!(calls.contains(&format!("tree {IMAGE} @a1b2c3d")));
+    // RFC 0014: what the tree does not list is never asked.
+    assert!(!calls.contains(&format!("root {IMAGE} .mise.toml @a1b2c3d")));
     let st = status_of(&s);
     let rust: Vec<(String, TechSource)> = st
         .technologies
@@ -144,7 +145,7 @@ async fn technologies_follow_the_head_commit() {
     f.heads.lock().unwrap().insert(IMAGE.into(), "e5f6".into());
     root(&f, "Containerfile", found("FROM rust:1.100\n"));
     let r = pass.run(at("2026-11-29T21:30:00Z")).await;
-    assert_eq!(r.forge_calls, 8, "the head moved: read again");
+    assert_eq!(r.forge_calls, 6, "the head moved: read again");
     assert_eq!(
         check(&status_of(&s), "runtime-pinned"),
         Some((CheckValue::Ok, "Pinned".into()))
@@ -236,7 +237,7 @@ async fn unreadable_files_warn_and_failures_keep_the_last_state() {
         .unwrap();
     assert_eq!(
         w.message,
-        "ignored: mise.toml: unreadable TOML; Containerfile: larger than 65536 bytes"
+        "ignored: Containerfile: larger than 65536 bytes; mise.toml: unreadable TOML"
     );
     assert_eq!(st.technologies.len(), 13);
 
@@ -274,6 +275,7 @@ async fn the_feature_off_reads_nothing_and_leaves_nothing() {
             product: None,
             support: None,
             eol_from: None,
+            path: None,
         }],
         ..ComponentStatus::default()
     };
@@ -284,4 +286,187 @@ async fn the_feature_off_reads_nothing_and_leaves_nothing() {
     assert_eq!(r.forge_calls, 3);
     let st = status_of(&s);
     assert!(st.technologies.is_empty() && check(&st, "runtime-eol").is_none());
+}
+
+fn tree(f: &FakeForge, answer: Result<TreeAnswer, ForgeFailure>) {
+    f.trees.lock().unwrap().insert(IMAGE.to_owned(), answer);
+}
+
+fn listed(paths: &[&str], pages: u32) -> Result<TreeAnswer, ForgeFailure> {
+    Ok(TreeAnswer {
+        read: TreeRead::Listed(
+            paths
+                .iter()
+                .map(|p| catalog_domain::technologies::tree::TreeEntry {
+                    path: (*p).to_owned(),
+                    kind: "blob".into(),
+                    mode: "100644".into(),
+                })
+                .collect(),
+        ),
+        pages,
+    })
+}
+
+fn condition(s: &ComponentStatus, type_: &str) -> Option<String> {
+    s.conditions
+        .iter()
+        .find(|c| c.type_ == type_)
+        .map(|c| c.message.clone())
+}
+
+/// RFC 0014 §6.P.4: a file of a sub-folder is read and said by its path;
+/// excluded folders are not; each page counts; a listed path that is gone
+/// (`404`) is absent.
+#[tokio::test]
+async fn files_of_the_tree_are_read_by_their_path() {
+    let f = forge();
+    root(
+        &f,
+        "ui/package.json",
+        found(r#"{"packageManager":"pnpm@10.33.0+sha512.x"}"#),
+    );
+    tree(
+        &f,
+        listed(
+            &[
+                "ui/package.json",
+                "ui/node_modules/x/package.json",
+                "gone/mise.lock",
+            ],
+            3,
+        ),
+    );
+    let s = image_store();
+    let e = source();
+    let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>)
+        .with_technologies(Some(Technologies::new(&e, settings())));
+    let r = pass.run(at("2026-11-29T21:00:00Z")).await;
+    assert_eq!(r.forge_calls, 3 + 3 + 2, "RFC 0007, 3 tree pages, 2 files");
+    let st = status_of(&s);
+    let pnpm = st.technologies.iter().find(|t| t.name == "pnpm").unwrap();
+    assert_eq!(
+        (pnpm.version.as_str(), pnpm.source, pnpm.path.as_deref()),
+        ("10.33.0", TechSource::PackageJson, Some("ui/package.json"))
+    );
+    assert!(
+        !f.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.contains("node_modules"))
+    );
+    assert_eq!(condition(&st, reason::FILE_UNREADABLE), None);
+}
+
+/// RFC 0014 §4.3, T4: a tree too large falls back to the six root names,
+/// said; more than 16 candidates are said too; both kept when the forge
+/// is then skipped.
+#[tokio::test]
+async fn tree_answer_too_large_falls_back_to_root() {
+    let f = forge();
+    root(&f, "Containerfile", found("FROM rust:1.99\n"));
+    tree(
+        &f,
+        Ok(TreeAnswer {
+            read: TreeRead::TooLarge,
+            pages: 1,
+        }),
+    );
+    let s = image_store();
+    let e = source();
+    let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>)
+        .with_technologies(Some(Technologies::new(&e, settings())));
+    let r = pass.run(at("2026-11-29T21:00:00Z")).await;
+    assert_eq!(r.forge_calls, 3 + 1 + 6);
+    let st = status_of(&s);
+    assert!(condition(&st, reason::TREE_TRUNCATED).is_some());
+    assert_eq!(st.technologies.len(), 1);
+
+    let many: Vec<String> = (0..19).map(|i| format!("p{i:02}/package.json")).collect();
+    let refs: Vec<&str> = many.iter().map(String::as_str).collect();
+    tree(&f, listed(&refs, 1));
+    f.heads
+        .lock()
+        .unwrap()
+        .insert(IMAGE.to_owned(), "b2c3d4e".into());
+    pass.run(at("2026-11-29T21:15:00Z")).await;
+    let st = status_of(&s);
+    assert_eq!(
+        condition(&st, reason::TECH_FILES_TRUNCATED).as_deref(),
+        Some("19 candidate files, 16 read (closest to the root)")
+    );
+    assert_eq!(condition(&st, reason::TREE_TRUNCATED), None);
+
+    // The forge silent: the warning stays with the technologies.
+    *f.repo.lock().unwrap() = BTreeMap::new();
+    tree(&f, Err(ForgeFailure::Down("timeout".into())));
+    f.heads
+        .lock()
+        .unwrap()
+        .insert(IMAGE.to_owned(), "c3d4e5f".into());
+    pass.run(at("2026-11-29T21:30:00Z")).await;
+    assert!(condition(&status_of(&s), reason::TECH_FILES_TRUNCATED).is_some());
+}
+
+/// T8: a quota on the tree stops the read: no file asked, no fallback,
+/// the last technologies kept.
+#[tokio::test]
+async fn tree_quota_stops_the_read() {
+    let f = forge();
+    root(&f, "mise.lock", found(LOCK));
+    tree(
+        &f,
+        Err(ForgeFailure::Quota {
+            retry_after_secs: Some(60),
+        }),
+    );
+    let s = image_store();
+    let e = source();
+    let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>)
+        .with_technologies(Some(Technologies::new(&e, settings())));
+    let r = pass.run(at("2026-11-29T21:00:00Z")).await;
+    assert_eq!(r.forge_calls, 3 + 1);
+    assert!(
+        !f.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.starts_with("root "))
+    );
+    assert!(status_of(&s).technologies.is_empty());
+}
+
+/// RFC 0014 §6.2: the selection is kept per commit apart from the files:
+/// a read stopped by a quota after the tree resumes without listing it.
+#[tokio::test]
+async fn a_stopped_read_resumes_without_the_tree() {
+    let f = forge();
+    root(
+        &f,
+        "mise.lock",
+        Err(ForgeFailure::Quota {
+            retry_after_secs: Some(60),
+        }),
+    );
+    let s = image_store();
+    let e = source();
+    let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>)
+        .with_technologies(Some(Technologies::new(&e, settings())));
+    pass.run(at("2026-11-29T21:00:00Z")).await;
+    assert!(status_of(&s).technologies.is_empty());
+    root(&f, "mise.lock", found(LOCK));
+    f.calls.lock().unwrap().clear();
+    pass.run(at("2026-11-29T23:00:00Z")).await;
+    let calls = f.calls.lock().unwrap().clone();
+    assert!(!calls.iter().any(|c| c.starts_with("tree ")), "{calls:?}");
+    assert!(calls.contains(&format!("root {IMAGE} mise.lock @a1b2c3d")));
+    assert_eq!(
+        status_of(&s)
+            .technologies
+            .iter()
+            .filter(|t| t.source == TechSource::MiseLock)
+            .count(),
+        13
+    );
 }

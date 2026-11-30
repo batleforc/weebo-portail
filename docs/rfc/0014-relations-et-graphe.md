@@ -481,7 +481,7 @@ SVG. Le tout est linéaire en nœuds et arêtes, sans récursion.
 - Par forge (`rev` vérifié par `branch_ok`, URL construite par
   `ReadHttp::url`, jamais reprise d'une réponse) :
   - **GitHub** : `GET /repos/{o}/{r}/git/trees/{sha}?recursive=1`, un
-    appel [R12] ; corps plafonné à `MAX_TREE` = 4 Mio (environ 20 000
+    appel [R12] ; corps plafonné à `MAX_TREE` = 8 Mio (§18 ; environ 30 000
     entrées), seuls `path`, `type` et `mode` désérialisés ;
     `truncated: true` ou corps trop grand → `TooLarge`.
   - **Forgejo** : `GET /repos/{o}/{r}/git/trees/{sha}?recursive=true&per_page=1000&page=N`
@@ -616,7 +616,7 @@ flowchart LR
 | T1 | Divulgation : une relation révèle qu'un projet illisible existe, son titre ou son état | résolution | le statut ne garde que la référence ; la résolution se fait dans le navigateur, sans requête, contre les listes rendues avec le jeton de la personne ; « non résolue » est le même texte pour absent et illisible ; test `portal-http` `list_has_nothing_of_an_unlisted_project`, vitest `unresolved_makes_no_request` | le nom écrit dans une référence est visible de qui lit le projet qui l'écrit, y compris par la copie d'un projet public, qui garde ses relations (décision 9, accepté par l'exploitant) |
 | T2 | Usurpation : une team s'inscrit dans « Utilisé par » d'un projet, avec un texte trompeur | `usedBy` | la ligne nomme `team/nom` (alphabet borné), jamais un titre libre ; elle n'apparaît qu'à qui lit le déclarant ; aucun droit n'en découle ; test `used_by_names_the_declarer_by_team_and_name` | une team peut se dire utilisatrice de n'importe quoi (accepté : déclaration, pas autorisation) |
 | T3 | Falsification : chemin d'arbre hostile (`../`, `%2e`, 10 000 caractères, contrôle, lien symbolique) | `tree::filter` → `tech_file` | `RepoPath::parse` (≤ 200 octets, ni `..`, ni `%`, ni schéma [R8]) ; dernier segment comparé à six noms exacts ; modes 100644/100755 seulement ; tests `hostile_tree_paths_are_dropped`, `symlink_entries_are_dropped` ; cible de fuzz `tech_tree` | un chemin légitime avec espace ou non-ASCII est écarté sans bruit (accepté) |
-| T4 | Déni de service : arbre énorme | `tree` | corps GitHub ≤ 4 Mio ; Forgejo ≤ 5 pages, GitLab ≤ 20 pages ; au-delà, racine seule ; 16 fichiers de 64 Kio ; cache par commit ; tests `tree_pages_are_bounded`, `tree_answer_too_large_falls_back_to_root` | une passe coûte jusqu'à 36 appels de plus par dépôt dont la tête a bougé (§10.3) |
+| T4 | Déni de service : arbre énorme | `tree` | corps GitHub ≤ 8 Mio ; Forgejo ≤ 5 pages, GitLab ≤ 20 pages ; au-delà, racine seule ; 16 fichiers de 64 Kio ; cache par commit ; tests `tree_pages_are_bounded`, `tree_answer_too_large_falls_back_to_root` | une passe coûte jusqu'à 36 appels de plus par dépôt dont la tête a bougé (§10.3) |
 | T5 | Déni de service : `package.json` hostile | `package_json` | 64 Kio avant analyse (`tech_file`, jamais `repo_file`) ; deux clés, bornées après retrait du suffixe `+…` ; cible de fuzz `package_json` ; tests `hostile_package_json_is_a_bounded_error`, `oversized_package_json_is_never_downloaded` | aucun |
 | T6 | Déni de service : descripteur à des milliers de relations, ou à formes hostiles | `descriptor` | 64 Kio et 16 documents [R2] ; clés lues en `Value`, 32 gardées ; CRD `maxItems: 32`, chaînes ≤ 63 et motif ; cible de fuzz `descriptor` étendue | aucun |
 | T7 | Injection : nom de relation, chemin ou nom de nœud hostile dans le DOM ou le SVG | `GraphPage.vue`, fiche | rendus en texte par Vue, jamais `v-html` ; aucun `href` depuis un `Relation.name` ; test `hostile_names_are_text_in_the_graph` | aucun |
@@ -715,7 +715,7 @@ au journal et à l'âge du catalogue (bandeau « périmé » existant).
   relit tous les arbres. Pour 20 dépôts : jusqu'à 720 appels de
   détection sur la première passe, contre 100 aujourd'hui. Accepté à
   cette taille ; au-delà, étaler la première passe.
-- **Mémoire** : un corps d'arbre de 4 Mio au plus à la fois (passe
+- **Mémoire** : un corps d'arbre de 8 Mio au plus à la fois (passe
   séquentielle).
 - **Réponse de `/api/v1/components`** : par projet, au plus 32 relations
   (~150 octets), 16 API (~70) et, en phase 2, 32 facettes (jusqu'à 253
@@ -911,3 +911,25 @@ de la surface qu'il protège.
 | R18 | Décision de l'exploitant dans la session du 2026-11-30 (« vas y » sur les quatre recommandations), consignée par le commit `9e90179` | 2026-11-30 | §15 |
 | R19 | Revue finale à six lectures (expérience, sécurité, résilience, qualité, stabilité, honnêteté) du 2026-11-30 ; ses constats sont repris dans cette version | 2026-11-30 | tout le document |
 | R20 | Décisions 8 et 9 de l'exploitant, session du 2026-11-30 (« on prend tes reco ») | 2026-11-30 | §15 |
+
+---
+
+## 18. Mesures (§6.P.5)
+
+Relevé du 2026-11-30, à l'implémentation de la phase 3.
+
+| Forge | Dépôt | Entrées | Taille de l'arbre | Avec les bornes du §6.2 |
+| --- | --- | --- | --- | --- |
+| GitHub | `batleforc/weebo-portail` | 497 | 121 Ko | 1 appel ; 4 fichiers retenus (`Containerfile`, `mise.lock`, `mise.toml`, `ui/package.json`) |
+| GitHub | `batleforc/loki` | 12 472 | 3,2 Mo | 1 appel, listé |
+| GitHub | `batleforc/che-code` (plus gros dépôt du compte) | 20 971 | 5,7 Mo | **au-delà de 4 Mio** : racine seule |
+| Forgejo | `git.weebo.poc` | — | — | non mesuré : injoignable depuis le poste de mesure |
+| GitLab | instance de la plateforme | — | — | non mesuré : instance et jeton non disponibles |
+
+**Correction.** Un dépôt réel tombait en `TooLarge` sur GitHub : `MAX_TREE`
+passe de 4 à **8 Mio**, au-dessus de la limite propre de GitHub (7 Mo,
+100 000 entrées [R12]), pour que ce soit son `truncated` qui décide. Une
+passe garde un seul corps en mémoire à la fois (§10.3). Les bornes de
+Forgejo (5 pages de 1 000) et de GitLab (20 pages de 100) restent à
+mesurer sur ces forges ; `che-code` y tomberait en `TooLarge` (20 971
+entrées), ce qui ramène à la racine, le comportement d'avant cette RFC.

@@ -20,18 +20,20 @@
 //! fn escape(f: catalog_adapters_outbound::forgejo::ForgejoForge) -> reqwest::Client { f.client.http }
 //! ```
 
-use catalog_application::components::{BranchHead, FileRead, Forge, ForgeFailure};
+use catalog_application::components::{
+    BranchHead, FileRead, Forge, ForgeFailure, TreeAnswer, TreeRead,
+};
 use catalog_domain::build::{self, StatusBody};
 use catalog_domain::component::RepoMeta;
 use catalog_domain::descriptor::MAX_BYTES;
 use catalog_domain::interfaces::{MAX_DEFINITION, RepoPath};
 use catalog_domain::slug::Slug;
-use catalog_domain::technologies::{self, RootFile};
+use catalog_domain::technologies;
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use serde::Deserialize;
 
 pub use crate::http::ForgeError;
-use crate::http::{Body, ReadHttp, branch_ok, forbidden, statuses};
+use crate::http::{Body, MAX_TREE, ReadHttp, TreeItem, branch_ok, forbidden, parse, statuses};
 
 /// The descriptor's path in a repository (Backstage's default).
 pub const DESCRIPTOR: &str = "catalog-info.yaml";
@@ -116,6 +118,17 @@ struct CommitJson {
     id: String,
 }
 
+/// Pages of a tree read (RFC 0014 §6.2): 5 000 entries.
+const TREE_PAGES: u32 = 5;
+/// Forgejo's default and ceiling (`DefaultGitTreesPerPage`) [R13].
+const PER_PAGE: usize = 1000;
+
+#[derive(Deserialize)]
+struct TreePage {
+    tree: Option<Vec<TreeItem>>,
+    total_count: Option<usize>,
+}
+
 pub(crate) fn file(body: Body) -> FileRead {
     match body {
         Body::Ok(b) => FileRead::Found(b),
@@ -182,14 +195,57 @@ impl Forge for ForgejoForge {
         self.raw(slug, branch, DESCRIPTOR, MAX_BYTES).await
     }
 
-    async fn root_file(
+    async fn tech_file(
         &self,
         slug: &Slug,
         rev: &str,
-        name: RootFile,
+        path: &RepoPath,
     ) -> Result<FileRead, ForgeFailure> {
-        self.raw(slug, rev, name.path(), technologies::MAX_FILE)
+        self.raw(slug, rev, path.as_str(), technologies::MAX_FILE)
             .await
+    }
+
+    /// `GET …/git/trees/{sha}?recursive=true&per_page=1000&page=N` [R13],
+    /// 5 pages at most; done on an empty page or once `page × 1000`
+    /// reaches `total_count`. Forgejo's `truncated` means « more pages »,
+    /// so it is not read.
+    async fn tree(&self, slug: &Slug, rev: &str) -> Result<TreeAnswer, ForgeFailure> {
+        if !branch_ok(rev) || rev.contains('/') {
+            return Err(ForgeFailure::Unreachable("unusable commit".into()));
+        }
+        let mut entries = Vec::new();
+        for page in 1..=TREE_PAGES {
+            let mut url = self.url(slug, &format!("/git/trees/{rev}"))?;
+            url.query_pairs_mut()
+                .append_pair("recursive", "true")
+                .append_pair("per_page", &PER_PAGE.to_string())
+                .append_pair("page", &page.to_string());
+            let body = self.client.get(url, self.headers(), MAX_TREE).await?;
+            if matches!(body, Body::TooLarge) {
+                return Ok(TreeAnswer {
+                    read: TreeRead::TooLarge,
+                    pages: page,
+                });
+            }
+            let t: TreePage = parse(body)?;
+            let items = t.tree.unwrap_or_default();
+            let done = items.is_empty()
+                || usize::try_from(page)
+                    .unwrap_or(usize::MAX)
+                    .saturating_mul(PER_PAGE)
+                    >= t.total_count.unwrap_or(0);
+            entries.extend(items.into_iter().map(Into::into));
+            if done {
+                return Ok(TreeAnswer {
+                    read: TreeRead::Listed(entries),
+                    pages: page,
+                });
+            }
+        }
+        Ok(TreeAnswer {
+            read: TreeRead::TooLarge,
+            pages: TREE_PAGES,
+        })
     }
 
     /// `GET …/commits/{rev}/status` [R10]: the latest status per context.
