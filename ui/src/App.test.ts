@@ -44,23 +44,17 @@ test("a refusal by Dex says the account has no access", async () => {
   expect(wrapper.text()).toContain("Votre compte n'a pas accès au portail.");
 });
 
-test("bricks that need attention come first, the quiet ones are folded", async () => {
+test("bricks that need attention come first, and none is hidden (RFC 0013)", async () => {
   api.fetchBricks.mockResolvedValue(
     page([brick("auth", "Synced", "Healthy"), brick("eclipse-che-operator", "OutOfSync", "Healthy"), brick("forgejo", "Synced", "Healthy")]),
   );
   const wrapper = mount(App);
   await flushPromises();
-  let rows = wrapper.findAll("tbody tr");
-  expect(rows).toHaveLength(1);
+  const rows = wrapper.findAll("tbody tr");
+  expect(rows).toHaveLength(3);
   expect(rows[0]?.text()).toContain("eclipse-che-operator");
   expect(rows[0]?.text()).toContain("OutOfSync");
-  expect(wrapper.text()).toContain("… 2 autres, toutes Synced / Healthy");
-  const toggle = wrapper.get("button[aria-controls='bricks-rows']");
-  expect(toggle.attributes("aria-expanded")).toBe("false");
-  await toggle.trigger("click");
-  rows = wrapper.findAll("tbody tr");
-  expect(rows).toHaveLength(3);
-  expect(toggle.attributes("aria-expanded")).toBe("true");
+  expect(wrapper.find("button[aria-controls='bricks-rows']").exists()).toBe(false);
   expect(wrapper.find(".stale").exists()).toBe(false);
 });
 

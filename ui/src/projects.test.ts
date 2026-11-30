@@ -9,6 +9,7 @@ const p = (name: string, team: string, ready: boolean | null): ProjectSummary =>
   ready,
   forges: [],
   shared: false,
+  checks: [],
 });
 
 test("refused or pending projects come first, then by team and name", () => {

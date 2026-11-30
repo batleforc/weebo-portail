@@ -27,6 +27,7 @@ use crate::AppState;
 use crate::error::{ApiError, ErrorBody};
 use crate::relay::KubeClient;
 use crate::routes::api::{Freshness, freshness_of, read_index};
+use crate::routes::teams::build_of;
 
 /// The check drawn from endoflife.date's data (RFC 0008 §4.2).
 pub(crate) const RUNTIME_EOL: &str = "runtime-eol";
@@ -56,6 +57,28 @@ pub struct ProjectSummary {
     pub forges: Vec<String>,
     /// Read through a share by name, not as a member of the team.
     pub shared: bool,
+    /// RFC 0013 §4.4, from the same object, once it is `Ready`: what a
+    /// row needs to say whether the project asks for something.
+    pub description: Option<String>,
+    #[serde(rename = "type")]
+    pub type_: Option<String>,
+    pub lifecycle: Option<String>,
+    /// The head commit of the first confirmed location.
+    pub head: Option<String>,
+    /// Code, Interfaces and Déploiement; never Build's (RFC 0008 T1).
+    pub checks: Vec<ProjectCheck>,
+    /// The Build object's counts; `null`: none, or not readable by the
+    /// viewer (another team's project).
+    pub build: Option<BuildCounts>,
+}
+
+/// The statuses of a project's default branch, counted (RFC 0013 §4.4).
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildCounts {
+    pub statuses: u32,
+    pub failed: u32,
+    pub pending: u32,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -416,11 +439,40 @@ pub(crate) fn origin(c: &Component) -> (String, String) {
         )
 }
 
-fn summary(c: &Component, shared: bool) -> ProjectSummary {
+fn summary(
+    c: &Component,
+    shared: bool,
+    build: Option<&CatalogBuild>,
+    show_eol: bool,
+) -> ProjectSummary {
     let (ready, reason, _) = ready_of(c);
     let status = c.status.as_ref().filter(|_| ready == Some(true));
+    let descriptor = status.and_then(|s| s.descriptor.as_ref());
     let (namespace, name) = origin(c);
     ProjectSummary {
+        description: descriptor.and_then(|d| d.description.clone()),
+        type_: descriptor.and_then(|d| d.type_.clone()),
+        lifecycle: descriptor.and_then(|d| d.lifecycle.clone()),
+        head: status.and_then(|s| {
+            s.locations
+                .iter()
+                .find(|l| l.confirmed)
+                .and_then(|l| l.head.clone())
+        }),
+        checks: status
+            .map(|s| {
+                s.checks
+                    .iter()
+                    .filter(|c| show_eol || c.name != RUNTIME_EOL)
+                    .map(ProjectCheck::from)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        build: build.and_then(|b| b.status.as_ref()).map(|s| BuildCounts {
+            statuses: u32::try_from(s.statuses.len()).unwrap_or(u32::MAX),
+            failed: s.failed.unwrap_or(0),
+            pending: s.pending.unwrap_or(0),
+        }),
         namespace,
         name,
         team: c.status.as_ref().and_then(|s| s.team.clone()),
@@ -658,7 +710,11 @@ pub async fn list_components(
     match client.list_components(public).await {
         Ok(list) => {
             truncated |= list.metadata.continue_.is_some_and(|c| !c.is_empty());
-            items.extend(list.items.iter().map(|c| summary(c, false)));
+            items.extend(
+                list.items
+                    .iter()
+                    .map(|c| summary(c, false, None, state.show_eol)),
+            );
         }
         Err(e) => refused_or(&e)?,
     }
@@ -678,7 +734,30 @@ pub async fn list_components(
         match client.list_components(ns).await {
             Ok(list) => {
                 truncated |= list.metadata.continue_.is_some_and(|c| !c.is_empty());
-                items.extend(list.items.iter().map(|c| summary(c, false)));
+                // One more read per team, never per project (RFC 0013):
+                // the Build objects of the namespace, when the viewer
+                // reads them.
+                let builds = match budget.checked_sub(1) {
+                    Some(left) => {
+                        budget = left;
+                        match client.list_builds(ns).await {
+                            Ok(b) => b.items,
+                            Err(e) => {
+                                refused_or(&e)?;
+                                Vec::new()
+                            }
+                        }
+                    }
+                    None => {
+                        truncated = true;
+                        Vec::new()
+                    }
+                };
+                items.extend(
+                    list.items.iter().map(|c| {
+                        summary(c, false, build_of(&builds, &c.name_any()), state.show_eol)
+                    }),
+                );
             }
             Err(e) => {
                 refused_or(&e)?;
@@ -692,7 +771,7 @@ pub async fn list_components(
                     };
                     budget = left;
                     match client.get_component(ns, &name).await {
-                        Ok(c) => items.push(summary(&c, true)),
+                        Ok(c) => items.push(summary(&c, true, None, state.show_eol)),
                         Err(e) => refused_or(&e)?,
                     }
                 }
@@ -889,7 +968,7 @@ mod tests {
                 && p.shared_with.is_empty()
                 && p.visibility.is_none()
         );
-        let s = summary(&component(false), false);
+        let s = summary(&component(false), false, None, true);
         assert!(s.title.is_none() && s.forges.is_empty());
     }
 
@@ -902,7 +981,10 @@ mod tests {
         assert_eq!(p.deployments[0].link, None);
         assert_eq!(p.checks[0].value, CheckState::Todo);
         assert_eq!(p.title.as_deref(), Some("<b>x</b>"));
-        assert_eq!(summary(&component(true), true).forges, ["forgejo"]);
+        assert_eq!(
+            summary(&component(true), true, None, true).forges,
+            ["forgejo"]
+        );
     }
 
     /// RFC 0008 §15: endoflife.date's data leaves the API only when shown;
@@ -958,14 +1040,17 @@ mod tests {
             ]
             .into(),
         );
-        let s = summary(&copy, false);
+        let s = summary(&copy, false, None, true);
         assert_eq!(
             (s.namespace.as_str(), s.name.as_str()),
             ("team-weebo", "weebodevimage")
         );
         assert_eq!(Project::from(&copy).namespace, "team-weebo");
         copy.metadata.labels = Some([(LABEL_SOURCE.to_owned(), "team-x.y".to_owned())].into());
-        assert_eq!(summary(&copy, false).namespace, "catalog-public");
+        assert_eq!(
+            summary(&copy, false, None, true).namespace,
+            "catalog-public"
+        );
     }
 
     /// T7: whatever reached a `CatalogBuild`, a status name is text and

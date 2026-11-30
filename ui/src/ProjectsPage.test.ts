@@ -18,7 +18,7 @@ const { default: App } = await import("./App.vue");
 const me: Me = { email: "max@weebo.internal", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: false, selfService: false };
 
 function summary(name: string, over: Partial<ProjectSummary> = {}): ProjectSummary {
-  return { namespace: "team-weebo", name, team: "weebo", ready: true, reason: "Ready", forges: ["forgejo"], shared: false, ...over };
+  return { namespace: "team-weebo", name, team: "weebo", ready: true, reason: "Ready", forges: ["forgejo"], shared: false, checks: [], ...over };
 }
 
 function page(items: ProjectSummary[]): Result<ProjectPage> {
@@ -80,17 +80,91 @@ test("the projects page lists one's team, shares in words, refused ones with the
     ]),
   );
   const wrapper = await at("#/projets");
-  expect(api.fetchBricks).not.toHaveBeenCalled();
-  expect(wrapper.get("nav [aria-current='page']").text()).toBe("Projets");
-  const rows = wrapper.findAll("tbody tr");
+  // RFC 0013: three entries; projects and bricks are the catalogue's.
+  expect(wrapper.get(".masthead nav [aria-current='page']").text()).toBe("Catalogue");
+  const rows = wrapper.findAll("tbody tr:not(.grp)");
   expect(rows).toHaveLength(3);
-  expect(rows[0]?.text()).toContain("dev-cli");
-  expect(rows[0]?.text()).toContain("non confirmé : OwnerNotConfirmed");
-  expect(rows[0]?.text()).toContain("Refusé");
-  const shared = rows.find((r) => r.text().includes("app-mobile"));
-  expect(shared?.text()).toContain("partagé avec vous");
+  // Grouped by team; within a team the ones that ask for something first.
+  expect(wrapper.findAll("tr.grp").map((g) => g.text())).toEqual(["Team mobile · 1 projet", "Team weebo · 2 projets · 1 à traiter"]);
+  expect(rows[1]?.text()).toContain("dev-cli");
+  expect(rows[1]?.text()).toContain("non confirmé : OwnerNotConfirmed");
+  expect(rows[1]?.text()).toContain("Refusé");
+  expect(rows[0]?.text()).toContain("app-mobile");
+  expect(rows[0]?.text()).toContain("partagé avec vous");
   expect(rows[2]?.get("a").attributes("href")).toBe("#/projets/team-weebo/weebodevimage");
-  expect(wrapper.text()).toContain("3 projets");
+  expect(wrapper.get("caption").text()).toBe("3 projets · regroupés par team · triés par état, les plus urgents d'abord");
+});
+
+test("RFC 0013: a row says Code, Build and Déploiement; the list filters, and says when nothing matches", async () => {
+  api.fetchProjects.mockResolvedValue(
+    page([
+      summary("weebodevimage", {
+        description: "Image de développement",
+        type: "service",
+        head: "3f9c2a1d5e6f7081",
+        checks: [
+          { name: "argocd", value: "todo", reason: "Degraded", message: "" },
+          { name: "runtime-pinned", value: "watch", reason: "Unpinned", message: "" },
+        ],
+        build: { statuses: 2, failed: 1, pending: 0 },
+      }),
+      summary("quiet", { checks: [{ name: "argocd", value: "ok", reason: "SyncedHealthy", message: "" }], build: null }),
+      summary("app-mobile", { namespace: "team-mobile", team: "mobile", shared: true }),
+    ]),
+  );
+  const wrapper = await at("#/projets");
+  const row = wrapper.findAll("tbody tr:not(.grp)").find((r) => r.text().includes("weebodevimage"));
+  expect(row?.text()).toContain("Image de développement · service");
+  expect(row?.findAll("td.c-mark").map((c) => c.text())).toEqual(["À surveiller", "En échec", "À faire"]);
+  expect(row?.text()).toContain("3f9c2a1");
+  // Nothing judged, or a Build the viewer does not read: a dash with its words.
+  const quiet = wrapper.findAll("tbody tr:not(.grp)").find((r) => r.text().includes("quiet"));
+  expect(quiet?.findAll("td.c-mark").map((c) => c.text())).toEqual(["—", "—", "Sain"]);
+  expect(quiet?.get(".none").attributes("aria-label")).toBe("non jugé, ou non lisible pour vous");
+
+  await wrapper.get("input[type='search']").setValue("IMAGE");
+  expect(wrapper.findAll("tbody tr:not(.grp)")).toHaveLength(1);
+  expect(wrapper.get("caption").text()).toContain("1 sur 3 projets");
+  const [all, action, ok] = wrapper.findAll(".seg button");
+  await wrapper.get("input[type='search']").setValue("");
+  await ok?.trigger("click");
+  expect(ok?.attributes("aria-pressed")).toBe("true");
+  expect(wrapper.findAll("tbody tr:not(.grp)").map((r) => r.get("a").text())).toEqual(["app-mobile", "quiet"]);
+  await action?.trigger("click");
+  expect(wrapper.findAll("tbody tr:not(.grp)").map((r) => r.get("a").text())).toEqual(["weebodevimage"]);
+  await all?.trigger("click");
+
+  await wrapper.get("input[type='search']").setValue("xyz");
+  expect(wrapper.find("table").exists()).toBe(false);
+  expect(wrapper.get("[role='status'].panel").text()).toContain("Aucun projet ne correspond à ce filtre.");
+  await wrapper.get("[role='status'].panel button").trigger("click");
+  expect(wrapper.findAll("tbody tr:not(.grp)")).toHaveLength(3);
+});
+
+test("RFC 0013: the bay counts each collection, lists the viewer's teams, and a team narrows the list without a new read", async () => {
+  api.fetchProjects.mockResolvedValue(page([summary("weebodevimage"), summary("dev-cli"), summary("app-mobile", { namespace: "team-mobile", team: "mobile", shared: true })]));
+  api.fetchBricks.mockResolvedValue({ ok: true, value: { items: [], next: null, catalog: { stale: false, updatedAt: null } } });
+  const wrapper = await at("#/projets");
+  const bay = wrapper.get("nav[aria-label='Mes collections']");
+  expect(bay.findAll("a").map((a) => a.text())).toEqual(["Projets3", "Briques0", "Projets2", "À faire de la team"]);
+  expect(bay.findAll("h2").map((h) => h.text())).toEqual(["Catalogue", "Team weebo"]);
+  expect(bay.get("[aria-current='page']").attributes("href")).toBe("#/projets");
+  expect(api.fetchProjects).toHaveBeenCalledTimes(1);
+
+  window.location.hash = "#/projets?team=weebo";
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+  await flushPromises();
+  expect(api.fetchProjects).toHaveBeenCalledTimes(1);
+  expect(wrapper.findAll("tbody tr:not(.grp)")).toHaveLength(2);
+  expect(wrapper.get("caption").text()).toContain("2 projets");
+  expect(bay.get("[aria-current='page']").attributes("href")).toBe("#/projets?team=weebo");
+});
+
+test("RFC 0013: a collection that cannot be read has no count, never a zero", async () => {
+  api.fetchProjects.mockResolvedValue(page([summary("weebodevimage")]));
+  api.fetchBricks.mockResolvedValue({ ok: false, failure: "unavailable" });
+  const wrapper = await at("#/projets");
+  expect(wrapper.get("nav[aria-label='Mes collections']").text()).toContain("Briques—");
 });
 
 test("an empty projects page says why", async () => {
@@ -210,7 +284,7 @@ test("following the hash changes page without reloading", async () => {
   window.dispatchEvent(new HashChangeEvent("hashchange"));
   await flushPromises();
   expect(api.fetchProjects).toHaveBeenCalled();
-  expect(wrapper.findAll("tbody tr")).toHaveLength(1);
+  expect(wrapper.findAll("tbody tr:not(.grp)")).toHaveLength(1);
 });
 
 test("a project card counts its checks and opens on Code; Déploiement lists its Applications", async () => {

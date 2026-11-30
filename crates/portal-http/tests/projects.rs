@@ -152,6 +152,18 @@ async fn each_viewer_sees_what_the_apiserver_grants_them() {
     assert_eq!(page["items"][0]["ready"], true);
     assert_eq!(page["items"][0]["shared"], false);
     assert_eq!(page["items"][0]["forges"], serde_json::json!(["forgejo"]));
+    // RFC 0013 §4.4: what a row shows, from the same object.
+    let row = &page["items"][0];
+    assert!(row["head"].is_string(), "{row}");
+    assert!(row["checks"].is_array() && row["type"].is_string(), "{row}");
+    assert!(
+        row["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| !["ci", "lint"].contains(&c["name"].as_str().unwrap())),
+        "T2: never a Build check in the list: {row}"
+    );
     assert_eq!(page["catalog"]["stale"], false);
     let mut own: Vec<String> = Vec::new();
     for ns in ["team-weebo", "catalog-public"] {

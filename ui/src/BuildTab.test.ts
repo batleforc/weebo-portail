@@ -134,7 +134,7 @@ test("the home page: the failing CI, then what to do on my projects, in the queu
     },
   });
   const wrapper = await at("");
-  expect(wrapper.findAll("h2").map((h) => h.text())).toEqual(["Ce qui bloque", "Mes workspaces, 0"]);
+  expect(wrapper.findAll("main h2").map((h) => h.text())).toEqual(["Ce qui bloque", "Mes workspaces, 0"]);
   expect(wrapper.findAll("h3").map((h) => h.get(".pixel").text())).toEqual(["Workspaces", "CI en échec", "Contrôles sur mes projets"]);
   // The failing CI is listed once, in its group, not again as a `ci` check.
   expect(wrapper.text()).toContain("1 à faire · 0 à surveiller");

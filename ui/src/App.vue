@@ -28,13 +28,15 @@ import HomeQueue from "./components/HomeQueue.vue";
 import MemeWidget from "./components/MemeWidget.vue";
 import ProjectCard from "./components/ProjectCard.vue";
 import ProjectsTable from "./components/ProjectsTable.vue";
+import SheetBay from "./components/SheetBay.vue";
 import StateMatrix from "./components/StateMatrix.vue";
 import MePage from "./components/MePage.vue";
 import TodoPage from "./components/TodoPage.vue";
 import WorkspaceCard from "./components/WorkspaceCard.vue";
 import WorkspacesRail from "./components/WorkspacesRail.vue";
+import { teamsOf } from "./catalogue";
 import { formatDate, messages as m } from "./messages";
-import { brickHref, parseRoute, projectHref, workspaceHref } from "./route";
+import { brickHref, parseRoute, projectHref, projectsHref, workspaceHref } from "./route";
 
 // Reached by self-service users only: kept out of the main bundle.
 const SelfServicePage = defineAsyncComponent(() => import("./components/SelfServicePage.vue"));
@@ -59,6 +61,37 @@ const workspace = ref<WorkspaceDetail>();
 const brick = ref<BrickDetail>();
 const home = ref<Blocks>();
 const daily = ref<Daily>();
+// The bay's collections (RFC 0013): read once when the session is known,
+// then kept by the page that lists them. `undefined`: not read, shown « — ».
+const bayProjects = ref<ProjectSummary[]>();
+const bayBricks = ref<number>();
+const bayBricksMore = ref(false);
+const bayWorkspaces = ref<number>();
+
+/** Every collection but the one the current page reads itself; a failure leaves its count unknown. */
+async function loadCollections(): Promise<void> {
+  const page = route.value.page;
+  const onBricksPage = page === "bricks" || (page === "home" && me.value?.dashboard !== true);
+  try {
+    const [ps, bs, ws] = await Promise.all([
+      page === "projects" ? undefined : fetchProjects(),
+      onBricksPage ? undefined : fetchBricks(),
+      me.value?.dashboard !== true || page === "home" ? undefined : fetchWorkspaces(),
+    ]);
+    if (ps?.ok === true) {
+      bayProjects.value = ps.value.items;
+    }
+    if (bs?.ok === true) {
+      bayBricks.value = bs.value.items.length;
+      bayBricksMore.value = bs.value.next != null;
+    }
+    if (ws?.ok === true) {
+      bayWorkspaces.value = ws.value.items.length;
+    }
+  } catch {
+    // The page says what failed; the bay only keeps « — ».
+  }
+}
 
 /** The band and the meme never stop a page: unreadable, they are not shown. */
 async function loadDaily(): Promise<void> {
@@ -105,6 +138,8 @@ async function commandEntries(): Promise<Entry[]> {
 const onDashboard = computed(
   () => route.value.page === "workspace" || (route.value.page === "home" && me.value?.dashboard === true),
 );
+/** The catalogue (RFC 0013): projects, bricks, a team's to-do, and their sheets. */
+const onCatalogue = computed(() => route.value.page === "projects" || route.value.page === "project" || route.value.page === "todo" || onBricks.value);
 /** The bricks: their page, or the home page when the dashboard is off. */
 const onBricks = computed(
   () => route.value.page === "bricks" || route.value.page === "brick" || (route.value.page === "home" && me.value?.dashboard !== true),
@@ -209,6 +244,7 @@ async function fetchAll(): Promise<void> {
       }
       me.value = who.value;
       void loadDaily();
+      void loadCollections();
     }
     const r = route.value;
     if (r.page === "projects") {
@@ -221,6 +257,7 @@ async function fetchAll(): Promise<void> {
         return;
       }
       projects.value = page.value.items;
+      bayProjects.value = page.value.items;
       truncated.value = page.value.truncated;
       freshness.value = page.value.catalog;
     } else if (r.page === "project") {
@@ -263,6 +300,7 @@ async function fetchAll(): Promise<void> {
         return;
       }
       workspaces.value = list.value;
+      bayWorkspaces.value = list.value.items.length;
       // Blocks 2 and 3 never stop the page: unreadable, they are not shown.
       home.value = blocks.ok ? blocks.value : undefined;
     } else if (r.page === "me") {
@@ -298,6 +336,8 @@ async function fetchAll(): Promise<void> {
         return;
       }
       bricks.value = page.value.items;
+      bayBricks.value = page.value.items.length;
+      bayBricksMore.value = page.value.next != null;
       freshness.value = page.value.catalog ?? undefined;
       next.value = page.value.next ?? undefined;
     }
@@ -316,6 +356,11 @@ function onHash(): void {
     return;
   }
   if (r.page === "brick" && was.page === "brick" && r.namespace === was.namespace && r.name === was.name && brick.value) {
+    return;
+  }
+  // The same list, another team of it: nothing to read again.
+  if (r.page === "projects" && was.page === "projects" && phase.value === "ready") {
+    void focusMain();
     return;
   }
   // Between the offers and an offer's form: the chosen team stays.
@@ -341,6 +386,8 @@ async function loadMore(): Promise<void> {
     const page = await fetchBricks(next.value);
     if (page.ok) {
       bricks.value = [...bricks.value, ...page.value.items];
+      bayBricks.value = bricks.value.length;
+      bayBricksMore.value = page.value.next != null;
       next.value = page.value.next ?? undefined;
       announce.value = m.bricks.loaded(page.value.items.length);
     } else {
@@ -400,16 +447,10 @@ onBeforeUnmount(() => {
       >{{ m.navHome }}</a>
       <a
         class="nav-cell"
-        :class="{ current: route.page === 'projects' || route.page === 'project' }"
-        href="#/projets"
-        :aria-current="route.page === 'projects' ? 'page' : route.page === 'project' ? 'true' : undefined"
-      >{{ m.navProjects }}</a>
-      <a
-        class="nav-cell"
-        :class="{ current: onBricks }"
-        href="#/briques"
-        :aria-current="route.page === 'brick' ? 'true' : onBricks ? 'page' : undefined"
-      >{{ m.navBricks }}</a>
+        :class="{ current: onCatalogue }"
+        :href="projectsHref()"
+        :aria-current="onCatalogue ? (route.page === 'projects' ? 'page' : 'true') : undefined"
+      >{{ m.navCatalogue }}</a>
       <a
         v-if="me?.selfService"
         class="nav-cell"
@@ -446,184 +487,197 @@ onBeforeUnmount(() => {
     :by="daily.messageBy"
   />
 
-  <main
-    id="main"
-    tabindex="-1"
-  >
-    <h1
-      class="pixel title"
-      :class="{ 'visually-hidden': phase === 'ready' && ((onDashboard && route.page === 'home') || route.page === 'project' || route.page === 'brick' || route.page === 'workspace') }"
+  <div class="sheet">
+    <SheetBay
+      v-if="me"
+      :route="route"
+      :dashboard="me.dashboard"
+      :projects="bayProjects?.length"
+      :bricks="bayBricks"
+      :bricks-more="bayBricksMore"
+      :workspaces="bayWorkspaces"
+      :teams="teamsOf(bayProjects ?? [])"
+    />
+    <main
+      id="main"
+      tabindex="-1"
     >
-      {{ route.page === 'todo' ? m.todo.heading : pageTitle }}
-    </h1>
-
-    <p
-      v-if="phase === 'loading'"
-      role="status"
-      class="meta"
-    >
-      {{ m.loading }}
-    </p>
-
-    <section
-      v-else-if="phase === 'signedOut'"
-      class="panel"
-      :class="{ error: login === 'denied' || login === 'error' }"
-      aria-labelledby="panel-title"
-    >
-      <h2 id="panel-title">
-        {{ loginPanel.title }}
-      </h2>
-      <p>{{ loginPanel.body }}</p>
-      <a
-        class="action"
-        href="/auth/login"
-      >{{ m.signIn }}</a>
-    </section>
-
-    <section
-      v-else-if="failurePanel"
-      class="panel error"
-      role="alert"
-      aria-labelledby="panel-title"
-    >
-      <h2 id="panel-title">
-        {{ failurePanel.title }}
-      </h2>
-      <p>{{ failurePanel.body }}</p>
-      <button
-        type="button"
-        class="ctl"
-        @click="load(true)"
+      <h1
+        class="pixel title"
+        :class="{ 'visually-hidden': phase === 'ready' && ((onDashboard && route.page === 'home') || route.page === 'project' || route.page === 'brick' || route.page === 'workspace') }"
       >
-        {{ m.retry }}
-      </button>
-    </section>
-
-    <template v-else>
-      <section
-        v-if="freshness?.stale && route.page !== 'project' && route.page !== 'brick' && route.page !== 'selfService' && route.page !== 'me' && !onDashboard"
-        class="stale"
-        role="status"
-        aria-labelledby="stale-title"
-      >
-        <StateMatrix
-          kind="stale"
-          :word="m.stale.title"
-          aria-hidden="true"
-        />
-        <h2
-          id="stale-title"
-          class="visually-hidden"
-        >
-          {{ m.stale.title }}
-        </h2>
-        <p>{{ updatedAt ? m.stale.body(formatDate(updatedAt)) : m.stale.never }}</p>
-      </section>
-
-      <WorkspaceCard
-        v-if="route.page === 'workspace' && workspace"
-        :detail="workspace"
-      />
-      <div
-        v-else-if="onDashboard && workspaces"
-        class="home"
-      >
-        <HomeQueue
-          :workspaces="workspaces.items"
-          :blocks="home"
-        />
-        <div class="rail">
-          <WorkspacesRail :list="workspaces" />
-          <MemeWidget
-            v-if="daily && daily.memes.length > 0"
-            :memes="daily.memes"
-          />
-        </div>
-      </div>
-      <BrickCard
-        v-else-if="route.page === 'brick' && brick"
-        :detail="brick"
-        :tab="route.tab"
-      />
-      <ProjectCard
-        v-else-if="route.page === 'project' && project"
-        :project="project"
-        :tab="route.tab"
-      />
-      <TodoPage
-        v-else-if="route.page === 'todo' && todo"
-        :todo="todo"
-      />
-      <MePage
-        v-else-if="route.page === 'me' && identity"
-        :identity="identity"
-      />
-      <SelfServicePage
-        v-else-if="route.page === 'selfService'"
-        :offer-id="route.offer"
-      />
-      <template v-else-if="route.page === 'projects'">
-        <div
-          v-if="projects.length === 0"
-          class="panel"
-        >
-          <p>{{ m.projects.empty }}</p>
-          <p>{{ m.projects.emptyHint }}</p>
-        </div>
-        <ProjectsTable
-          v-else
-          :projects="projects"
-        />
-        <p
-          v-if="truncated"
-          class="meta"
-        >
-          {{ m.projects.truncated }}
-        </p>
-      </template>
-      <template v-else>
-        <p
-          v-if="bricks.length === 0"
-          class="panel"
-        >
-          {{ m.bricks.empty }}
-        </p>
-        <BricksTable
-          v-else
-          :bricks="bricks"
-        />
-      </template>
+        {{ route.page === 'todo' ? m.todo.heading : pageTitle }}
+      </h1>
 
       <p
-        v-if="next && onBricks"
-        class="more"
+        v-if="phase === 'loading'"
+        role="status"
+        class="meta"
       >
+        {{ m.loading }}
+      </p>
+
+      <section
+        v-else-if="phase === 'signedOut'"
+        class="panel"
+        :class="{ error: login === 'denied' || login === 'error' }"
+        aria-labelledby="panel-title"
+      >
+        <h2 id="panel-title">
+          {{ loginPanel.title }}
+        </h2>
+        <p>{{ loginPanel.body }}</p>
+        <a
+          class="action"
+          href="/auth/login"
+        >{{ m.signIn }}</a>
+      </section>
+
+      <section
+        v-else-if="failurePanel"
+        class="panel error"
+        role="alert"
+        aria-labelledby="panel-title"
+      >
+        <h2 id="panel-title">
+          {{ failurePanel.title }}
+        </h2>
+        <p>{{ failurePanel.body }}</p>
         <button
           type="button"
           class="ctl"
-          :aria-disabled="loadingMore"
-          @click="loadMore"
+          @click="load(true)"
         >
-          {{ m.bricks.more }}
+          {{ m.retry }}
         </button>
-      </p>
+      </section>
 
-      <p
-        class="visually-hidden"
-        role="status"
-      >
-        {{ announce }}
-      </p>
+      <template v-else>
+        <section
+          v-if="freshness?.stale && route.page !== 'project' && route.page !== 'brick' && route.page !== 'selfService' && route.page !== 'me' && !onDashboard"
+          class="stale"
+          role="status"
+          aria-labelledby="stale-title"
+        >
+          <StateMatrix
+            kind="stale"
+            :word="m.stale.title"
+            aria-hidden="true"
+          />
+          <h2
+            id="stale-title"
+            class="visually-hidden"
+          >
+            {{ m.stale.title }}
+          </h2>
+          <p>{{ updatedAt ? m.stale.body(formatDate(updatedAt)) : m.stale.never }}</p>
+        </section>
 
-      <footer
-        v-if="route.page !== 'project' && route.page !== 'brick' && route.page !== 'selfService' && route.page !== 'me' && !onDashboard"
-        class="meta foot"
-      >
-        {{ updatedAt ? m.updatedAt(formatDate(updatedAt)) : m.neverUpdated }}
-      </footer>
-    </template>
-  </main>
+        <WorkspaceCard
+          v-if="route.page === 'workspace' && workspace"
+          :detail="workspace"
+        />
+        <div
+          v-else-if="onDashboard && workspaces"
+          class="home"
+        >
+          <HomeQueue
+            :workspaces="workspaces.items"
+            :blocks="home"
+          />
+          <div class="rail">
+            <WorkspacesRail :list="workspaces" />
+            <MemeWidget
+              v-if="daily && daily.memes.length > 0"
+              :memes="daily.memes"
+            />
+          </div>
+        </div>
+        <BrickCard
+          v-else-if="route.page === 'brick' && brick"
+          :detail="brick"
+          :tab="route.tab"
+        />
+        <ProjectCard
+          v-else-if="route.page === 'project' && project"
+          :project="project"
+          :tab="route.tab"
+        />
+        <TodoPage
+          v-else-if="route.page === 'todo' && todo"
+          :todo="todo"
+        />
+        <MePage
+          v-else-if="route.page === 'me' && identity"
+          :identity="identity"
+        />
+        <SelfServicePage
+          v-else-if="route.page === 'selfService'"
+          :offer-id="route.offer"
+        />
+        <template v-else-if="route.page === 'projects'">
+          <div
+            v-if="projects.length === 0"
+            class="panel"
+          >
+            <p>{{ m.projects.empty }}</p>
+            <p>{{ m.projects.emptyHint }}</p>
+          </div>
+          <ProjectsTable
+            v-else
+            :projects="projects"
+            :team="route.team"
+          />
+          <p
+            v-if="truncated"
+            class="meta"
+          >
+            {{ m.projects.truncated }}
+          </p>
+        </template>
+        <template v-else>
+          <p
+            v-if="bricks.length === 0"
+            class="panel"
+          >
+            {{ m.bricks.empty }}
+          </p>
+          <BricksTable
+            v-else
+            :bricks="bricks"
+          />
+        </template>
+
+        <p
+          v-if="next && onBricks"
+          class="more"
+        >
+          <button
+            type="button"
+            class="ctl"
+            :aria-disabled="loadingMore"
+            @click="loadMore"
+          >
+            {{ m.bricks.more }}
+          </button>
+        </p>
+
+        <p
+          class="visually-hidden"
+          role="status"
+        >
+          {{ announce }}
+        </p>
+
+        <footer
+          v-if="route.page !== 'project' && route.page !== 'brick' && route.page !== 'selfService' && route.page !== 'me' && !onDashboard"
+          class="meta foot"
+        >
+          {{ updatedAt ? m.updatedAt(formatDate(updatedAt)) : m.neverUpdated }}
+        </footer>
+      </template>
+    </main>
+  </div>
 </template>
 
 <style scoped>
@@ -636,7 +690,8 @@ onBeforeUnmount(() => {
   border-bottom: 1px dashed var(--rule-soft);
 }
 .brand { font-size: var(--t-px-md); font-weight: 700; margin: 0; }
-nav { display: flex; flex-wrap: wrap; border: 1px solid var(--rule-strong); }
+/* Not `nav`: a scoped rule reaches the root of a child, and the bay is one. */
+.masthead nav { display: flex; flex-wrap: wrap; border: 1px solid var(--rule-strong); }
 .nav-cell {
   padding: var(--s2) var(--s3);
   font-size: var(--t-meta);
@@ -648,7 +703,8 @@ nav { display: flex; flex-wrap: wrap; border: 1px solid var(--rule-strong); }
 .nav-cell.current { background: var(--ink); color: var(--ground); font-weight: 700; }
 .who { margin-left: auto; flex: none; display: flex; align-items: center; gap: var(--s3); min-width: 0; }
 .who .meta { overflow-wrap: anywhere; }
-main { padding: var(--s5) var(--s5) var(--s6); }
+.sheet { display: flex; flex-wrap: wrap; align-items: flex-start; }
+main { flex: 999 1 560px; min-width: 0; padding: var(--s5) var(--s5) var(--s6); }
 main:focus { outline: none; }
 .title { font-size: var(--t-px-md); font-weight: 700; line-height: 1; margin: 0 0 var(--s5); }
 .home { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 400px); margin-top: calc(-1 * var(--s5)); }

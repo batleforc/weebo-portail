@@ -1593,6 +1593,32 @@
           }
         }
       },
+      "BuildCounts": {
+        "type": "object",
+        "description": "The statuses of a project's default branch, counted (RFC 0013 §4.4).",
+        "required": [
+          "statuses",
+          "failed",
+          "pending"
+        ],
+        "properties": {
+          "failed": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "statuses": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "BuildState": {
         "type": "string",
         "description": "`failure`, `pending`, `other` or `success`.",
@@ -2729,15 +2755,54 @@
           "namespace",
           "name",
           "forges",
-          "shared"
+          "shared",
+          "checks"
         ],
         "properties": {
+          "build": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BuildCounts",
+                "description": "The Build object's counts; `null`: none, or not readable by the\nviewer (another team's project)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectCheck"
+            },
+            "description": "Code, Interfaces and Déploiement; never Build's (RFC 0008 T1)."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 0013 §4.4, from the same object, once it is `Ready`: what a\nrow needs to say whether the project asks for something."
+          },
           "forges": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "description": "The forges of its confirmed locations."
+          },
+          "head": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The head commit of the first confirmed location."
+          },
+          "lifecycle": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "name": {
             "type": "string"
@@ -2771,6 +2836,12 @@
             "description": "The owning team (the namespace's)."
           },
           "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
             "type": [
               "string",
               "null"

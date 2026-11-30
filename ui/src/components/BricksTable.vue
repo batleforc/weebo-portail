@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import type { Brick } from "../client";
 import { needsAttention, safeHref, sortBricks } from "../bricks";
 import { messages } from "../messages";
@@ -10,15 +10,8 @@ import DotIcon from "./DotIcon.vue";
 const props = defineProps<{ bricks: readonly Brick[] }>();
 const t = messages.bricks;
 
+// Every brick is shown (RFC 0013): a healthy one is not hidden.
 const sorted = computed(() => sortBricks(props.bricks));
-const attention = computed(() => sorted.value.filter(needsAttention));
-const quiet = computed(() => sorted.value.filter((b) => !needsAttention(b)));
-// The quiet bricks are folded when some need attention (RFC 0007 §4.5).
-const showQuiet = ref(false);
-const visible = computed(() =>
-  showQuiet.value || attention.value.length === 0 ? sorted.value : attention.value,
-);
-const folded = computed(() => attention.value.length > 0 && quiet.value.length > 0);
 </script>
 
 <template>
@@ -58,7 +51,7 @@ const folded = computed(() => attention.value.length > 0 && quiet.value.length >
       </thead>
       <tbody id="bricks-rows">
         <tr
-          v-for="brick in visible"
+          v-for="brick in sorted"
           :key="brick.name"
         >
           <td class="c-state">
@@ -99,21 +92,6 @@ const folded = computed(() => attention.value.length > 0 && quiet.value.length >
       </tbody>
     </table>
   </div>
-  <p
-    v-if="folded"
-    class="fold"
-  >
-    <span v-if="!showQuiet">{{ t.hidden(quiet.length) }} <span lang="en">{{ t.quietStates }}</span></span>
-    <button
-      type="button"
-      class="ctl"
-      aria-controls="bricks-rows"
-      :aria-expanded="showQuiet"
-      @click="showQuiet = !showQuiet"
-    >
-      {{ showQuiet ? t.hide : t.show }}
-    </button>
-  </p>
 </template>
 
 <style scoped>
@@ -149,13 +127,6 @@ tbody tr:hover .name { text-decoration: underline; text-decoration-color: var(--
 .c-state { width: 120px; white-space: nowrap; }
 .c-word { width: 120px; }
 .c-link { width: 104px; white-space: nowrap; }
-.fold {
-  display: flex;
-  gap: var(--s3);
-  align-items: baseline;
-  color: var(--ink-dim);
-  margin: var(--s3) 0 0;
-}
 @media (max-width: 900px) {
   .c-state, .c-word, .c-link { width: auto; }
 }

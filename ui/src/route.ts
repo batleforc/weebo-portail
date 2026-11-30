@@ -3,7 +3,7 @@
 //   (none)                                    → home: the dashboard if on, else the bricks
 //   #/briques                                 → the bricks
 //   #/workspaces/<name>                       → one of my workspaces
-//   #/projets                                 → the projects
+//   #/projets[?team=<team>]                   → the projects, those of one team (RFC 0013)
 //   #/projets/<namespace>/<name>[/<tab>]      → one project, its tab
 //   #/briques/<namespace>/<name>[/build|/exploitation] → one brick, its tab
 //   #/teams/<team>/a-faire                    → what a team has to do
@@ -21,7 +21,7 @@ export type Route =
   | { page: "workspace"; name: string }
   | { page: "bricks" }
   | { page: "brick"; namespace: string; name: string; tab: BrickTab }
-  | { page: "projects" }
+  | { page: "projects"; team?: string | undefined }
   | { page: "project"; namespace: string; name: string; tab: Tab }
   | { page: "todo"; team: string }
   | { page: "selfService"; offer?: string | undefined }
@@ -33,7 +33,8 @@ const DNS = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
 const TEAM = /^[a-z0-9]([a-z0-9-]{0,56}[a-z0-9])?$/;
 
 export function parseRoute(hash: string): Route {
-  const parts = hash.replace(/^#\/?/, "").split("/");
+  const [path = "", query = ""] = hash.replace(/^#\/?/, "").split("?");
+  const parts = path.split("/");
   if (parts[0] === "teams" && parts.length === 3 && parts[2] === "a-faire") {
     const team = parts[1];
     if (team !== undefined && TEAM.test(team)) {
@@ -77,7 +78,8 @@ export function parseRoute(hash: string): Route {
       return { page: "project", namespace, name, tab: t };
     }
   }
-  return { page: "projects" };
+  const team = new URLSearchParams(query).get("team");
+  return team !== null && TEAM.test(team) ? { page: "projects", team } : { page: "projects" };
 }
 
 function isTab(t: string): t is Tab {
@@ -87,6 +89,10 @@ function isTab(t: string): t is Tab {
 export function projectHref(namespace: string, name: string, tab: Tab = "code"): string {
   const base = `#/projets/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
   return tab === "code" ? base : `${base}/${tab}`;
+}
+
+export function projectsHref(team?: string): string {
+  return team === undefined ? "#/projets" : `#/projets?team=${encodeURIComponent(team)}`;
 }
 
 export function brickHref(namespace: string, name: string, tab: BrickTab = "deploiement"): string {
