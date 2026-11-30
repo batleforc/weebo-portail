@@ -2,6 +2,30 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.5.0](https://github.com/batleforc/weebo-portail/compare/4ee2d81ae4bb70db7b8d51280f6f0f2e2f8f56a1..v0.5.0) - 2026-11-30
+#### Features
+- (**catalog**) who uses whom, on the card (RFC 0014 phase 1) - ([77ee9d0](https://github.com/batleforc/weebo-portail/commit/77ee9d01a886bf4cbd3c9538a001aed542fc12c3)) - Max Batleforc, Claude Opus 5.5
+- (**operator**) say when the installed Component CRD is too old (RFC 0014 §6.3) - ([393e9df](https://github.com/batleforc/weebo-portail/commit/393e9df9c6df0a7b1389f52c8016265419e99ce1)) - Max Batleforc, Claude Opus 5.5
+- (**ui**) a Graphe page of who uses whom (RFC 0014 phase 2) - ([4acf78c](https://github.com/batleforc/weebo-portail/commit/4acf78c6cc4820ea2759cb701807a101672956be)) - Max Batleforc, Claude Opus 5.5
+- (**ui**) a card one reads in one go (RFC 0013 phase 3) - ([007d62d](https://github.com/batleforc/weebo-portail/commit/007d62d780e83d65f93ae2282402d8084c395bd1)) - Max Batleforc, Claude Opus 5.5
+- (**ui**) a home page that says what is mine (RFC 0013 phase 2) - ([c6b6c87](https://github.com/batleforc/weebo-portail/commit/c6b6c87a0c2d1d9875a9ff01c2cf40b1d05be5f1)) - Max Batleforc, Claude Opus 5.5
+- (**ui**) a bay with counts and a catalogue that filters (RFC 0013 phase 1) - ([b50b586](https://github.com/batleforc/weebo-portail/commit/b50b586db66749e0600030b9c61855aaee1d3591)) - Max Batleforc, Claude Fable 5.2
+#### Bug Fixes
+- (**ui**) the catalogue speaks to a screen reader (RFC 0013 phase 1 end) - ([85a6e62](https://github.com/batleforc/weebo-portail/commit/85a6e6210545a7aba784786ee3fac17b28429c02)) - Max Batleforc, Claude Opus 5.5
+#### Documentation
+- (**rfc**) RFC 0014 accepted again, its two reopened questions settled - ([add7b56](https://github.com/batleforc/weebo-portail/commit/add7b563ebb58439e5726368f02d67c09073514d)) - Max Batleforc, Claude Opus 5.5
+- (**rfc**) RFC 0014 reopened by its final review - ([434f835](https://github.com/batleforc/weebo-portail/commit/434f835e6df6d3e73a25c88358456805f64be433)) - Max Batleforc, Claude Opus 5.5
+- (**rfc**) RFC 0014 accepted, who uses whom and where the files are - ([9e90179](https://github.com/batleforc/weebo-portail/commit/9e901797b5e9a3c7b9be7a3ef56a3d42123cac2c)) - Max Batleforc, Claude Opus 5.5
+- (**rfc**) RFC 0013 accepted, a layout where one finds one's objects - ([2cd0888](https://github.com/batleforc/weebo-portail/commit/2cd088860f407721e3d911cc8eec53fd2d710166)) - Max Batleforc, Claude Fable 5.2
+- the handover says both repositories are pushed - ([2f6269e](https://github.com/batleforc/weebo-portail/commit/2f6269e70f86e92cf473021a79b8f559638be759)) - Max Batleforc, Claude Fable 5.2
+- the handover between two work sessions - ([652b6ff](https://github.com/batleforc/weebo-portail/commit/652b6ff3075397e52eacc45210cda29a5d2443ba)) - Max Batleforc, Claude Fable 5.2
+#### Tests
+- (**self-service**) the tampered state always differs from the real one - ([bde2925](https://github.com/batleforc/weebo-portail/commit/bde2925b4cfe203e229c1e2347fb7b795341d63c)) - Max Batleforc, Claude Fable 5.2
+#### Miscellaneous Chores
+- (**version**) version:set also updates the lockfile of fuzz/ - ([4ee2d81](https://github.com/batleforc/weebo-portail/commit/4ee2d81ae4bb70db7b8d51280f6f0f2e2f8f56a1)) - Max Batleforc, Claude Fable 5.2
+
+- - -
+
 ## [v0.4.0](https://github.com/batleforc/weebo-portail/compare/8b361e4f0e1b3b45b8f206816ee68edade43024d..v0.4.0) - 2026-11-30
 #### Features
 - (**metrics**) pass and request metrics on a port of their own - ([85f7835](https://github.com/batleforc/weebo-portail/commit/85f78352829e24c12c069d07e26401a1816b5150)) - Max Batleforc, Claude Fable 5.2
