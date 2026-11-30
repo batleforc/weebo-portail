@@ -9,8 +9,8 @@ son contenu est périmé.
 
 | Dépôt | Branche | État |
 | --- | --- | --- |
-| weebo-portail | `main` | v0.4.0 taguée et poussée. Deux commits de plus étaient locaux à l'écriture (`b50b586`, `2cd0888`, plus celui de cette page) : vérifier `git status` |
-| weebo-si | `feat/portal-paths` | un commit **local, non poussé** (`422c09c4`) sur le poste d'origine, à côté de 123 fichiers modifiés non commités de l'exploitant. Sur un autre poste cette branche n'existe pas tant qu'elle n'est pas poussée |
+| weebo-portail | `main` | v0.4.0 taguée ; `main` poussée avec la phase 1 de la RFC 0013 et cette page |
+| weebo-si | `feat/portal-paths` | poussée (`422c09c4`), **non fusionnée**. Sur le poste d'origine restent 123 fichiers modifiés non commités de l'exploitant, qui ne suivent pas par git |
 
 `develop` est la **branche de déploiement** de weebo-si : Argo CD la suit,
 tout ce qui y est fusionné part en production.
@@ -19,8 +19,7 @@ tout ce qui y est fusionné part en production.
 
 1. **Publier le brouillon de release v0.4.0** sur GitHub (images et chart
    sont déjà sur `ghcr.io` ; `docs/release.md`).
-2. **Pousser puis fusionner `feat/portal-paths` de weebo-si dans
-   `develop`** : c'est la phase 3 de la RFC 0012 (chart 0.4.0, parcours
+2. **Fusionner `feat/portal-paths` de weebo-si dans `develop`** : c'est la phase 3 de la RFC 0012 (chart 0.4.0, parcours
    « Nouveau projet », `includesAllRepositories` sur `platform-readers`,
    `devfile.yaml` du modèle). C'est un déploiement.
    Ce commit embarque cinq fichiers de documentation générés par le hook
@@ -68,7 +67,7 @@ design. Les maquettes validées sont dans `docs/rfc/assets/0013-*.html`.
   revues accessibilité et écoconception du diff UI non lancées ; pas de
   test dédié pour une description hostile (T3).
 
-Un commit signé par phase, rien de poussé sans que l'exploitant le dise.
+Un commit signé par phase ; pousser quand l'exploitant le dit.
 
 ### RFC 0014, à écrire : relations entre composants et page graphe
 
