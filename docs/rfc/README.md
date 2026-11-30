@@ -15,7 +15,7 @@ Statuts : `Draft`, `In review`, `Accepted`, `Implemented`, `Rejected`,
 | [0011](0011-creer-un-depot.md) | Créer un dépôt de projet depuis le self-service | Accepted |
 | [0012](0012-nouveau-projet.md) | Nouveau projet : un parcours qui enchaîne les offres | Accepted (phases 1 et 2 livrées) |
 | [0013](0013-agencement.md) | Agencement : retrouver ses objets | Accepted (phases 1 à 3 livrées) |
-| [0014](0014-relations-et-graphe.md) | Relations entre composants, graphe et détection en profondeur | In review (rouverte, questions 8 et 9) |
+| [0014](0014-relations-et-graphe.md) | Relations entre composants, graphe et détection en profondeur | Accepted |
 
 Les numéros continuent ceux de
 [weebo-si](https://github.com/batleforc/weebo-si), où ces trois RFC ont été

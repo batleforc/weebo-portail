@@ -2,7 +2,7 @@
 
 | Field       | Value                                                        |
 | ----------- | ------------------------------------------------------------ |
-| Status      | In review (acceptée le 2026-11-30, rouverte par la revue finale du même jour : questions 8 et 9) |
+| Status      | Accepted (2026-11-30 ; rouverte par la revue finale puis réacceptée le même jour, décisions 8 et 9) |
 | Short       | Relations et graphe                                           |
 | Settles     | Qui utilise qui et par quelle interface, comment le voir d'un coup d'œil, et où l'opérateur cherche les technologies d'un dépôt |
 | Author      | Max Batleforc                                                 |
@@ -162,9 +162,9 @@ d'emplacement vide (RFC 0013, question 6).
 
 - Forme `[<kind>:][<namespace>/]<name>` [R1]. Alphabet accepté : celui
   de Backstage (`[A-Za-z0-9._-]`, 63 caractères au plus par partie) ;
-  comparaison **sans casse** (`DevCli` = `devcli`). Ce que le nom désigne
-  (nom de l'objet `Component` ou `metadata.name` du descripteur) est la
-  question 8.
+  comparaison **sans casse** (`DevCli` = `devcli`). Le nom désigne le
+  nom de l'objet `Component` **ou** le `metadata.name` de son descripteur,
+  gardé dans le statut (décision 8).
 - Le `namespace` Backstage est lu comme **la team** ; absent ou
   `default`, c'est la team qui déclare. Il est **ignoré** pour
   `resource:` : une brique n'appartient à aucune team.
@@ -387,7 +387,7 @@ sequenceDiagram
 à la personne, et qu'aucune requête n'est faite pour résoudre, une
 relation ne peut pas révéler l'existence, l'état ou le titre d'un projet
 que l'apiserver ne lui donne pas.** Ce qu'elle laisse voir : le nom tel
-qu'écrit dans une référence (T1, question 9).
+qu'écrit dans une référence (T1, décision 9).
 
 ### 5.2 La détection lit un arbre, pas des chemins devinés
 
@@ -430,6 +430,10 @@ SVG. Le tout est linéaire en nœuds et arêtes, sans récursion.
   `EntityRef { kind, team, name }` ou une erreur dite ; au plus
   `MAX_RELATIONS = 32` ; les erreurs vont dans `Parsed.relation_errors`,
   sur le modèle de `api_errors` (`descriptor.rs:76`).
+- `catalog-api` : `Descriptor` gagne `name` (le `metadata.name`, 63
+  caractères, alphabet Backstage), aujourd'hui lu seulement pour le titre
+  (`descriptor.rs:213-217`) ; `ProjectSummary` le rend, et la résolution
+  compare une référence à ce nom comme au nom de l'objet (décision 8).
 - `catalog-api` : `ComponentStatus.relations: Vec<Relation>`
   (`length(max = 32)`) ; `Relation { type_: RelationType, kind:
   RelationKind, team: Option<String>, name: String }`, chaînes bornées à
@@ -608,7 +612,7 @@ flowchart LR
 
 | # | Threat (STRIDE) | Where | Mitigation | Residual risk |
 | --- | --- | --- | --- | --- |
-| T1 | Divulgation : une relation révèle qu'un projet illisible existe, son titre ou son état | résolution | le statut ne garde que la référence ; la résolution se fait dans le navigateur, sans requête, contre les listes rendues avec le jeton de la personne ; « non résolue » est le même texte pour absent et illisible ; test `portal-http` `list_has_nothing_of_an_unlisted_project`, vitest `unresolved_makes_no_request` | le nom écrit dans une référence est visible de qui lit le projet qui l'écrit, y compris par une copie publique (question 9) |
+| T1 | Divulgation : une relation révèle qu'un projet illisible existe, son titre ou son état | résolution | le statut ne garde que la référence ; la résolution se fait dans le navigateur, sans requête, contre les listes rendues avec le jeton de la personne ; « non résolue » est le même texte pour absent et illisible ; test `portal-http` `list_has_nothing_of_an_unlisted_project`, vitest `unresolved_makes_no_request` | le nom écrit dans une référence est visible de qui lit le projet qui l'écrit, y compris par la copie d'un projet public, qui garde ses relations (décision 9, accepté par l'exploitant) |
 | T2 | Usurpation : une team s'inscrit dans « Utilisé par » d'un projet, avec un texte trompeur | `usedBy` | la ligne nomme `team/nom` (alphabet borné), jamais un titre libre ; elle n'apparaît qu'à qui lit le déclarant ; aucun droit n'en découle ; test `used_by_names_the_declarer_by_team_and_name` | une team peut se dire utilisatrice de n'importe quoi (accepté : déclaration, pas autorisation) |
 | T3 | Falsification : chemin d'arbre hostile (`../`, `%2e`, 10 000 caractères, contrôle, lien symbolique) | `tree::filter` → `tech_file` | `RepoPath::parse` (≤ 200 octets, ni `..`, ni `%`, ni schéma [R8]) ; dernier segment comparé à six noms exacts ; modes 100644/100755 seulement ; tests `hostile_tree_paths_are_dropped`, `symlink_entries_are_dropped` ; cible de fuzz `tech_tree` | un chemin légitime avec espace ou non-ASCII est écarté sans bruit (accepté) |
 | T4 | Déni de service : arbre énorme | `tree` | corps GitHub ≤ 4 Mio ; Forgejo ≤ 5 pages, GitLab ≤ 20 pages ; au-delà, racine seule ; 16 fichiers de 64 Kio ; cache par commit ; tests `tree_pages_are_bounded`, `tree_answer_too_large_falls_back_to_root` | une passe coûte jusqu'à 36 appels de plus par dépôt dont la tête a bougé (§10.3) |
@@ -668,7 +672,7 @@ Aucune donnée personnelle : des noms de composants, d'API et de chemins
 de fichiers écrits par les équipes dans leurs dépôts, gardés dans le
 statut du `Component` (etcd) tant qu'il existe, lus par qui lit ce
 `Component` — tout le monde pour un projet public, dont la copie porte
-tout le statut (`components.rs:835-850`, question 9). Les chemins des
+tout le statut, relations comprises (`components.rs:835-850`, décision 9). Les chemins des
 fichiers qui n'ont pas pu être lus apparaissent dans les erreurs de la
 passe journalisées, comme les noms de fichiers aujourd'hui
 (`components.rs:1219-1223`).
@@ -843,23 +847,21 @@ au journal et à l'âge du catalogue (bandeau « périmé » existant).
 7. *« Graphe » sans tableau de bord ?* — **Oui** : il ne lit que le
    catalogue [R18].
 
+8. *À quoi une référence se compare-t-elle ?* — **Au nom de l'objet
+   `Component` ou au `metadata.name` de son descripteur, sans casse** ;
+   `metadata.name` est gardé dans le statut (63 caractères). Le portail
+   nomme un projet par son objet, Backstage par son descripteur [R1] ; les
+   deux existent (le fixture `dev-cli` s'appelle `DevCli`). Recommandé par
+   la revue finale, retenu par l'exploitant [R20].
+9. *La copie publique garde-t-elle ses relations ?* — **Oui** : un projet
+   publié publie ce qu'il déclare, y compris les noms de projets privés de
+   sa team qu'il référence ; le User Guide le dit. Retirer ces références
+   demanderait à l'opérateur de lire la visibilité des autres projets de
+   la team. Recommandé par la revue finale, retenu par l'exploitant [R20].
+
 ### Still open
 
-8. **À quoi une référence se compare-t-elle ?** Le portail identifie un
-   projet par le nom de son objet `Component` ; Backstage, par le
-   `metadata.name` du descripteur [R1], que le statut ne garde pas (il ne
-   sert qu'au titre, `descriptor.rs:213-217`). Le fixture de `dev-cli`
-   s'appelle `DevCli` dans son descripteur. Recommandation : garder
-   `metadata.name` dans le statut (63 caractères) et résoudre sur l'un ou
-   l'autre, sans casse ; à défaut, le nom de l'objet seul, et le User
-   Guide le dit.
-9. **Copie publique** : la copie d'un projet public porte tout son statut
-   (`components.rs:835-850`), donc ses relations, y compris les noms des
-   projets privés de sa team qu'il référence. Recommandation : garder les
-   relations dans la copie (un projet publié publie ce qu'il déclare) et
-   le dire dans le User Guide ; l'autre choix est de retirer de la copie
-   les références à des projets non publics, ce que l'opérateur ne sait
-   pas sans lire les visibilités des autres projets de la team.
+Aucune.
 
 ---
 
@@ -867,7 +869,7 @@ au journal et à l'âge du catalogue (bandeau « périmé » existant).
 
 | Phase | Content |
 | --- | --- |
-| 1 | Énumérations tolérantes (`serde(other)`) sur `TechSource` et les nouvelles ; relations : descripteur, `status.relations`, CRD, fuzz ; `ProjectSummary.relations` et `apis` ; `relations.ts` et les emplacements « Utilise » et « Utilisé par » ; tests de T1, T2, T6, T7. **Version publiée seule.** |
+| 1 | Énumérations tolérantes (`serde(other)`) sur `TechSource` et les nouvelles ; relations : descripteur, `status.relations`, `Descriptor.name`, CRD, fuzz ; `ProjectSummary.relations`, `apis` et le nom du descripteur ; `relations.ts` et les emplacements « Utilise » et « Utilisé par » ; tests de T1, T2, T6, T7. **Version publiée seule.** |
 | 2 | La page Graphe : `ProjectSummary.facets`, `layout.ts`, `GraphPage.vue`, vue Tableau, route, entrée de la baie ; tests de T10 |
 | 3 | Détection en profondeur, dans une version ultérieure à la phase 1 : `tree` et `tech_file` sur les trois forges, `tree::filter`, `Files` par chemin, `Technology.path`, `TechSource::PackageJson`, `package_json` ; fuzz `tech_tree`, `package_json` ; tests de T3, T4, T5, T8, T9 ; mesures du §6.P.5 |
 
@@ -880,7 +882,7 @@ de la surface qu'il protège.
 
 | # | Source | Pinned at | Supports |
 | --- | --- | --- | --- |
-| R1 | Backstage, « Entity references » et « Descriptor format » (`dependsOn`, `providesApis`, `consumesApis`, kinds et namespace par défaut) — https://backstage.io/docs/features/software-catalog/references , https://backstage.io/docs/features/software-catalog/descriptor-format | lus le 2026-11-30, documentation v1.57.0 | §1, §4.2, question 8 |
+| R1 | Backstage, « Entity references » et « Descriptor format » (`dependsOn`, `providesApis`, `consumesApis`, kinds et namespace par défaut) — https://backstage.io/docs/features/software-catalog/references , https://backstage.io/docs/features/software-catalog/descriptor-format | lus le 2026-11-30, documentation v1.57.0 | §1, §4.2, décision 8 |
 | R2 | `crates/domain/src/descriptor.rs:13-22` (bornes), `:71-76`, `:136-144` (`Spec`), `:181-199`, `:212-217` | weebo-portail `007d62d` | §2, §4.2, §6.1, T6 |
 | R3 | `docs/rfc/0013-agencement.md` question 6 ; `ui/src/components/ProjectCard.vue` (colonne « Objets liés ») | weebo-portail `007d62d` | §1, §2 |
 | R4 | `crates/domain/src/deploy.rs:30-78` ; `crates/domain/src/objects.rs:100-104` ; `catalog-api/src/lib.rs:368` | weebo-portail `007d62d` | §1, §4.2 |
@@ -899,3 +901,4 @@ de la surface qu'il protège.
 | R17 | `.tasks/rust.yaml:49` (CRD générés dans `deploy/charts/weebo-portail/crds/`) ; comportement de Helm pour `crds/` (installés, jamais mis à jour) | weebo-portail `007d62d` ; comportement de Helm connu, page non relue | §13 |
 | R18 | Décision de l'exploitant dans la session du 2026-11-30 (« vas y » sur les quatre recommandations), consignée par le commit `9e90179` | 2026-11-30 | §15 |
 | R19 | Revue finale à six lectures (expérience, sécurité, résilience, qualité, stabilité, honnêteté) du 2026-11-30 ; ses constats sont repris dans cette version | 2026-11-30 | tout le document |
+| R20 | Décisions 8 et 9 de l'exploitant, session du 2026-11-30 (« on prend tes reco ») | 2026-11-30 | §15 |
