@@ -2,6 +2,14 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.6.0](https://github.com/batleforc/weebo-portail/compare/1e313a564a9b0bd149e0f3a9640975db8a32675a..v0.6.0) - 2026-11-30
+#### Features
+- (**catalog**) technologies found in the tree, package.json read (RFC 0014 phase 3) - ([1e313a5](https://github.com/batleforc/weebo-portail/commit/1e313a564a9b0bd149e0f3a9640975db8a32675a)) - Max Batleforc, Claude Opus 5.5
+#### Bug Fixes
+- (**deps**) sha2 0.11.2 was yanked, take 0.11.3 - ([73a92d1](https://github.com/batleforc/weebo-portail/commit/73a92d14c18e832eadec411c9075cac880ebee6e)) - Max Batleforc, Claude Opus 5.5
+
+- - -
+
 ## [v0.5.0](https://github.com/batleforc/weebo-portail/compare/4ee2d81ae4bb70db7b8d51280f6f0f2e2f8f56a1..v0.5.0) - 2026-11-30
 #### Features
 - (**catalog**) who uses whom, on the card (RFC 0014 phase 1) - ([77ee9d0](https://github.com/batleforc/weebo-portail/commit/77ee9d01a886bf4cbd3c9538a001aed542fc12c3)) - Max Batleforc, Claude Opus 5.5
