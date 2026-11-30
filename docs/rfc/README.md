@@ -18,10 +18,12 @@ Statuts : `Draft`, `In review`, `Accepted`, `Implemented`, `Rejected`,
 | [0014](0014-relations-et-graphe.md) | Relations entre composants, graphe et détection en profondeur | Accepted (livrée en v0.5.0 et v0.6.0) ; page Graphe revue par la 0015 |
 | [0015](0015-graphe-a-l-echelle-et-adresses.md) | Un graphe qui tient à l'échelle, et des adresses réelles | Implemented |
 | [0016](0016-briques-et-workspaces-dans-le-graphe.md) | Les liens entre briques, et les workspaces dans le graphe | Implemented |
+| [0018](0018-exploitation-liens-runbook-contact.md) | Exploitation : liens paramétrés, runbook, contact de la team et ce qui bloque pour toutes les teams | Accepted |
+| [0019](0019-alertes-par-composant.md) | Les alertes en cours, par composant | Accepted |
 
 Les numéros continuent ceux de
 [weebo-si](https://github.com/batleforc/weebo-si), où ces trois RFC ont été
-écrites avant d'être transmises ici le 2026-11-29. La prochaine est la 0017 (déploiements et révisions, découpée de la 0014 ; annoncée d'abord comme 0015 puis 0016).
+écrites avant d'être transmises ici le 2026-11-29. La 0017 reste réservée (déploiements et révisions, découpée de la 0014 ; annoncée d'abord comme 0015 puis 0016) ; la prochaine nouvelle est la 0020.
 
 Ordre de lecture : la 0007 pose le socle (portail sans privilège, opérateur
 de catalogue), la 0008 et la 0009 s'appuient dessus.

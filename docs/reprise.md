@@ -125,6 +125,92 @@ déploiement et révision (révision déployée contre dernier commit),
 weebo-si comme composant d'administration, tableau de bord des
 composants. Et toujours sans RFC : lier un workspace à un projet.
 
+### Besoins d'exploitation (SRE), demandés le 2026-11-30 : plan
+
+Le besoin : qu'un SRE, devant un composant, sache **qui appeler, où
+regarder, ce qui a changé et ce qui sonne**, et ait une page du matin pour
+toutes les teams. Quatre lots, dans cet ordre : le moins cher et le moins
+risqué d'abord ; le seul qui fait entrer un nouveau privilège en dernier.
+
+#### Lot A : RFC 0018, « Exploitation : liens, runbook, contact »
+
+Aucun nouvel appel sortant, aucun nouveau droit : on étend l'onglet
+Exploitation (`CatalogOperations`, `docs/interfaces-et-exploitation.md`),
+qui construit déjà **un** lien paramétré (`dashboard_url`, `{component}`,
+`crates/domain/src/interfaces.rs` `dashboard_url`) sans rien appeler.
+
+1. **Liens paramétrés** : `dashboard_url` devient une liste `links` de
+   modèles `{title, url}` dans la configuration de l'opérateur (Grafana,
+   Loki, ClickStack…). Variables, seulement ce que l'opérateur connaît
+   déjà : `{component}`, `{team}`, `{namespace}`, `{argocdApp}`,
+   `{repo}`. Mêmes refus au démarrage que `dashboard_url` et que les
+   parcours du self-service (`https://<hôte>` fixe, ni `@` ni `{…}` dans
+   l'hôte, valeurs encodées en pourcentage), au plus 8 liens, un lien dont
+   une variable manque est retiré. `status.links` dans `CatalogOperations`.
+   `dashboard_url` reste lu (il devient le premier lien) : pas de rupture
+   de configuration.
+2. **Runbook** : un lien de premier rang, depuis `metadata.links` du
+   descripteur (titre réservé `runbook`) ou un modèle du point 1. Une
+   vérification `runbook` (avertissement, jamais une erreur) quand il
+   manque sur un composant `lifecycle: production` qui a une santé Argo CD.
+3. **Contact de la team** : à côté du propriétaire, partout où il
+   s'affiche (fiche, vérification en échec). Une déclaration par team,
+   pas par dépôt. Source à trancher dans la RFC (question 1).
+
+Fini quand : sur `task ui:stub`, la fiche d'un projet montre ses liens
+remplis, son runbook ou l'avertissement, et le contact de sa team ; les
+refus de modèle sont testés (menace T9, liens).
+
+#### Lot B : vue « à regarder », toutes les teams
+
+Une page qui rassemble ce que le portail juge déjà : vérifications en
+échec, fin de vie, dérive Argo CD, puis le runbook manquant (lot A). Part
+de `needsAttention` (UI). Ne montre que ce que la personne a le droit de
+lire : un SRE voit toutes les teams par un rôle de lecture plateforme, pas
+par un privilège du portail (question 3). Changement visible, donc ses
+maquettes dans la RFC 0018 ou une RFC courte à part.
+
+#### Lot C : RFC 0017, « ce qui a changé » (déjà annoncée)
+
+La révision déployée contre le dernier commit, la date de la dernière
+synchro, et **le changelog** entre les deux : lu sur la forge par la
+lecture de fichiers qui existe déjà pour les trois forges
+(`read_files`, `crates/application/src/components.rs`), borné, rendu
+en texte (jamais en HTML). Source à trancher (question 4).
+
+#### Lot D : RFC 0019, alertes en cours par composant
+
+Alertmanager d'abord, d'autres sources ensuite (question 2). Lecture
+seule, mais c'est un **nouvel appel sortant** avec un droit à lui : il se
+confronte au « sans privilège » de la RFC 0007, d'où une RFC à part et le
+dernier rang. En attendant, les liens du lot A mènent déjà aux alertes.
+
+#### Décisions de l'exploitant (2026-11-30)
+
+1. **Contact** : une annotation sur le namespace de la team
+   (`platform.weebo.io/contact`), posée par weebo-si. La team reste la
+   source de vérité ; rien dans la configuration du portail.
+2. **Alertes** : Alertmanager, Grafana alerting, Gatus / Uptime Kuma et
+   ClickStack, derrière **un port hexagonal** (`AlertSource` dans
+   `application`, un adaptateur par source dans `adapters-outbound`) pour
+   qu'ajouter une source soit un adaptateur de plus. Et **un webhook
+   entrant** pour qu'une source pousse un événement au lieu d'être
+   interrogée. À traiter dans la RFC 0019 : l'authentification du webhook
+   (secret partagé, signature HMAC), son débit, et où l'événement est
+   gardé, puisque le portail reste sans état (« pas de Redis ») : dans un
+   objet de l'opérateur, comme l'état des CI dans `CatalogBuild`.
+3. **Vue « à regarder »** : pour tout le monde, bornée à ce que chacun
+   lit ; un SRE voit toutes les teams par son rôle de lecture plateforme.
+4. **Changelog** : les deux, `CHANGELOG.md` à la révision déployée
+   d'abord, la release de la forge sinon.
+
+RFC écrites le 2026-11-30, en `Draft` : la **0018** (lots A et B,
+`docs/rfc/0018-exploitation-liens-runbook-contact.md`) et la **0019** (lot D,
+`docs/rfc/0019-alertes-par-composant.md`). Le lot B s'est réduit en route :
+`/me/dashboard` lit déjà toutes les teams que la personne peut lister ; il
+ne manque que les briques et un filtre dans « Ce qui bloque ». Prochaine
+étape : trancher les questions ouvertes (§15 de chacune), puis la revue.
+
 ## Décisions de l'exploitant à ne pas rediscuter
 
 - **Pas de Redis** : l'état des CI est déjà gardé dans `CatalogBuild` ; le
