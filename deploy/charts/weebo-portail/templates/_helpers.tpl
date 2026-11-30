@@ -106,6 +106,11 @@ url = {{ .url | quote }}
 
 [features.alerts]
 enabled = true
+{{- $hooks := false }}
+{{- range .sources }}{{ if .webhookAuth }}{{ $hooks = true }}{{ end }}{{ end }}
+{{- if $hooks }}
+webhook_listen = {{ printf "0.0.0.0:%v" .webhookPort | quote }}
+{{- end }}
 {{- range .sources }}
 
 [[features.alerts.sources]]
@@ -124,6 +129,11 @@ namespace_label = {{ . | quote }}
 {{- end }}
 {{- with .componentLabel }}
 component_label = {{ . | quote }}
+{{- end }}
+{{- if .webhookAuth }}
+webhook_secret_file = {{ printf "/run/secrets/alerts/%s-webhook" .id | quote }}
+webhook_auth = {{ .webhookAuth | quote }}
+webhook_from = {{ required (printf "operator.alerts.sources[%s].webhookFrom is required with webhookAuth" .id) .webhookFrom | quote }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -240,5 +250,12 @@ by = {{ . | quote }}
 {{- end }}
 {{ dict "features" (dict "self_service" $ss) | toToml }}
 {{- end }}
+{{- end }}
+{{- end }}
+
+{{/* RFC 0019 phase 3: "true" when a source of the alerts has a webhook. */}}
+{{- define "weebo-portail.alertHooks" -}}
+{{- if .Values.operator.alerts.enabled }}
+{{- range .Values.operator.alerts.sources }}{{ if .webhookAuth }}true{{ end }}{{ end }}
 {{- end }}
 {{- end }}

@@ -43,6 +43,9 @@ weebo-kit-testkit = { git = "https://github.com/weebo-si-operator/weebo-operator
 weebo-kit-domain = { git = "https://github.com/weebo-si-operator/weebo-operator-kit", tag = "v0.33.0" }
 # The kit's version: its `telemetry` installs the global meter provider.
 opentelemetry = "0.33"
+# RFC 0019 §6.2: HMAC-SHA256 and constant-time comparison of the alerts
+# webhook; already in Cargo.lock (rustls, jsonwebtoken).
+ring = "0.17"
 # RFC 0010 §8: the whole object against its CRD's converted schema. No
 # default feature: no remote `$ref` resolution, no network (§7.3).
 jsonschema = { version = "=0.63.2", default-features = false }

@@ -126,6 +126,7 @@ pub async fn run<A, C, S, F, M, E, U, O, R, P, G, L>(
     mut pass: CatalogPass<A, C>,
     mut components: Option<ComponentPass<S, F, M, E>>,
     alert_sources: Vec<(String, Arc<L>)>,
+    wake: Arc<tokio::sync::Notify>,
     objects: Vec<O>,
     routes: Option<R>,
     usage: UsagePass<U>,
@@ -156,6 +157,11 @@ pub async fn run<A, C, S, F, M, E, U, O, R, P, G, L>(
         tokio::select! {
             () = &mut stop => return,
             _ = ticker.tick() => {}
+            // RFC 0019 §5.2: the alerts webhook, at most once a minute.
+            () = wake.notified() => {
+                tracing::info!(reason = "webhook", "pass started");
+                ticker.reset();
+            }
         }
         let now = Timestamp::now();
         let started = Instant::now();

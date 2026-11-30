@@ -142,8 +142,14 @@ operator:
   alerts:
     enabled: false
     # One Secret of the release namespace: key <id> holds a source's read
-    # token (mounted at /run/secrets/alerts/<id>).
+    # token, key <id>-webhook its webhook secret (mounted at
+    # /run/secrets/alerts/).
     secret: catalog-operator-alerts
+    # The webhook (phase 3): opened only when a source has webhookAuth;
+    # POST /hooks/alerts/<id> wakes the next pass, its body is never read
+    # as data. Service catalog-operator-hooks (ClusterIP, no Ingress);
+    # ingress only from the namespaces of webhookFrom, on this port.
+    webhookPort: 8090
     sources: []
     # - id: am                      # ^[a-z][a-z0-9-]{0,30}$, unique
     #   kind: alertmanager          # alertmanager | grafana | gatus | uptime-kuma
@@ -153,6 +159,8 @@ operator:
     #   namespaces: [team-weebo]    # absent: any team namespace
     #   namespaceLabel: namespace   # alertmanager, grafana
     #   componentLabel: service     # alertmanager, grafana
+    #   webhookAuth: bearer         # hmac (Grafana) | bearer; key <id>-webhook
+    #   webhookFrom: monitoring     # required with webhookAuth
   logLevel: info
   resources:
     requests: { cpu: 10m, memory: 64Mi }

@@ -11,6 +11,7 @@ pub mod component;
 pub mod deploy;
 pub mod descriptor;
 pub mod interfaces;
+pub mod limit;
 pub mod objects;
 pub mod operations;
 pub mod paths;

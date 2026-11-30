@@ -220,7 +220,7 @@ pub async fn portal_edit(
         clients: Arc::new(clients),
         key: key.clone(),
         public_namespace: "catalog-public".into(),
-        limiter: Arc::new(RateLimiter::default()),
+        limiter: Arc::new(RateLimiter::per_minute(portal_http::PER_MINUTE)),
         clone_limiter: Arc::new(RateLimiter::per_minute(CLONE_CHECKS_PER_MINUTE)),
         dashboard: None,
         show_eol: false,

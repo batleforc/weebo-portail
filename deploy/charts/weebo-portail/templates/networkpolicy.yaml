@@ -87,6 +87,16 @@ spec:
   # scraper on the metrics port.
   ingress:
     - {}
+    {{- if include "weebo-portail.alertHooks" . }}
+    {{- range .Values.operator.alerts.sources }}
+    {{- if .webhookAuth }}
+    - fromEndpoints:
+        - matchLabels: { "k8s:io.kubernetes.pod.namespace": {{ required (printf "operator.alerts.sources[%s].webhookFrom is required with webhookAuth" .id) .webhookFrom | quote }} }
+      toPorts:
+        - ports: [{ port: {{ $.Values.operator.alerts.webhookPort | quote }}, protocol: TCP }]
+    {{- end }}
+    {{- end }}
+    {{- end }}
     {{- if .Values.metrics.enabled }}
     {{- range .Values.networkPolicy.metricsFrom }}
     - {{ merge (dict "toPorts" (list (dict "ports" (list (dict "port" ($.Values.metrics.port | toString) "protocol" "TCP"))))) . | toJson }}

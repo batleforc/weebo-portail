@@ -397,6 +397,9 @@ spec:
             {{- end }}
           ports:
             - { name: health, containerPort: 8081, protocol: TCP }
+            {{- if include "weebo-portail.alertHooks" . }}
+            - { name: hooks, containerPort: {{ .Values.operator.alerts.webhookPort }}, protocol: TCP }
+            {{- end }}
             {{- if .Values.metrics.enabled }}
             - { name: metrics, containerPort: {{ .Values.metrics.port }}, protocol: TCP }
             {{- end }}
@@ -448,3 +451,22 @@ spec:
             secretName: {{ .Values.operator.alerts.secret }}
             optional: true
         {{- end }}
+{{- if include "weebo-portail.alertHooks" . }}
+---
+# RFC 0019 §6.2: the alerts webhook, inside the cluster only (no Ingress);
+# the NetworkPolicy lets in the namespaces of webhookFrom on this port.
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog-operator-hooks
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+    app.kubernetes.io/name: catalog-operator
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: catalog-operator
+  ports:
+    - { name: hooks, port: {{ .Values.operator.alerts.webhookPort }}, targetPort: hooks, protocol: TCP }
+{{- end }}

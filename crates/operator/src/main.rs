@@ -51,6 +51,7 @@ use serde::Deserialize;
 use weebo_kit_runtime::{Health, Shutdown, telemetry};
 
 mod alerts;
+mod webhook;
 
 const DEFAULT_CONFIG: &str = "/etc/catalog-operator/config.toml";
 
@@ -653,9 +654,29 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
         crd_fields(&config, &client).await
     };
     let components = components(&config, &client, crd)?;
-    // RFC 0019: the sources, read before each projects pass.
+    // RFC 0019: the sources, read before each projects pass, and the
+    // webhook that only wakes the next one.
+    let wake = Arc::new(tokio::sync::Notify::new());
     let alert_sources = match alerts::feature(&config)?.filter(|_| crd.alerts) {
-        Some(f) => alerts::sources(f)?,
+        Some(f) => {
+            let (sources, hooks) = alerts::sources(f)?;
+            if let Some(addr) = f.webhook_listen {
+                let hooks = Arc::new(webhook::Webhook::new(hooks, wake.clone())?);
+                // A port that cannot be bound stops the start, like the probes'.
+                let listener = tokio::net::TcpListener::bind(addr).await?;
+                let stop = shutdown.wait();
+                tokio::spawn(async move {
+                    if let Err(err) = axum::serve(listener, webhook::router(hooks))
+                        .with_graceful_shutdown(stop)
+                        .await
+                    {
+                        tracing::error!(error = %err, "alerts webhook stopped");
+                    }
+                });
+                tracing::info!(%addr, "alerts webhook listening");
+            }
+            sources
+        }
         None => Vec::new(),
     };
     let objects: Vec<KubeObjects> = object_sources(&config)
@@ -718,6 +739,7 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
         pass,
         components,
         alert_sources,
+        wake,
         objects,
         routes,
         usage,

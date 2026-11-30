@@ -3,7 +3,7 @@
 //! `Recreate`: the whole catalog then stops until it is fixed); a secret
 //! that cannot be read disables its source only (decision 14).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -14,6 +14,7 @@ use catalog_domain::alerts::{AttachRule, MAX_SOURCES, SourceKind, source_id_ok, 
 use serde::Deserialize;
 
 use super::Config;
+use super::webhook::{Hook, HookAuth};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -21,7 +22,6 @@ pub(super) struct AlertsFeature {
     #[serde(default)]
     pub(super) enabled: bool,
     /// Absent: no port opened, the alerts follow the pass.
-    #[expect(dead_code, reason = "RFC 0019 phase 3 opens the listener")]
     #[serde(default)]
     pub(super) webhook_listen: Option<SocketAddr>,
     #[serde(default)]
@@ -167,16 +167,41 @@ pub(super) fn read_secret(id: &str, what: &str, path: &str) -> Option<String> {
     secret
 }
 
-/// One client per source; a source whose token cannot be read is
-/// disabled (`SecretUnreadable`), the others run (decision 14).
-pub(super) fn sources(
-    feature: &AlertsFeature,
-) -> anyhow::Result<Vec<(String, Arc<HttpAlertSource>)>> {
+/// The sources' clients and their webhooks.
+pub(super) type Sources = (
+    Vec<(String, Arc<HttpAlertSource>)>,
+    BTreeMap<String, Option<Hook>>,
+);
+
+/// One client per source, and its webhook (`None`: every call refused); a
+/// source whose token or webhook secret cannot be read is disabled
+/// (`SecretUnreadable`), the others run (decision 14).
+pub(super) fn sources(feature: &AlertsFeature) -> anyhow::Result<Sources> {
     let mut out = Vec::new();
+    let mut hooks = BTreeMap::new();
     for s in &feature.sources {
         let Some(kind) = SourceKind::parse(&s.kind) else {
             continue;
         };
+        let hook = match &s.webhook_secret_file {
+            Some(path) => match read_secret(&s.id, "webhook_secret_file", path) {
+                Some(secret) => Some(Hook {
+                    auth: if s.webhook_auth.as_deref() == Some("hmac") {
+                        HookAuth::Hmac
+                    } else {
+                        HookAuth::Bearer
+                    },
+                    secret: secret.into_bytes(),
+                }),
+                None => {
+                    hooks.insert(s.id.clone(), None);
+                    out.push((s.id.clone(), Arc::new(HttpAlertSource::disabled(kind))));
+                    continue;
+                }
+            },
+            None => None,
+        };
+        hooks.insert(s.id.clone(), hook);
         let token = match &s.token_file {
             Some(path) => match read_secret(&s.id, "token_file", path) {
                 Some(t) => Some(t),
@@ -196,7 +221,7 @@ pub(super) fn sources(
             .map_err(|e| anyhow::anyhow!("features.alerts.sources[{}]: {e}", s.id))?;
         out.push((s.id.clone(), Arc::new(client)));
     }
-    Ok(out)
+    Ok((out, hooks))
 }
 
 #[cfg(test)]
@@ -396,13 +421,65 @@ link_hosts = ["alertmanager.weebo.poc"]
         assert!(!egress.contains("monitoring") && !egress.contains("status.weebo.poc"));
     }
 
+    /// Phase 3, T1: a webhook needs `webhookFrom` (the render fails
+    /// without it); with it, the listener, its Service and one ingress
+    /// rule from that namespace on that port only.
+    #[test]
+    fn webhook_ingress_needs_webhook_from() {
+        let mut sets = CHART.to_vec();
+        sets.push("operator.alerts.sources[0].webhookAuth=bearer");
+        let err = testkit::chart::render(&sets).unwrap_err().to_string();
+        assert!(
+            err.contains("webhookFrom is required with webhookAuth"),
+            "{err}"
+        );
+        sets.push("operator.alerts.sources[0].webhookFrom=monitoring");
+        let objects = testkit::chart::render(&sets).unwrap();
+        let toml = named(&objects, "ConfigMap", "catalog-operator-config")
+            .pointer("/data/config.toml")
+            .and_then(serde_json::Value::as_str)
+            .unwrap()
+            .to_owned();
+        let (config, _) = parse(&toml).unwrap();
+        let f = super::feature(&config).unwrap().unwrap();
+        assert_eq!(f.webhook_listen.map(|a| a.port()), Some(8090));
+        assert!(toml.contains("webhook_secret_file = \"/run/secrets/alerts/am-webhook\""));
+        let ingress = named(&objects, "CiliumNetworkPolicy", "catalog-operator")
+            .pointer("/spec/ingress")
+            .unwrap()
+            .clone();
+        assert!(
+            ingress.as_array().unwrap().iter().any(|r| {
+                r.pointer("/fromEndpoints/0/matchLabels/k8s:io.kubernetes.pod.namespace")
+                    == Some(&serde_json::json!("monitoring"))
+                    && r.pointer("/toPorts/0/ports/0/port") == Some(&serde_json::json!("8090"))
+            }),
+            "{ingress}"
+        );
+        let svc = named(&objects, "Service", "catalog-operator-hooks");
+        assert_eq!(
+            svc.pointer("/spec/type"),
+            Some(&serde_json::json!("ClusterIP"))
+        );
+        // No webhook: no listener, no Service, no ingress rule.
+        let off = testkit::chart::render(CHART).unwrap();
+        assert!(
+            !off.iter()
+                .any(|o| o.metadata.name.as_deref() == Some("catalog-operator-hooks"))
+        );
+    }
+
     /// Decision 14: an unreadable token disables its source only.
     #[test]
     fn an_unreadable_secret_disables_its_source() {
         let (config, _) = parse(&format!("{BASE}{AM}")).unwrap();
         let f = super::feature(&config).unwrap().unwrap();
-        let s = super::sources(f).unwrap();
+        let (s, hooks) = super::sources(f).unwrap();
         assert_eq!(s.len(), 1);
+        assert!(
+            hooks["am"].is_none(),
+            "no webhook secret: every call refused"
+        );
         assert_eq!(super::read_secret("am", "token_file", "/nonexistent"), None);
     }
 }

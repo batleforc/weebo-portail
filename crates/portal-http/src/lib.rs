@@ -28,7 +28,7 @@ use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-pub use limit::{CLONE_CHECKS_PER_MINUTE, RateLimiter};
+pub use limit::{CLONE_CHECKS_PER_MINUTE, PER_MINUTE, RateLimiter};
 pub use scalar::API_DOCS_CSP;
 
 use crate::relay::ClientSource;

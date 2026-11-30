@@ -24,11 +24,16 @@ rustls = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true }
 toml = { workspace = true }
+# RFC 0019 phase 3: the alerts webhook (HMAC, limits, its counter).
+ring = { workspace = true }
+tower = { workspace = true }
+opentelemetry = { workspace = true }
 tracing = { workspace = true }
 weebo-kit-runtime = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+tracing-subscriber = { workspace = true }
 testkit = { workspace = true }
 
 [lints]
