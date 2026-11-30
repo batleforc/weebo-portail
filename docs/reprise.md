@@ -94,7 +94,16 @@ mesurer depuis un poste qui les joint. La revue finale du 2026-11-30 a
 rouvert deux questions, tranchées le même jour (§15, décisions 8 et 9) ;
 la phase 3 part dans une version distincte de la phase 1 (§13).
 
-Hors de la 0014, à écrire dans la **RFC 0015** : corrélation
+### RFC 0015, graphe à l'échelle et adresses réelles : acceptée
+
+`docs/rfc/0015-graphe-a-l-echelle-et-adresses.md`. Vue d'ensemble agrégée
+par team ou `system`, vue centrée sur un projet (24 voisins par côté,
+profondeur 1 ou 2), adresses réelles servies par un repli vers
+`index.html`, anciens liens `#/…` réécrits, retour à la page demandée après
+connexion (phase 3). Décisions 2 à 4 du 2026-11-30 ; trois phases (§16),
+aucune commencée.
+
+Hors de la 0014, à écrire dans la **RFC 0016** (annoncée d'abord comme 0015) : corrélation
 déploiement et révision (révision déployée contre dernier commit),
 weebo-si comme composant d'administration, tableau de bord des
 composants. Et toujours sans RFC : lier un workspace à un projet.

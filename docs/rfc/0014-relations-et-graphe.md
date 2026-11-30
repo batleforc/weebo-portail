@@ -9,6 +9,7 @@
 | Co-author   | Claude Opus 5.5                                               |
 | Created     | 2026-11-30                                                    |
 | Supersedes  | —                                                             |
+| Revised by  | RFC 0015 pour la page Graphe (§4.2 « Graphe », §5.3)            |
 | Touches     | `crates/domain` (`descriptor`, `technologies`, arbre), `crates/catalog-api` (CRD `Component`), `crates/application` (`Forge`, passe des composants), `crates/adapters-outbound` (trois forges), `crates/portal-http` (`ProjectSummary`), `deploy/charts/weebo-portail/crds`, `ui` (route, baie, fiche, graphe, fixtures), `fuzz`, docs (ce dépôt et le User Guide de weebo-si) |
 | Risk        | medium                                                        |
 

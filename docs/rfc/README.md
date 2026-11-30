@@ -15,11 +15,12 @@ Statuts : `Draft`, `In review`, `Accepted`, `Implemented`, `Rejected`,
 | [0011](0011-creer-un-depot.md) | Créer un dépôt de projet depuis le self-service | Accepted |
 | [0012](0012-nouveau-projet.md) | Nouveau projet : un parcours qui enchaîne les offres | Accepted (phases 1 et 2 livrées) |
 | [0013](0013-agencement.md) | Agencement : retrouver ses objets | Accepted (phases 1 à 3 livrées) |
-| [0014](0014-relations-et-graphe.md) | Relations entre composants, graphe et détection en profondeur | Accepted |
+| [0014](0014-relations-et-graphe.md) | Relations entre composants, graphe et détection en profondeur | Accepted (livrée en v0.5.0 et v0.6.0) ; page Graphe revue par la 0015 |
+| [0015](0015-graphe-a-l-echelle-et-adresses.md) | Un graphe qui tient à l'échelle, et des adresses réelles | Accepted |
 
 Les numéros continuent ceux de
 [weebo-si](https://github.com/batleforc/weebo-si), où ces trois RFC ont été
-écrites avant d'être transmises ici le 2026-11-29. La prochaine est la 0015 (déploiements et révisions, découpée de la 0014).
+écrites avant d'être transmises ici le 2026-11-29. La prochaine est la 0016 (déploiements et révisions, découpée de la 0014 ; annoncée d'abord comme 0015).
 
 Ordre de lecture : la 0007 pose le socle (portail sans privilège, opérateur
 de catalogue), la 0008 et la 0009 s'appuient dessus.

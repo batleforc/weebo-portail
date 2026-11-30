@@ -9,6 +9,7 @@
 | Co-author   | Claude Fable 5.2                                              |
 | Created     | 2026-11-30                                                    |
 | Supersedes  | —                                                             |
+| Revised by  | RFC 0015 pour la forme des adresses (`#/…` devient un chemin) |
 | Touches     | `ui`, `crates/portal-http` (`ProjectSummary`), docs           |
 | Risk        | low                                                           |
 
