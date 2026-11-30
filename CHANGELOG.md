@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.3.0](https://github.com/batleforc/weebo-portail/compare/881d3dd6ddabf2adb92544c4b2c6d0a4dcc062f6..v0.3.0) - 2026-11-30
+#### Features
+- (**self-service**) boolean fields, and a name bounded by the team or its prefix (RFC 0011 phase 1) - ([ed30440](https://github.com/batleforc/weebo-portail/commit/ed30440c9efaeff7c28542f2f2a773bcf32603c1)) - Max Batleforc, Claude Fable 5.2
+#### Documentation
+- (**rfc**) RFC 0011 in review, the operator's decisions 2 to 6 - ([5a533b3](https://github.com/batleforc/weebo-portail/commit/5a533b30b35d890ac8f655e4a96c51033257d239)) - Max Batleforc, Claude Fable 5.2
+- (**rfc**) draft RFC 0011, creating a project repository from the self-service - ([881d3dd](https://github.com/batleforc/weebo-portail/commit/881d3dd6ddabf2adb92544c4b2c6d0a4dcc062f6)) - Max Batleforc, Claude Fable 5.2
+
+- - -
+
 ## [v0.2.0](https://github.com/batleforc/weebo-portail/compare/8b7392c627a3b00fddc336b98ee32fce7ae130d7..v0.2.0) - 2026-11-29
 #### Features
 - « Mon compte », the token's claims next to the apiserver's view of them - ([0dc0fb9](https://github.com/batleforc/weebo-portail/commit/0dc0fb9f74b1b80cb0b93874e8c554ca2daf609f)) - Max Batleforc, Claude Fable 5.2
