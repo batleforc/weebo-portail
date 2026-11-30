@@ -54,7 +54,22 @@ test("used_by_names_the_declarer_by_team_and_name: only listed declarers, never 
   const app = p("app-mobile", "mobile", { title: "Weebo officiel", relations: [dep("weebodevimage", "weebo")] });
   const edges = resolve([image, app], []);
   expect(usedBy(image, edges).map((e) => e.from)).toEqual([app]);
-  expect(uses(image, edges)).toEqual([{ from: image, relation: dep("weebodevimage"), target: { kind: "unresolved", written: "weebodevimage" } }]);
+  expect(uses(image, edges)).toEqual([{ from: image, type: "dependsOn", target: { kind: "unresolved", written: "weebodevimage" } }]);
   // The same list without the declarer: nobody uses it.
   expect(usedBy(image, resolve([image], []))).toEqual([]);
+});
+
+test("facets are links the cluster knows: one per source, to the brick of that name or to the source itself", () => {
+  const argocd: Brick = { namespace: "catalog-public", name: "argocd", title: "Argo CD", owner: "weebo_moderator" };
+  const image = p("weebodevimage", "weebo", {
+    facets: [
+      { source: "argocd", name: "image" },
+      { source: "argocd", name: "image-dev" },
+      { source: "angos", name: "angos/weebodevimage" },
+    ],
+  });
+  expect(uses(image, resolve([image], [argocd])).map((e) => [e.type, e.target])).toEqual([
+    ["deployedBy", { kind: "brick", brick: argocd }],
+    ["objectsIn", { kind: "source", name: "angos" }],
+  ]);
 });

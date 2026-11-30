@@ -1,4 +1,4 @@
-# Relations entre composants (RFC 0014 phase 1)
+# Relations entre composants et graphe (RFC 0014 phases 1 et 2)
 
 Ce que la phase 1 ajoute : l'opérateur lit `dependsOn`, `consumesApis` et
 `providesApis` du `Component` du descripteur, les garde **telles
@@ -32,12 +32,33 @@ Contre les listes déjà lues par la session, sans requête de plus :
 | Référence | Mène à |
 | --- | --- |
 | `component:<team>/<nom>` | le projet de cette team dont l'objet **ou** le `metadata.name` porte ce nom (sans casse) |
-| `resource:<nom>` | la brique de ce nom (première page de `/api/v1/resources` seulement en phase 1) |
+| `resource:<nom>` | la brique de ce nom (les pages déjà lues ; 5 au plus sur la page Graphe) |
 | `api:<team>/<nom>` | chaque projet de cette team qui la fournit (`providesApis` ou un `kind: API`) |
 
 Sinon : la référence écrite, « non résolue », et la même aide pour un
 projet absent ou illisible (T1). « Utilisé par » nomme le déclarant
 `team/nom`, jamais son titre (T2).
+
+Les facettes (`facets` de la liste, phase 2) sont des liens connus du
+cluster : une par source, vers la brique de ce nom (`argocd`, `angos`…)
+si elle est lisible, sinon vers un nœud au nom de la source. Elles
+apparaissent aussi sous « Utilise » (« déployé par », « a des objets
+dans »).
+
+## Page Graphe (`#/graphe[?vue=tableau][&team=<team>]`)
+
+- `ui/src/graph.ts` choisit les nœuds (projets qui touchent quelque chose,
+  briques et sources touchées), compte les projets sans relation et
+  donne les lignes de la vue Tableau ; le filtre Team garde les nœuds de
+  la team et leurs voisins directs.
+- `ui/src/layout.ts` range (§5.3) : boucles retirées, cycles cassés par un
+  parcours itératif (arête dessinée à l'envers, en pointillé), rangs de
+  Kahn (12 au plus), un passage de barycentre. Testé à 200 nœuds en moins
+  de 100 ms (T10).
+- `GraphPage.vue` dessine en SVG (nœuds = liens nommés, au clavier par
+  rang) et liste les références non résolues ; la vue Tableau est la
+  représentation complète, et la seule au-delà de 150 nœuds. Changer de
+  vue ou de team ne relit rien.
 
 ## Compatibilité
 

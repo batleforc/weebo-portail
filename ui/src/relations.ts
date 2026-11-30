@@ -1,19 +1,30 @@
 // Who uses whom (RFC 0014 §4.2): the references a project's descriptor
-// declares, resolved here against the lists the viewer already read, and
-// nowhere else (threat T1). No request is made to resolve: a project the
-// viewer cannot read and one that does not exist give the same « non
-// résolue ». An `href` only ever comes from a listed project or brick,
-// never from a reference's text.
+// declares, and the bricks the cluster knows it in (its facets), resolved
+// here against the lists the viewer already read, and nowhere else
+// (threat T1). No request is made to resolve: a project the viewer cannot
+// read and one that does not exist give the same « non résolue ». An `href`
+// only ever comes from a listed project or brick, never from a
+// reference's text.
 import type { Brick, ProjectRelation, ProjectSummary } from "./client";
+
+/** Declared in a `catalog-info.yaml` (`dependsOn`, `consumesApi`), or known of the cluster (a facet). */
+export type Relation = "dependsOn" | "consumesApi" | "deployedBy" | "objectsIn";
 
 export type Target =
   | { kind: "project"; project: ProjectSummary }
   | { kind: "brick"; brick: Brick }
+  /** A facet's source with no readable brick of that name. */
+  | { kind: "source"; name: string }
   | { kind: "unresolved"; written: string };
 
-export type Edge = { from: ProjectSummary; relation: ProjectRelation; target: Target };
+export type Edge = { from: ProjectSummary; type: Relation; /** The API, for `consumesApi`. */ api?: string; target: Target };
 
 const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+/** Declared by a team, drawn solid; the others are known of the cluster, dashed. */
+export function declared(e: Edge): boolean {
+  return e.type === "dependsOn" || e.type === "consumesApi";
+}
 
 /** A reference as its team wrote it: `team/name`, or `name`. */
 export function written(r: ProjectRelation): string {
@@ -42,24 +53,35 @@ function targets(from: ProjectSummary, r: ProjectRelation, projects: readonly Pr
   return found.map((project) => ({ kind: "project", project }));
 }
 
-/** Every declared use among `projects`: one edge per target, one « non résolue » when none. */
+/** Every use among `projects`: one edge per target, one « non résolue » when none; a facet's source once. */
 export function resolve(projects: readonly ProjectSummary[], bricks: readonly Brick[]): Edge[] {
   const edges: Edge[] = [];
   for (const from of projects) {
-    for (const relation of from.relations ?? []) {
+    for (const r of from.relations ?? []) {
       // What it provides is said in its Interfaces, not as a use.
-      if (relation.type === "providesApi") {
+      if (r.type === "providesApi") {
         continue;
       }
-      const found = targets(from, relation, projects, bricks);
-      const all: Target[] = found.length > 0 ? found : [{ kind: "unresolved", written: written(relation) }];
-      edges.push(...all.map((target) => ({ from, relation, target })));
+      const found = targets(from, r, projects, bricks);
+      const all: Target[] = found.length > 0 ? found : [{ kind: "unresolved", written: written(r) }];
+      const type = r.type;
+      edges.push(...all.map((target) => (type === "consumesApi" ? { from, type, api: r.name, target } : { from, type, target })));
+    }
+    // Several Applications in one source are one link to it.
+    const sources = new Set((from.facets ?? []).map((f) => f.source));
+    for (const source of sources) {
+      const brick = bricks.find((b) => same(b.name, source));
+      edges.push({
+        from,
+        type: source === "argocd" ? "deployedBy" : "objectsIn",
+        target: brick === undefined ? { kind: "source", name: source } : { kind: "brick", brick },
+      });
     }
   }
   return edges;
 }
 
-/** The edges `project` declares. */
+/** The edges `project` declares or is known by. */
 export function uses(project: ProjectSummary, edges: readonly Edge[]): Edge[] {
   return edges.filter((e) => e.from === project);
 }

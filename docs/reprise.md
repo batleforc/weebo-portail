@@ -85,7 +85,9 @@ maison, sans dépendance ; maquette `docs/rfc/assets/0014-graphe.html`.
 Trois phases (§16) ; **phase 1 faite** (relations, fiche « Utilise » /
 « Utilisé par », `docs/relations.md`), à publier seule avant la phase 3.
 La vérification du CRD au démarrage (§6.3) lit son propre CRD par son
-nom (décision 10). Phase 2 (Graphe) à faire. La revue finale du 2026-11-30 a
+nom (décision 10). **Phase 2 faite** (`facets`, page Graphe et vue
+Tableau, entrée « Graphe » de la baie). Reste la phase 3 (détection en
+profondeur), dans une version publiée après celle de la phase 1. La revue finale du 2026-11-30 a
 rouvert deux questions, tranchées le même jour (§15, décisions 8 et 9) ;
 la phase 3 part dans une version distincte de la phase 1 (§13).
 

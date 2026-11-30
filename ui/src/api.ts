@@ -3,7 +3,7 @@
 
 import { cloneCheck, getComponent, getDaily, getDashboard, getIdentity, getMe, getResource, getWorkspace, listComponents, listOffers, listResources, listWorkspaces, logout, openPathPullRequest, openPullRequest, renderOffer, renderPath, teamTodo } from "./client";
 import { client } from "./client/client.gen";
-import type { BrickDetail, CloneCheck, BrickPage, Daily, FieldProblem, HomeBlocks, Identity, LinkView, Me, Project, ProjectPage, PullRequestStart, RenderError, RenderRequest, Rendered, SelfServicePage, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
+import type { Brick, BrickDetail, CloneCheck, BrickPage, Daily, FieldProblem, HomeBlocks, Identity, LinkView, Me, Project, ProjectPage, PullRequestStart, RenderError, RenderRequest, Rendered, SelfServicePage, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
 
 // Same origin: the session cookie travels by itself (HttpOnly, never read here).
 client.setConfig({ baseURL: window.location.origin });
@@ -50,6 +50,24 @@ export async function fetchBricks(page?: string): Promise<Result<BrickPage>> {
     return { ok: true, value: res.data };
   }
   return { ok: false, failure: failureOf(res.response?.status) };
+}
+
+/** Up to `pages` pages of bricks (RFC 0014 §4.2: 5), to resolve `resource:` references. */
+export async function fetchBrickPages(pages = 5): Promise<Result<{ items: Brick[]; more: boolean }>> {
+  const items: Brick[] = [];
+  let next: string | undefined;
+  for (let i = 0; i < pages; i++) {
+    const page = await fetchBricks(next);
+    if (!page.ok) {
+      return page;
+    }
+    items.push(...page.value.items);
+    next = page.value.next ?? undefined;
+    if (next === undefined) {
+      return { ok: true, value: { items, more: false } };
+    }
+  }
+  return { ok: true, value: { items, more: true } };
 }
 
 export async function fetchProjects(): Promise<Result<ProjectPage>> {

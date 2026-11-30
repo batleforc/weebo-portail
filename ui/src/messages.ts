@@ -19,6 +19,7 @@ export const messages = {
     team: (team: string) => `Team ${team}`,
     todo: "À faire de la team",
     blocking: "Ce qui bloque",
+    graph: "Graphe",
     unknown: "—",
     unknownSpoken: "nombre inconnu",
     spokenCount: (n: number, more: boolean) => `${String(n)}${more ? " ou plus" : ""}`,
@@ -54,6 +55,38 @@ export const messages = {
   retry: "Réessayer",
   loading: "Chargement du catalogue…",
   // RFC 0013: the tools above a catalogue list.
+  // RFC 0014 §4.2: the Graphe page and its Tableau view.
+  graph: {
+    title: "Graphe",
+    viewGroup: "Vue du graphe",
+    views: { graph: "Graphe", table: "Tableau" },
+    team: "Team",
+    allTeams: "Toutes",
+    summary: (projects: number, bricks: number, relations: number, unresolved: number) =>
+      `${String(projects)} projet${projects > 1 ? "s" : ""} · ${String(bricks)} brique${bricks > 1 ? "s" : ""} · ${String(relations)} relation${relations > 1 ? "s" : ""} · ${String(unresolved)} non résolue${unresolved > 1 ? "s" : ""}`,
+    alone: (n: number) => `${String(n)} projet${n > 1 ? "s" : ""} sans relation`,
+    relation: { dependsOn: "dépend de", consumesApi: "consomme", deployedBy: "déployé par", objectsIn: "a des objets dans" },
+    consumesApi: (api: string) => `consomme l'API ${api}`,
+    nature: { project: "projet", brick: "brique", source: "source" },
+    states: { todo: "À faire", watch: "À surveiller", ok: "Sain", none: "Non jugé", refused: "Refusé" },
+    brickStates: { todo: "À voir", watch: "À voir", ok: "À jour", none: "Non lue", refused: "À voir" },
+    unresolvedTitle: (n: number) => `Non résolues · ${String(n)}`,
+    unresolved: "non résolue",
+    legend:
+      "Trait plein : relation déclarée dans un catalog-info.yaml. Trait pointillé : lien connu du cluster (Application Argo CD, objet dans une brique) ou arête d'un cycle, dessinée à l'envers. Cadre pointillé : une brique. Le contour d'un nœud reprend son état ; le mot est sous son nom.",
+    empty: "Aucune relation : aucun projet lisible ne déclare dependsOn, consumesApis ou providesApis, et aucun n'a d'objet dans une brique.",
+    emptyHint: "Voir « Décrire son projet » dans le User Guide (user-guide/decrire-son-projet).",
+    tooBig: (n: number) => `${String(n)} nœuds : trop pour un tracé lisible. Vue Tableau ; filtrez par team pour revoir le graphe.`,
+    partial: "Graphe partiel.",
+    bricksUnread: "Briques illisibles : les références resource: restent non résolues.",
+    caption: (shown: number, total: number, unresolved: number, byState: boolean) =>
+      `${shown === total ? String(total) : `${String(shown)} sur ${String(total)}`} relation${total > 1 ? "s" : ""} · ${String(unresolved)} non résolue${unresolved > 1 ? "s" : ""} · triées par ${byState ? "état de la cible, les plus urgentes d'abord" : "nom"}`,
+    filterHint: "de, vers, relation",
+    noMatch: "Aucune relation ne correspond à ce filtre.",
+    cols: { from: "De", relation: "Relation", to: "Vers", state: "État de la cible" },
+    svgTitle: "Graphe des relations, de gauche à droite",
+    nodeLabel: (label: string, nature: string, state: string) => `${label}, ${nature}, ${state}`,
+  },
   tools: {
     filter: "Filtrer",
     states: { all: "Tous", action: "À traiter", ok: "Sains" },
@@ -146,7 +179,6 @@ export const messages = {
     usedBy: "Utilisé par",
     natureProject: "projet",
     natureBrick: "brique",
-    dependsOn: "dépend de",
     consumesApi: (api: string) => `consomme l'API ${api}`,
     unresolved: "non résolue",
     // One help for every unresolved reference: absent and unreadable look the same (T1).

@@ -2587,6 +2587,22 @@
           }
         }
       },
+      "ProjectFacet": {
+        "type": "object",
+        "description": "A project's place in a brick: its source (`argocd`, `angos`, ...) and\nthe object's name there.",
+        "required": [
+          "source",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      },
       "ProjectInterface": {
         "type": "object",
         "description": "One `kind: API` of the project's descriptor.",
@@ -2824,6 +2840,13 @@
               "null"
             ],
             "description": "RFC 0014 §4.4: `metadata.name` of its descriptor, which a reference\nmay name it by (decision 8)."
+          },
+          "facets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectFacet"
+            },
+            "description": "RFC 0014 phase 2: the bricks it is known in (32 at most), a link\nthe cluster knows without any declaration."
           },
           "forges": {
             "type": "array",

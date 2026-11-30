@@ -81,6 +81,19 @@ pub struct ProjectSummary {
     /// The names of its `kind: API` documents (16 at most).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub apis: Vec<String>,
+    /// RFC 0014 phase 2: the bricks it is known in (32 at most), a link
+    /// the cluster knows without any declaration.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub facets: Vec<ProjectFacet>,
+}
+
+/// A project's place in a brick: its source (`argocd`, `angos`, ...) and
+/// the object's name there.
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectFacet {
+    pub source: String,
+    pub name: String,
 }
 
 /// One reference of a descriptor (RFC 0014 §4.4).
@@ -561,6 +574,17 @@ fn summary(
             .unwrap_or_default(),
         apis: status
             .map(|s| s.interfaces.iter().map(|i| i.name.clone()).collect())
+            .unwrap_or_default(),
+        facets: status
+            .map(|s| {
+                s.facets
+                    .iter()
+                    .map(|f| ProjectFacet {
+                        source: f.source.as_str().to_owned(),
+                        name: f.name.clone(),
+                    })
+                    .collect()
+            })
             .unwrap_or_default(),
     }
 }
@@ -1047,8 +1071,14 @@ mod tests {
         // No field names a target: only the reference written by the declarer.
         let text = json.to_string();
         assert_eq!(text.matches("secret-project").count(), 1);
+        // Phase 2: the facets of a ready project, never of another.
+        assert_eq!(
+            json["facets"],
+            serde_json::json!([{"source": "argocd", "name": "image"}])
+        );
         let s = summary(&with_relations(false), false, None, true);
         assert!(s.relations.is_empty());
+        assert!(s.facets.is_empty());
         assert!(serde_json::to_value(&s).unwrap().get("relations").is_none());
     }
 

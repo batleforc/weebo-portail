@@ -7,6 +7,7 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import type { Brick, BrickDetail, Daily, Freshness, HomeBlocks as Blocks, Identity, Me, Project, ProjectSummary, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
 import {
   fetchBrick,
+  fetchBrickPages,
   fetchBricks,
   fetchDaily,
   fetchHome,
@@ -24,6 +25,7 @@ import BrickCard from "./components/BrickCard.vue";
 import BricksTable from "./components/BricksTable.vue";
 import CommandBar, { type Entry } from "./components/CommandBar.vue";
 import DailyBand from "./components/DailyBand.vue";
+import GraphPage from "./components/GraphPage.vue";
 import HomePage from "./components/HomePage.vue";
 import ProjectCard from "./components/ProjectCard.vue";
 import ProjectsTable from "./components/ProjectsTable.vue";
@@ -70,9 +72,14 @@ const daily = ref<Daily>();
 const bayProjects = ref<ProjectSummary[]>();
 const bayBricks = ref<number>();
 // The bricks a page read, to resolve `resource:` relations (RFC 0014).
-// shortcut: first page only; read up to 5 pages with the Graphe page (phase 2).
+// shortcut: a card resolves against the pages already read (the first,
+// or the Graphe page's 5); read more for it if a brick is ever missed.
 const bayBrickItems = ref<Brick[]>([]);
-const knownBricks = computed(() => [...bricks.value, ...(homeBricks.value ?? []), ...bayBrickItems.value]);
+// The Graphe page's: up to 5 pages (§4.2); `undefined`: unreadable.
+const graphBricks = ref<Brick[]>();
+const knownBricks = computed(() => [...bricks.value, ...(homeBricks.value ?? []), ...bayBrickItems.value, ...(graphBricks.value ?? [])]);
+/** Every team a listed project belongs to: the Graphe page's filter. */
+const allTeams = computed(() => [...new Set((bayProjects.value ?? []).map((p) => p.team).filter((x): x is string => x != null))].sort());
 const bayBricksMore = ref(false);
 const bayWorkspaces = ref<number>();
 const bayBlocking = ref<number>();
@@ -153,7 +160,7 @@ const onDashboard = computed(
 );
 /** The catalogue (RFC 0013): projects, bricks, workspaces, a team's to-do, and their sheets. */
 const onCatalogue = computed(
-  () => route.value.page === "projects" || route.value.page === "project" || route.value.page === "todo" || route.value.page === "workspaces" || onBricks.value,
+  () => route.value.page === "projects" || route.value.page === "graph" || route.value.page === "project" || route.value.page === "todo" || route.value.page === "workspaces" || onBricks.value,
 );
 /** The bricks: their page, or the home page when the dashboard is off. */
 const onBricks = computed(
@@ -178,6 +185,8 @@ const pageTitle = computed(() => {
       return project.value?.title ?? route.value.name;
     case "todo":
       return m.todo.title(route.value.team);
+    case "graph":
+      return route.value.team === undefined ? m.graph.title : `${m.graph.title} · ${m.bay.team(route.value.team)}`;
     case "selfService":
       return m.selfService.title;
     case "me":
@@ -290,6 +299,21 @@ async function fetchAll(): Promise<void> {
       bayProjects.value = page.value.items;
       truncated.value = page.value.truncated;
       freshness.value = page.value.catalog;
+    } else if (r.page === "graph") {
+      // RFC 0014 §4.2: the projects and up to 5 pages of bricks; unreadable bricks never stop the page.
+      const [page, bs] = await Promise.all([fetchProjects(), fetchBrickPages()]);
+      if (!current()) {
+        return;
+      }
+      if (!page.ok) {
+        phase.value = page.failure;
+        return;
+      }
+      projects.value = page.value.items;
+      bayProjects.value = page.value.items;
+      truncated.value = page.value.truncated;
+      freshness.value = page.value.catalog;
+      graphBricks.value = bs.ok ? bs.value.items : undefined;
     } else if (r.page === "project") {
       const card = await fetchProject(r.namespace, r.name);
       if (!current()) {
@@ -426,6 +450,10 @@ function onHash(): void {
   // From the home page to the workspaces facet: the list was just read.
   if (r.page === "workspaces" && was.page === "home" && workspaces.value !== undefined && phase.value === "ready") {
     void focusMain();
+    return;
+  }
+  // The same graph, another view or team: nothing to read again, the focus stays on the control.
+  if (r.page === "graph" && was.page === "graph" && phase.value === "ready") {
     return;
   }
   // The same list, another team of it: nothing to read again.
@@ -683,6 +711,16 @@ onBeforeUnmount(() => {
         <SelfServicePage
           v-else-if="route.page === 'selfService'"
           :offer-id="route.offer"
+        />
+        <GraphPage
+          v-else-if="route.page === 'graph'"
+          :projects="projects"
+          :bricks="graphBricks ?? []"
+          :truncated="truncated"
+          :bricks-unread="graphBricks === undefined"
+          :view="route.view"
+          :team="route.team"
+          :teams="allTeams"
         />
         <template v-else-if="route.page === 'projects'">
           <div

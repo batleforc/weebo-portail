@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { parseRoute, projectHref, todoHref, workspaceHref } from "./route";
+import { graphHref, parseRoute, projectHref, todoHref, workspaceHref } from "./route";
 
 test("hash routes", () => {
   expect(parseRoute("")).toEqual({ page: "home" });
@@ -55,4 +55,13 @@ test("a path that is not a DNS name is no project, nor a team", () => {
   for (const bad of ["#/workspaces/../x", "#/workspaces/Mine", "#/workspaces/a/b", "#/workspaces/"]) {
     expect(parseRoute(bad)).toEqual({ page: "bricks" });
   }
+});
+
+test("RFC 0014: the graph's view and team are in the address, and round-trip", () => {
+  expect(parseRoute("#/graphe")).toEqual({ page: "graph", view: "graph" });
+  expect(parseRoute("#/graphe?vue=tableau&team=weebo")).toEqual({ page: "graph", view: "table", team: "weebo" });
+  expect(parseRoute("#/graphe?vue=x&team=Not_A_Team")).toEqual({ page: "graph", view: "graph" });
+  expect(graphHref("table", "weebo")).toBe("#/graphe?vue=tableau&team=weebo");
+  expect(parseRoute(graphHref("table", "weebo"))).toEqual({ page: "graph", view: "table", team: "weebo" });
+  expect(graphHref()).toBe("#/graphe");
 });

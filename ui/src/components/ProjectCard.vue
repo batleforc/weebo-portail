@@ -49,7 +49,7 @@ function nameOf(p: ProjectSummary): string {
 }
 
 function relationWord(e: Edge): string {
-  return e.relation.type === "consumesApi" ? t.consumesApi(e.relation.name) : t.dependsOn;
+  return e.type === "consumesApi" && e.api !== undefined ? t.consumesApi(e.api) : messages.graph.relation[e.type];
 }
 
 function useLine(e: Edge): Line {
@@ -59,6 +59,8 @@ function useLine(e: Edge): Line {
       return { label: nameOf(e.target.project), href: projectHref(e.target.project.namespace, e.target.project.name), nature: t.natureProject, relation };
     case "brick":
       return { label: e.target.brick.title, href: brickHref(e.target.brick.namespace, e.target.brick.name), nature: t.natureBrick, relation };
+    case "source":
+      return { label: e.target.name, nature: t.natureBrick, relation };
     case "unresolved":
       return { label: e.target.written, relation };
   }
@@ -628,10 +630,10 @@ function kindLine(p: Project): string {
               >{{ l.label }}</a>
               <span v-else>{{ l.label }}</span>
               <span class="nature">
-                <template v-if="l.nature">{{ l.nature }} · </template>{{ l.relation }}<template v-if="!l.href"> · <strong>{{ t.unresolved }}</strong></template>
+                <template v-if="l.nature">{{ l.nature }} · </template>{{ l.relation }}<template v-if="!l.nature"> · <strong>{{ t.unresolved }}</strong></template>
               </span>
               <span
-                v-if="!l.href"
+                v-if="!l.nature"
                 class="help"
               >{{ t.unresolvedHelp }}</span>
             </li>

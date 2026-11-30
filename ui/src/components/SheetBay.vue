@@ -4,7 +4,7 @@
 // not be read is « — », never 0. Below 900px it is a row that scrolls.
 import { messages } from "../messages";
 import type { Route } from "../route";
-import { blockingHref, projectsHref, todoHref, workspacesHref } from "../route";
+import { blockingHref, graphHref, projectsHref, todoHref, workspacesHref } from "../route";
 
 const props = defineProps<{
   route: Route;
@@ -32,10 +32,13 @@ function again(): void {
   }
 }
 
-function current(target: "home" | "blocking" | "workspaces" | "projects" | "bricks" | { team: string } | { todo: string }): "page" | undefined {
+function current(target: "home" | "blocking" | "graph" | "workspaces" | "projects" | "bricks" | { team: string } | { todo: string }): "page" | undefined {
   const r = props.route;
   if (target === "home" || target === "blocking") {
     return r.page === "home" && props.dashboard && (r.at === "bloque") === (target === "blocking") ? "page" : undefined;
+  }
+  if (target === "graph") {
+    return r.page === "graph" ? "page" : undefined;
   }
   if (target === "workspaces") {
     return r.page === "workspaces" ? "page" : undefined;
@@ -59,14 +62,15 @@ function current(target: "home" | "blocking" | "workspaces" | "projects" | "bric
     :aria-label="t.label"
   >
     <!-- Groups are not headings: the bay precedes the page's h1 (RGAA 9.1). -->
-    <template v-if="dashboard">
-      <p
-        id="bay-view"
-        class="grp"
-      >
-        {{ t.view }}
-      </p>
-      <ul aria-labelledby="bay-view">
+    <!-- RFC 0014 §6.4: the group leaves the dashboard for « Graphe » alone, which reads only the catalogue. -->
+    <p
+      id="bay-view"
+      class="grp"
+    >
+      {{ t.view }}
+    </p>
+    <ul aria-labelledby="bay-view">
+      <template v-if="dashboard">
         <li>
           <a
             href="#/"
@@ -83,8 +87,14 @@ function current(target: "home" | "blocking" | "workspaces" | "projects" | "bric
             aria-hidden="true"
           >{{ count(blocking) }}</span><span class="visually-hidden">{{ spoken(blocking) }}</span></a>
         </li>
-      </ul>
-    </template>
+      </template>
+      <li>
+        <a
+          :href="graphHref()"
+          :aria-current="current('graph')"
+        ><span class="n">{{ t.graph }}</span></a>
+      </li>
+    </ul>
     <p
       id="bay-catalogue"
       class="grp"

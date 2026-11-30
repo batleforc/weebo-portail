@@ -1,11 +1,12 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { BrickPage, Me, Project, ProjectPage, ProjectSummary, TeamTodo } from "./client";
+import type { Brick, BrickPage, Me, Project, ProjectPage, ProjectSummary, TeamTodo } from "./client";
 import type { Result } from "./api";
 
 const api = vi.hoisted(() => ({
   fetchMe: vi.fn<() => Promise<Result<Me>>>(),
   fetchBricks: vi.fn<(page?: string) => Promise<Result<BrickPage>>>(),
+  fetchBrickPages: vi.fn<() => Promise<Result<{ items: Brick[]; more: boolean }>>>(),
   fetchProjects: vi.fn<() => Promise<Result<ProjectPage>>>(),
   fetchProject: vi.fn<(ns: string, name: string) => Promise<Result<Project>>>(),
   fetchTeamTodo: vi.fn<(team: string) => Promise<Result<TeamTodo>>>(),
@@ -149,8 +150,8 @@ test("RFC 0013: the bay counts each collection, lists the viewer's teams, and a 
   api.fetchBricks.mockResolvedValue({ ok: true, value: { items: [], next: null, catalog: { stale: false, updatedAt: null } } });
   const wrapper = await at("#/projets");
   const bay = wrapper.get("nav[aria-label='Mes collections']");
-  expect(bay.findAll("a").map((a) => a.text())).toEqual(["Projets3 3", "Briques0 0", "Projets · Team weebo2 2", "À faire de la team · Team weebo"]);
-  expect(bay.findAll("p.grp").map((h) => h.text())).toEqual(["Catalogue", "Team weebo"]);
+  expect(bay.findAll("a").map((a) => a.text())).toEqual(["Graphe", "Projets3 3", "Briques0 0", "Projets · Team weebo2 2", "À faire de la team · Team weebo"]);
+  expect(bay.findAll("p.grp").map((h) => h.text())).toEqual(["Vue", "Catalogue", "Team weebo"]);
   expect(bay.find("h2").exists()).toBe(false);
   expect(bay.get("[aria-current='page']").attributes("href")).toBe("#/projets");
   expect(api.fetchProjects).toHaveBeenCalledTimes(1);
@@ -415,4 +416,93 @@ test("RFC 0014: the card says what it uses and who uses it, from the lists read;
   const links = wrapper.findAll(".related .uses a").map((a) => a.attributes("href"));
   expect(links).toEqual(["#/briques/catalog-public/forgejo", "#/projets/team-mobile/app-mobile"]);
   expect(api.fetchProject.mock.calls.every(([, name]) => name === "weebodevimage")).toBe(true);
+});
+
+const forgejoBrick: Brick = { namespace: "catalog-public", name: "forgejo", title: "Forgejo", owner: "weebo_moderator", sync: "Synced", health: "Healthy" };
+const evilName = "<img src=x onerror=alert(1)>";
+
+function graphLists(): void {
+  api.fetchProjects.mockResolvedValue(
+    page([
+      summary("weebodevimage", { checks: [{ name: "argocd", value: "todo", reason: "Degraded", message: "" }] }),
+      summary("weebo-si", { relations: [{ type: "dependsOn", kind: "component", name: "weebodevimage" }, { type: "dependsOn", kind: "resource", name: "forgejo" }] }),
+      summary("app-mobile", { namespace: "team-mobile", team: "mobile", shared: true, relations: [{ type: "consumesApi", kind: "api", team: "mobile", name: "app-api" }, { type: "dependsOn", kind: "component", team: "weebo", name: "weebodevimage" }] }),
+      summary("lonely", { title: evilName }),
+    ]),
+  );
+  api.fetchBrickPages.mockResolvedValue({ ok: true, value: { items: [forgejoBrick], more: false } });
+  api.fetchBricks.mockResolvedValue({ ok: true, value: { items: [], next: null, catalog: { stale: false, updatedAt: null } } });
+}
+
+test("RFC 0014: the graph draws linked nodes in rank order, as named links, and lists what does not resolve", async () => {
+  graphLists();
+  const wrapper = await at("#/graphe");
+  expect(wrapper.get("h1").text()).toBe("Graphe");
+  expect(wrapper.get("nav[aria-label='Mes collections'] [aria-current='page']").attributes("href")).toBe("#/graphe");
+  expect(wrapper.text()).toContain("3 projets · 1 brique · 4 relations · 1 non résolue · 1 projet sans relation");
+  const svg = wrapper.get("svg[role='group']");
+  expect(svg.get("title").text()).toContain("Graphe des relations");
+  const nodes = svg.findAll("a.n").map((a) => [a.attributes("aria-label"), a.attributes("href")]);
+  // Rank 0 first (the declarers), then what they lead to, ordered by their predecessors.
+  expect(nodes).toEqual([
+    ["weebo-si, projet, Non jugé", "#/projets/team-weebo/weebo-si"],
+    ["mobile/app-mobile, projet, Non jugé", "#/projets/team-mobile/app-mobile"],
+    ["Forgejo, brique, À jour", "#/briques/catalog-public/forgejo"],
+    ["weebodevimage, projet, À faire", "#/projets/team-weebo/weebodevimage"],
+  ]);
+  const unres = wrapper.get("ul.unres").text();
+  expect(unres).toContain("mobile/app-mobile → mobile/app-api · consomme l'API app-api · non résolue");
+  expect(wrapper.find("ul.unres a").exists()).toBe(false);
+  expect(wrapper.findAll("main p[role='status']").some((x) => x.text().includes("4 relations"))).toBe(true);
+  expect(api.fetchBrickPages).toHaveBeenCalled();
+});
+
+test("hostile_names_are_text_in_the_graph (T7): a name is never markup, in the drawing or the table", async () => {
+  api.fetchProjects.mockResolvedValue(page([summary("a", { relations: [{ type: "dependsOn", kind: "component", team: "x", name: "img.src" }] }), summary("b", { team: evilName, namespace: "team-b", relations: [{ type: "dependsOn", kind: "component", team: "weebo", name: "a" }] })]));
+  api.fetchBrickPages.mockResolvedValue({ ok: true, value: { items: [], more: false } });
+  for (const hash of ["#/graphe", "#/graphe?vue=tableau"]) {
+    const wrapper = await at(hash);
+    expect(wrapper.find("main img").exists()).toBe(false);
+    expect(wrapper.findAll("[onerror]")).toHaveLength(0);
+    expect(wrapper.text()).toContain(evilName);
+  }
+});
+
+test("RFC 0014: the Tableau view is one row per relation with the list tools, the unresolved said in words", async () => {
+  graphLists();
+  const wrapper = await at("#/graphe?vue=tableau");
+  expect(wrapper.find("svg[role='group']").exists()).toBe(false);
+  expect(wrapper.get("[aria-label='Vue du graphe'] [aria-pressed='true']").text()).toBe("Tableau");
+  expect(wrapper.get("caption").text()).toBe("4 relations · 1 non résolue · triées par état de la cible, les plus urgentes d'abord");
+  const rows = wrapper.findAll("tbody tr").map((r) => r.findAll("th, td").map((c) => c.text()));
+  expect(rows).toEqual([
+    ["mobile/app-mobile", "dépend de", "weebodevimage", "À faire"],
+    ["weebo-si", "dépend de", "weebodevimage", "À faire"],
+    ["mobile/app-mobile", "consomme l'API app-api", "mobile/app-api", "non résolue"],
+    ["weebo-si", "dépend de", "Forgejo", "À jour"],
+  ]);
+  await wrapper.get("input[type='search']").setValue("forgejo");
+  expect(wrapper.findAll("tbody tr")).toHaveLength(1);
+});
+
+test("RFC 0014: with a team, its nodes and their neighbours; nothing to show says so; unreadable bricks are said", async () => {
+  graphLists();
+  let wrapper = await at("#/graphe?team=mobile");
+  expect(wrapper.findAll("svg a.n").map((a) => a.attributes("aria-label"))).toEqual(["mobile/app-mobile, projet, Non jugé", "weebodevimage, projet, À faire"]);
+  expect(wrapper.get<HTMLSelectElement>("select").element.value).toBe("mobile");
+  api.fetchProjects.mockResolvedValue(page([summary("lonely")]));
+  api.fetchBrickPages.mockResolvedValue({ ok: false, failure: "unavailable" });
+  wrapper = await at("#/graphe");
+  expect(wrapper.text()).toContain("Aucune relation");
+  expect(wrapper.text()).toContain("Briques illisibles");
+});
+
+test("RFC 0014: past 150 nodes the drawing gives way to the table, and says why", async () => {
+  const many = Array.from({ length: 151 }, (_, i) => summary(`p${String(i)}`, { relations: [{ type: "dependsOn", kind: "component", name: `p${String(i + 1)}` }] }));
+  api.fetchProjects.mockResolvedValue(page(many));
+  api.fetchBrickPages.mockResolvedValue({ ok: true, value: { items: [], more: false } });
+  const wrapper = await at("#/graphe");
+  expect(wrapper.find("svg[role='group']").exists()).toBe(false);
+  expect(wrapper.text()).toContain("151 nœuds : trop pour un tracé lisible");
+  expect(wrapper.find("table").exists()).toBe(true);
 });

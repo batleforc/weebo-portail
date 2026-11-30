@@ -8,6 +8,7 @@
 //   #/projets[?team=<team>]                   → the projects, those of one team (RFC 0013)
 //   #/projets/<namespace>/<name>[/<tab>]      → one project, its tab
 //   #/briques/<namespace>/<name>[/build|/exploitation] → one brick, its tab
+//   #/graphe[?vue=tableau][&team=<team>]       → the relations, drawn or as a table (RFC 0014)
 //   #/teams/<team>/a-faire                    → what a team has to do
 //   #/self-service[/<offer>]                  → the offers, one offer's form (RFC 0010)
 //   #/me                                      → my account: the token and the apiserver's view of it
@@ -15,6 +16,7 @@
 /** In the order of RFC 0008 §4.5: Code, Build, Interfaces, Déploiement, Exploitation. */
 export type Tab = "code" | "build" | "interfaces" | "deploiement" | "exploitation";
 export type BrickTab = "deploiement" | "build" | "exploitation";
+export type GraphView = "graph" | "table";
 
 const TABS: readonly string[] = ["code", "build", "interfaces", "deploiement", "exploitation"];
 
@@ -27,6 +29,7 @@ export type Route =
   | { page: "projects"; team?: string | undefined }
   | { page: "project"; namespace: string; name: string; tab: Tab }
   | { page: "todo"; team: string }
+  | { page: "graph"; view: GraphView; team?: string | undefined }
   | { page: "selfService"; offer?: string | undefined }
   | { page: "me" };
 
@@ -55,6 +58,11 @@ export function parseRoute(hash: string): Route {
     if (/^[a-z0-9-]{1,40}$/.test(offer)) {
       return { page: "selfService", offer };
     }
+  }
+  if (parts[0] === "graphe" && parts.length === 1) {
+    const q = new URLSearchParams(query);
+    const team = q.get("team");
+    return { page: "graph", view: q.get("vue") === "tableau" ? "table" : "graph", ...(team !== null && TEAM.test(team) ? { team } : {}) };
   }
   if (parts[0] === "ce-qui-bloque" && parts.length === 1) {
     return { page: "home", at: "bloque" };
@@ -127,4 +135,16 @@ export function workspacesHref(): string {
 
 export function blockingHref(): string {
   return "#/ce-qui-bloque";
+}
+
+export function graphHref(view: GraphView = "graph", team?: string): string {
+  const q = new URLSearchParams();
+  if (view === "table") {
+    q.set("vue", "tableau");
+  }
+  if (team !== undefined) {
+    q.set("team", team);
+  }
+  const query = q.toString();
+  return query === "" ? "#/graphe" : `#/graphe?${query}`;
 }
