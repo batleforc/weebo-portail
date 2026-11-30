@@ -41,7 +41,7 @@ test("the contact is a link under the facts, named by its text first", () => {
   expect(facts.text()).toContain("Contact");
   const a = facts.get(`a[href='${CHAT}']`);
   expect(a.text()).toBe("chat.weebo.poc/channel/weebo-astreinte");
-  expect(a.attributes("aria-label")).toBe("Contact : chat.weebo.poc/channel/weebo-astreinte (nouvel onglet)");
+  expect(a.attributes("aria-label")).toBe("chat.weebo.poc/channel/weebo-astreinte : contact (nouvel onglet)");
 });
 
 test("T2: a contact that is not https is text, never a link", () => {

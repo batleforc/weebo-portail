@@ -51,7 +51,7 @@ test("the contact comes last, with the team named; a link only when https", () =
   const w = tab({ team: "weebo", contact: "https://chat.weebo.poc/channel/weebo-astreinte" });
   const last = w.findAll("p").at(-1);
   expect(last?.text()).toContain("Contact de la team weebo :");
-  expect(last?.get("a").attributes("aria-label")).toBe("Contact de la team weebo : chat.weebo.poc/channel/weebo-astreinte (nouvel onglet)");
+  expect(last?.get("a").attributes("aria-label")).toBe("chat.weebo.poc/channel/weebo-astreinte : contact de la team weebo (nouvel onglet)");
   const text = tab({ team: "weebo", contact: "#weebo-astreinte sur le chat" });
   expect(text.text()).toContain("Contact de la team weebo : #weebo-astreinte sur le chat");
   expect(text.findAll("a").length).toBe(3);

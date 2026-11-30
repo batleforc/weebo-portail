@@ -185,7 +185,8 @@ export const messages = {
     visibility: "Visibilité",
     sharedWith: "Partagé avec",
     contact: "Contact",
-    contactLabel: (text: string) => `Contact : ${text} (nouvel onglet)`,
+    // The visible text first, whole (RGAA 6.1.5, label in name).
+    contactLabel: (text: string) => `${text} : contact (nouvel onglet)`,
     nobody: "personne",
     locations: "Emplacements",
     colForge: "Forge",
@@ -550,7 +551,8 @@ export const messages = {
     runbookMissing: "Aucun runbook déclaré. Ajoutez un lien titré « runbook » dans metadata.links de catalog-info.yaml.",
     note: "Liens construits par l'opérateur ; chaque outil s'ouvre avec vos droits.",
     contact: (team: string) => `Contact de la team ${team}`,
-    contactLabel: (team: string, text: string) => `Contact de la team ${team} : ${text} (nouvel onglet)`,
+    // The visible text first, whole (RGAA 6.1.5, label in name).
+    contactLabel: (team: string, text: string) => `${text} : contact de la team ${team} (nouvel onglet)`,
     contactNone: (team: string) => `La team ${team} n'a pas déclaré de contact.`,
     // RFC 0019 §4.5: the firing alerts, above the runbook.
     alerts: {
