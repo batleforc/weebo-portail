@@ -219,7 +219,10 @@ const empty = computed(() => {
                 <span class="sub">{{ d.kind.brick }}</span>
               </th>
               <td class="what">
-                <span class="text">{{ [r.b.health, r.b.sync].filter((x) => x != null).join(" · ") || d.brickUnknown }}</span>
+                <span
+                  class="text"
+                  :lang="r.b.health != null || r.b.sync != null ? 'en' : undefined"
+                >{{ [r.b.health, r.b.sync].filter((x) => x != null).join(" · ") || d.brickUnknown }}</span>
               </td>
               <td class="c-act">
                 <a
