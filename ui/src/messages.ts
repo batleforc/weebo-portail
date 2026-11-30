@@ -510,13 +510,15 @@ export const messages = {
     exposedNone: "aucun hôte exposé",
     checks: "Contrôles",
   },
+  // RFC 0018 §6.5: the tab's name, since it no longer leads to one tool.
   operations: {
-    title: "Supervision",
-    link: "Ouvrir la supervision dans ClickStack",
+    title: "Exploitation",
+    // An operator of before RFC 0018 gives one link: this is its title.
+    legacyTitle: "Supervision",
     // The visible text first, whole (RGAA 6.1.5, label in name).
-    linkLabel: (name: string) => `Ouvrir la supervision dans ClickStack : ${name} (nouvel onglet)`,
-    none: "Aucun lien de supervision pour ce projet.",
-    note: "La supervision s'ouvre dans ClickStack, avec vos droits.",
+    linkLabel: (title: string, name: string) => `${title} : ${name} (nouvel onglet)`,
+    linksNone: "Aucun lien d'exploitation pour ce composant.",
+    note: "Liens construits par l'opérateur ; chaque outil s'ouvre avec vos droits.",
   },
   brick: {
     noLink: "Aucun lien vers Argo CD pour cette brique.",

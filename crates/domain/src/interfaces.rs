@@ -508,24 +508,16 @@ pub fn bounded(mut all: Vec<Interface>) -> Vec<Interface> {
 }
 
 /// The link of the Exploitation tab (RFC 0008 phase 5, §7.3): `template`
-/// with `{component}` replaced by `component`, percent-encoded. `None`
-/// unless the result is an `https://` link of 2048 bytes at most: nothing
-/// is ever called, the link is only built.
+/// with `{component}` replaced by `component`, percent-encoded. Kept for
+/// the 0.8 series (RFC 0018 decision 5): a call to `operations::link`.
 pub fn dashboard_url(template: &str, component: &str) -> Option<String> {
-    let encoded: String = component
-        .bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
-                char::from(b).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect();
-    let url = template.replace("{component}", &encoded);
-    (url.len() <= MAX_URL && !url.chars().any(char::is_control))
-        .then(|| safe_link(&url).map(str::to_owned))
-        .flatten()
+    crate::operations::link(
+        template,
+        &crate::operations::Vars {
+            component: Some(component),
+            ..crate::operations::Vars::default()
+        },
+    )
 }
 
 #[cfg(test)]

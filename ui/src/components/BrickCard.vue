@@ -48,7 +48,7 @@ const band = computed((): Cell[] => {
         ? { tab: "build", restricted: true, word: p.notJudged }
         : { tab: "build", restricted: true, kind: build === "todo" ? "attention" : build === "watch" ? "stale" : "ok", word: messages.projects.marks[build] },
     d.operations
-      ? { tab: "exploitation", restricted: true, word: safeHref(d.operations.dashboardUrl) ? p.supervised : p.notJudged }
+      ? { tab: "exploitation", restricted: true, word: d.operations.links.length > 0 ? p.supervised : p.notJudged }
       : { tab: "exploitation", restricted: true, word: p.reservedWord, detail: p.reservedDetail },
   ];
 });
@@ -198,18 +198,9 @@ const band = computed((): Cell[] => {
     aria-labelledby="operations-title"
   >
     <OperationsTab
-      v-if="detail.operations"
       :operations="detail.operations"
       :name="detail.brick.title"
     />
-    <template v-else>
-      <h3 id="operations-title">
-        {{ messages.tabs.exploitation }}
-      </h3>
-      <p class="refused">
-        {{ p.reserved }}
-      </p>
-    </template>
   </section>
 </template>
 

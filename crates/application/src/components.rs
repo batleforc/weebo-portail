@@ -828,7 +828,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                     builds.push(want);
                 }
                 if let (Some(team), Some(settings)) = (team, self.operations.as_ref()) {
-                    let o = operations::project(c, team, &known, settings);
+                    let o = operations::project(c, &status, team, &known, settings);
                     status.conditions.extend(o.warning);
                     if let Some(want) = o.want {
                         if o.public && published(&c.spec, &status) {

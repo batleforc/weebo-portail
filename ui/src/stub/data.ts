@@ -231,7 +231,13 @@ export function project(namespace: string, name: string): Project | undefined {
         { name: "clippy", state: "success", lint: true, date: NOW, link: null },
       ],
     },
-    operations: { dashboardUrl: `https://clickstack.weebo.poc/search?service=${name}` },
+    operations: {
+      dashboardUrl: `https://clickstack.weebo.poc/search?service=${name}`,
+      links: [
+        { title: "Supervision", url: `https://clickstack.weebo.poc/search?service=${name}` },
+        { title: "Tableau Grafana", url: `https://grafana.weebo.poc/d/app?var-ns=team-weebo&var-app=${name}` },
+      ],
+    },
   };
 }
 

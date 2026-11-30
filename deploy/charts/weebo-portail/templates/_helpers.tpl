@@ -91,7 +91,15 @@ enabled = true
 
 [features.operations]
 enabled = true
-dashboard_url = {{ .Values.operator.operations.dashboardUrl | quote }}
+{{- with .Values.operator.operations.dashboardUrl }}
+dashboard_url = {{ . | quote }}
+{{- end }}
+{{- range .Values.operator.operations.links }}
+
+[[features.operations.links]]
+title = {{ .title | quote }}
+url = {{ .url | quote }}
+{{- end }}
 {{- end }}
 {{- range $source := list "angos" "batlehub" "authentik" }}
 {{- if (index $.Values.operator $source).enabled }}

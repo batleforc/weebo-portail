@@ -63,6 +63,31 @@
                     "nullable": true,
                     "pattern": "^https://",
                     "type": "string"
+                  },
+                  "links": {
+                    "description": "RFC 0018 §6.1: the links of the tab, in the configuration's order,\neach built from a template and never called. `dashboard_url` is the\nfirst of them during the 0.8 series.",
+                    "items": {
+                      "description": "One link of the Exploitation tab (RFC 0018 §6.1): its title is the\noperator's configuration, its URL `https://` on a fixed host.",
+                      "properties": {
+                        "title": {
+                          "maxLength": 40,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "url": {
+                          "maxLength": 2048,
+                          "pattern": "^https://",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "url"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 8,
+                    "type": "array"
                   }
                 },
                 "type": "object"

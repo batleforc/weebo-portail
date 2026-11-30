@@ -11,6 +11,7 @@ pub mod deploy;
 pub mod descriptor;
 pub mod interfaces;
 pub mod objects;
+pub mod operations;
 pub mod paths;
 pub mod self_service;
 pub mod slug;

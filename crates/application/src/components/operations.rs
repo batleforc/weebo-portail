@@ -1,6 +1,6 @@
 //! The Exploitation tab in the projects pass (RFC 0008 phase 5): one
 //! `CatalogOperations` per confirmed project of a team namespace, holding
-//! the link of its supervision (ClickStack), built from `dashboard_url`
+//! the links of its tools, built from the configured templates (RFC 0018)
 //! and never called. Read like the Build tab: the owning team, then what
 //! `tabs.operations` says, never wider than the project (threat T2). A
 //! brick has one only where its Build may be (decision V1). Feature off:
@@ -9,19 +9,25 @@
 use std::collections::BTreeSet;
 
 use catalog_api::{
-    CatalogOperationsStatus, Condition, TAB_OPERATIONS, TabTarget, TargetKind, tab_object_name,
+    CatalogOperationsStatus, ComponentStatus, Condition, OperationsLink, Source, TAB_OPERATIONS,
+    TabTarget, TargetKind, tab_object_name,
 };
 use catalog_domain::build::{tab_access, wider_warning};
-use catalog_domain::interfaces::dashboard_url;
+use catalog_domain::operations::{MAX_LINKS, Vars, link};
 
 use super::{BuildView, BuildWant, ComponentPass, ComponentReport, ComponentStore, ComponentView};
 
 /// `[features.operations]` and the `[catalog]` key it reads (RFC 0008 §4.1).
 #[derive(Clone, Debug)]
 pub struct OperationsSettings {
-    /// `https://…{component}…`, checked at start.
-    pub dashboard_url: String,
+    /// `(title, template)` in the configuration's order, checked at start
+    /// (RFC 0018 §4.3); the deprecated `dashboard_url` is the first one.
+    pub links: Vec<(String, String)>,
     pub public_namespace: String,
+    /// The installed CRD knows `status.links` (RFC 0018 §6.2). Without it
+    /// only `dashboard_url` is written: a field the apiserver prunes would
+    /// make every pass rewrite every object.
+    pub crd_links: bool,
 }
 
 /// A `CatalogOperations` to write: like a [`BuildWant`].
@@ -44,9 +50,52 @@ pub(super) struct ProjectOperations {
     pub warning: Option<Condition>,
 }
 
-fn status(settings: &OperationsSettings, component: &str) -> CatalogOperationsStatus {
+fn status(settings: &OperationsSettings, vars: &Vars<'_>) -> CatalogOperationsStatus {
+    let links: Vec<OperationsLink> = settings
+        .links
+        .iter()
+        .take(MAX_LINKS)
+        .filter_map(|(title, template)| {
+            let url = link(template, vars);
+            if url.is_none() {
+                // The normal case (a brick has no `{namespace}`): no warning.
+                tracing::debug!(title, component = vars.component, "operations link dropped");
+            }
+            Some(OperationsLink {
+                title: title.clone(),
+                url: url?,
+            })
+        })
+        .collect();
     CatalogOperationsStatus {
-        dashboard_url: dashboard_url(&settings.dashboard_url, component),
+        // RFC 0018 §4.4: the first link built, for clients of the 0.8 series.
+        dashboard_url: links.first().map(|l| l.url.clone()),
+        links: if settings.crd_links {
+            links
+        } else {
+            Vec::new()
+        },
+    }
+}
+
+/// What a project's links are filled with (RFC 0018 §4.2).
+fn project_vars<'a>(c: &'a ComponentView, status: &'a ComponentStatus) -> Vars<'a> {
+    let mut argocd = status.facets.iter().filter(|f| f.source == Source::Argocd);
+    let argocd_app = match (argocd.next(), argocd.next()) {
+        (Some(only), None) => Some(only.name.as_str()),
+        _ => None,
+    };
+    Vars {
+        component: Some(&c.name),
+        namespace: Some(&c.namespace),
+        team: status.team.as_deref(),
+        system: status.descriptor.as_ref().and_then(|d| d.system.as_deref()),
+        argocd_app,
+        repo: status
+            .locations
+            .iter()
+            .find(|l| l.confirmed)
+            .map(|l| l.slug.as_str()),
     }
 }
 
@@ -54,6 +103,7 @@ fn status(settings: &OperationsSettings, component: &str) -> CatalogOperationsSt
 /// teams `tabs.operations` lets in, and the warning for those it cannot.
 pub(super) fn project(
     c: &ComponentView,
+    current: &ComponentStatus,
     team: &str,
     known: &BTreeSet<String>,
     settings: &OperationsSettings,
@@ -68,7 +118,7 @@ pub(super) fn project(
                 namespace: c.namespace.clone(),
                 name: c.name.clone(),
             },
-            status: status(settings, &c.name),
+            status: status(settings, &project_vars(c, current)),
             owner: Some((c.name.clone(), c.uid.clone())),
         }),
         public: access.public,
@@ -105,7 +155,15 @@ pub(super) fn bricks(builds: &[BuildWant], settings: &OperationsSettings) -> Vec
             namespace: b.namespace.clone(),
             name: b.name.clone(),
             target: b.target.clone(),
-            status: status(settings, &b.target.name),
+            // RFC 0018 §4.2: a brick knows its Application's name only.
+            status: status(
+                settings,
+                &Vars {
+                    component: Some(&b.target.name),
+                    argocd_app: Some(&b.target.name),
+                    ..Vars::default()
+                },
+            ),
             owner: None,
         })
         .collect()

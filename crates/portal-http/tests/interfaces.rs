@@ -71,8 +71,18 @@ fn pass(operator: &Client, forge: &RecordedForgejo, on: bool) -> Pass {
     )
     .with_interfaces(on)
     .with_operations(on.then(|| OperationsSettings {
-        dashboard_url: "https://clickstack.weebo.poc/search?service={component}".into(),
+        links: vec![
+            (
+                "Supervision".into(),
+                "https://clickstack.weebo.poc/search?service={component}".into(),
+            ),
+            (
+                "Grafana".into(),
+                "https://grafana.weebo.poc/d/app?var-ns={namespace}&var-app={component}".into(),
+            ),
+        ],
         public_namespace: "catalog-public".into(),
+        crd_links: true,
     }))
 }
 
@@ -253,6 +263,14 @@ async fn interfaces_are_read_inside_the_repository_and_operations_by_their_rbac(
     assert_eq!(
         card["operations"]["dashboardUrl"],
         "https://clickstack.weebo.poc/search?service=weebodevimage"
+    );
+    // RFC 0018 §6.P.1: the links through a real apiserver, `{namespace}` filled.
+    assert_eq!(
+        card["operations"]["links"],
+        serde_json::json!([
+            {"title": "Supervision", "url": "https://clickstack.weebo.poc/search?service=weebodevimage"},
+            {"title": "Grafana", "url": "https://grafana.weebo.poc/d/app?var-ns=team-weebo&var-app=weebodevimage"},
+        ])
     );
     let card = json(portal.get(path, Some(&mobile)).await).await;
     assert!(card["operations"].is_object(), "{card}");

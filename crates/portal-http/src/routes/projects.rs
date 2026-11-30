@@ -271,23 +271,45 @@ pub struct ProjectInterface {
     pub spec: InterfaceSpec,
 }
 
-/// The Exploitation tab: a link to the project's supervision.
+/// The Exploitation tab (RFC 0008 phase 5, RFC 0018): the links of the
+/// tools of a project or a brick, built by the operator, never called.
 #[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectOperations {
-    /// `https://` only; absent when the operator could not build one.
+    /// Deprecated, removed in 0.9.0: the first of `links`. `https://` only;
+    /// absent when the operator could not build one.
     pub dashboard_url: Option<String>,
+    /// In the operator's configured order, 8 at most (RFC 0018 §4.4).
+    pub links: Vec<OperationsLinkView>,
+}
+
+/// One link of the Exploitation tab: `https://` only (threat T9).
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OperationsLinkView {
+    pub title: String,
+    pub url: String,
 }
 
 impl From<&CatalogOperations> for ProjectOperations {
     fn from(o: &CatalogOperations) -> Self {
+        let status = o.status.as_ref();
         Self {
-            dashboard_url: o
-                .status
-                .as_ref()
+            dashboard_url: status
                 .and_then(|s| s.dashboard_url.as_deref())
                 .and_then(safe_link)
                 .map(str::to_owned),
+            links: status
+                .into_iter()
+                .flat_map(|s| s.links.iter())
+                .take(catalog_api::MAX_OPERATIONS_LINKS)
+                .filter_map(|l| {
+                    safe_link(&l.url).map(|u| OperationsLinkView {
+                        title: l.title.clone(),
+                        url: u.to_owned(),
+                    })
+                })
+                .collect(),
         }
     }
 }

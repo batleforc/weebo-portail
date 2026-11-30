@@ -247,14 +247,18 @@ async fn the_feature_off_reads_and_leaves_nothing() {
     );
 }
 
-fn ops() -> OperationsSettings {
+pub(super) fn ops() -> OperationsSettings {
     OperationsSettings {
-        dashboard_url: "https://clickstack.weebo.poc/search?service={component}".into(),
+        links: vec![(
+            "Supervision".into(),
+            "https://clickstack.weebo.poc/search?service={component}".into(),
+        )],
         public_namespace: "catalog-public".into(),
+        crd_links: true,
     }
 }
 
-fn with_operations(
+pub(super) fn with_operations(
     mut c: ComponentView,
     visibility: Option<Visibility>,
     with: &[&str],

@@ -107,15 +107,24 @@ operator:
   # egress added.
   interfaces:
     enabled: false
-  # RFC 0008 phase 5: the Exploitation tab, one CatalogOperations per
-  # confirmed project (and per brick that has a Build) holding the link of
-  # its supervision: dashboardUrl with {component} encoded. A link built,
-  # never called: no egress added. Read by the owning team, then by what
-  # its tabs.operations says. Off: every CatalogOperations and Exploitation
-  # right is swept. Needs forges.
+  # RFC 0008 phase 5, RFC 0018: the Exploitation tab, one CatalogOperations
+  # per confirmed project (and per brick that has a Build) holding the links
+  # of its tools. Links built, never called: no egress added. Read by the
+  # owning team, then by what its tabs.operations says. Off: every
+  # CatalogOperations and Exploitation right is swept. Needs forges.
   operations:
     enabled: false
-    dashboardUrl: "https://clickstack.weebo.poc/search?service={component}"
+    # Deprecated (RFC 0018 decision 5): rendered only when not empty, as the
+    # first link « Supervision »; refused from 0.9.0, move it to links.
+    dashboardUrl: ""
+    # 8 at most, in this order. title: 1 to 40 characters, unique. url:
+    # https://<fixed host>, variables {component} {namespace} {team}
+    # {system} {argocdApp} {repo} (percent-encoded; a link whose variable is
+    # absent for an object is left out of it: a brick has only {component}
+    # and {argocdApp}).
+    links:
+      - title: Supervision
+        url: "https://clickstack.weebo.poc/search?service={component}"
   # RFC 0010 §4.2 (decision 19): checks that would turn existing projects
   # « à faire », off by default. branchProtection: the `protected` of the
   # default branch, read with the head commit (no call added).

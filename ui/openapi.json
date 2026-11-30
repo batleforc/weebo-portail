@@ -2227,6 +2227,22 @@
           }
         }
       },
+      "OperationsLinkView": {
+        "type": "object",
+        "description": "One link of the Exploitation tab: `https://` only (threat T9).",
+        "required": [
+          "title",
+          "url"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
       "PathRequest": {
         "type": "object",
         "description": "What a path's form sends (RFC 0012 §4.4).",
@@ -2748,14 +2764,24 @@
       },
       "ProjectOperations": {
         "type": "object",
-        "description": "The Exploitation tab: a link to the project's supervision.",
+        "description": "The Exploitation tab (RFC 0008 phase 5, RFC 0018): the links of the\ntools of a project or a brick, built by the operator, never called.",
+        "required": [
+          "links"
+        ],
         "properties": {
           "dashboardUrl": {
             "type": [
               "string",
               "null"
             ],
-            "description": "`https://` only; absent when the operator could not build one."
+            "description": "Deprecated, removed in 0.9.0: the first of `links`. `https://` only;\nabsent when the operator could not build one."
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperationsLinkView"
+            },
+            "description": "In the operator's configured order, 8 at most (RFC 0018 §4.4)."
           }
         }
       },

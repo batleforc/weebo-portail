@@ -205,16 +205,57 @@ fn self_service(config: &Config) -> anyhow::Result<Option<&SelfServiceFeature>> 
     Ok(Some(s))
 }
 
-/// `[features.operations]` (RFC 0008 §4.1): the link of the Exploitation
-/// tab, built and never called.
+/// `[features.operations]` (RFC 0008 §4.1, RFC 0018 §4.1): the links of
+/// the Exploitation tab, built and never called.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OperationsFeature {
     #[serde(default)]
     enabled: bool,
-    dashboard_url: String,
+    /// Deprecated (RFC 0018 decision 5): read in 0.8.x as the first link,
+    /// « Supervision ».
+    #[serde(default)]
+    dashboard_url: Option<String>,
+    #[serde(default)]
+    links: Vec<LinkFeature>,
 }
 
+/// `[[features.operations.links]]` (RFC 0018 §4.1).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LinkFeature {
+    title: String,
+    url: String,
+}
+
+/// One template (RFC 0018 §4.3): a fixed `https://` host, known
+/// variables only, 1 024 bytes at most. `at` names it in the message.
+fn check_template(at: &str, url: &str) -> anyhow::Result<()> {
+    use catalog_domain::operations::{MAX_TEMPLATE, VARIABLES, fixed_host, variables};
+    if !fixed_host(url) {
+        bail!("{at}.url: must be https://<fixed host>…, no @ or {{…}} in the host");
+    }
+    if url.len() > MAX_TEMPLATE {
+        bail!("{at}.url: {MAX_TEMPLATE} bytes at most");
+    }
+    let known = || {
+        VARIABLES
+            .iter()
+            .map(|v| format!("{{{v}}}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let Some(names) = variables(url) else {
+        bail!("{at}.url: a {{ is never closed (known: {})", known());
+    };
+    if let Some(unknown) = names.iter().find(|n| !VARIABLES.contains(n)) {
+        bail!(
+            "{at}.url: unknown variable {{{unknown}}} (known: {})",
+            known()
+        );
+    }
+    Ok(())
+}
 /// `[features.interfaces]` on: the projects' `kind: API` and the
 /// `IngressRoute`s are read. Closed at start without a forge.
 fn interfaces_on(config: &Config) -> anyhow::Result<bool> {
@@ -229,26 +270,50 @@ fn interfaces_on(config: &Config) -> anyhow::Result<bool> {
     Ok(on)
 }
 
-/// Closed at start (RFC 0008 §7.3): a `dashboard_url` that is not
-/// `https://<host>…` with `{component}`, or no forge (no project to link).
-fn operations_settings(config: &Config) -> anyhow::Result<Option<OperationsSettings>> {
+/// Closed at start (RFC 0018 §4.3): each template checked, 8 at most,
+/// titles of 1 to 40 characters and unique, at least one link, and a
+/// forge (no project to link without one). `crd_links`: the installed CRD
+/// knows `status.links` (§6.2).
+fn operations_settings(
+    config: &Config,
+    crd_links: bool,
+) -> anyhow::Result<Option<OperationsSettings>> {
+    use catalog_domain::operations::{MAX_LINKS, MAX_TITLE};
     let Some(o) = config.features.operations.as_ref().filter(|o| o.enabled) else {
         return Ok(None);
     };
     if config.forges.is_empty() {
         bail!("features.operations needs a forge to read");
     }
-    let host_ok = o
-        .dashboard_url
-        .strip_prefix("https://")
-        .and_then(|r| r.split(['/', '?', '#']).next())
-        .is_some_and(|h| !h.is_empty() && !h.contains(['@', '{']));
-    if !host_ok || !o.dashboard_url.contains("{component}") || o.dashboard_url.len() > 1024 {
-        bail!("features.operations.dashboard_url must be https://<host>… with {{component}}");
+    let mut links: Vec<(String, String)> = Vec::new();
+    if let Some(url) = &o.dashboard_url {
+        check_template("features.operations.dashboard_url", url)?;
+        links.push(("Supervision".into(), url.clone()));
+    }
+    for (i, l) in o.links.iter().enumerate() {
+        let at = format!("features.operations.links[{i}]");
+        check_template(&at, &l.url)?;
+        let title_ok = (1..=MAX_TITLE).contains(&l.title.chars().count())
+            && !l.title.chars().any(char::is_control)
+            && !links.iter().any(|(t, _)| *t == l.title);
+        if !title_ok {
+            bail!("{at}.title: 1 to {MAX_TITLE} characters, unique");
+        }
+        links.push((l.title.clone(), l.url.clone()));
+    }
+    if links.is_empty() {
+        bail!("features.operations needs links");
+    }
+    if links.len() > MAX_LINKS {
+        bail!(
+            "features.operations.links: {} links, {MAX_LINKS} at most",
+            links.len()
+        );
     }
     Ok(Some(OperationsSettings {
-        dashboard_url: o.dashboard_url.clone(),
+        links,
         public_namespace: config.catalog.public_namespace.clone(),
+        crd_links,
     }))
 }
 
@@ -510,7 +575,7 @@ fn parse(text: &str) -> anyhow::Result<(Config, ArgocdSettings)> {
     build_settings(&config)?;
     usage_settings(&config)?;
     interfaces_on(&config)?;
-    operations_settings(&config)?;
+    operations_settings(&config, true)?;
     self_service(&config)?;
     Ok((config, settings))
 }
@@ -575,22 +640,12 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
         }
     });
 
-    let components = components(&config, &client)?;
-    if components.is_some() {
-        // RFC 0014 §6.3: logged, never fatal; the pass runs either way.
-        let crd = KubeComponents::new(
-            client.clone(),
-            config.catalog.public_namespace.clone(),
-            config.catalog.unclaimed_namespace.clone(),
-        );
-        match crd.crd_knows_relations().await {
-            Ok(true) => {}
-            Ok(false) => tracing::warn!(
-                "the installed Component CRD has no status.relations: relations are dropped by the apiserver; apply deploy/crd (task crdgen)"
-            ),
-            Err(err) => tracing::warn!(error = %err, "could not read the Component CRD"),
-        }
-    }
+    let crd = if config.forges.is_empty() {
+        CrdFields::default()
+    } else {
+        crd_fields(&config, &client).await
+    };
+    let components = components(&config, &client, crd)?;
     let objects: Vec<KubeObjects> = object_sources(&config)
         .into_iter()
         .filter_map(|s| KubeObjects::new(client.clone(), s))
@@ -733,7 +788,78 @@ fn forge_client(f: &ForgeConfig, build: bool) -> anyhow::Result<AnyForge> {
 
 /// The projects pass, when forges are configured. A token or CA file that
 /// cannot be read stops the start: never fall back to anonymous silently.
-fn components(config: &Config, client: &Client) -> anyhow::Result<Option<Components>> {
+/// What the installed CRDs know (RFC 0014 §6.3, RFC 0018 §6.2): Helm
+/// never upgrades `crds/`, and the apiserver prunes an unknown field
+/// without an error.
+#[derive(Clone, Copy, Debug)]
+struct CrdFields {
+    /// `CatalogOperations.status.links`.
+    links: bool,
+}
+
+impl Default for CrdFields {
+    fn default() -> Self {
+        Self { links: true }
+    }
+}
+
+/// Read once at start. `relations` is only logged (the pass runs either
+/// way); `links` missing turns that part off with an `error`, so that no
+/// pass rewrites every object (RFC 0018 §10.2).
+async fn crd_fields(config: &Config, client: &Client) -> CrdFields {
+    let crd = KubeComponents::new(
+        client.clone(),
+        config.catalog.public_namespace.clone(),
+        config.catalog.unclaimed_namespace.clone(),
+    );
+    let mut fields = CrdFields::default();
+    match crd.crd_knows(CRD_COMPONENTS, "relations").await {
+        Ok(true) => {}
+        Ok(false) => tracing::warn!(
+            "the installed Component CRD has no status.relations: relations are dropped by the apiserver; apply deploy/crd (task crdgen)"
+        ),
+        Err(err) => tracing::warn!(error = %err, "could not read the Component CRD"),
+    }
+    if config
+        .features
+        .operations
+        .as_ref()
+        .is_some_and(|o| o.enabled)
+    {
+        if config
+            .features
+            .operations
+            .as_ref()
+            .is_some_and(|o| o.dashboard_url.is_some())
+        {
+            tracing::warn!(
+                "features.operations.dashboard_url is deprecated and refused from 0.9.0: move it to [[features.operations.links]]"
+            );
+        }
+        fields.links = match crd.crd_knows(CRD_OPERATIONS, "links").await {
+            Ok(known) => known,
+            Err(err) => {
+                tracing::error!(error = %err, "could not read the CatalogOperations CRD");
+                false
+            }
+        };
+        if !fields.links {
+            tracing::error!(
+                "the installed CatalogOperations CRD has no status.links: links are off; apply deploy/crd (task crdgen) and restart"
+            );
+        }
+    }
+    fields
+}
+
+const CRD_COMPONENTS: &str = "components.catalog.weebo.io";
+const CRD_OPERATIONS: &str = "catalogoperations.catalog.weebo.io";
+
+fn components(
+    config: &Config,
+    client: &Client,
+    crd: CrdFields,
+) -> anyhow::Result<Option<Components>> {
     if config.forges.is_empty() {
         return Ok(None);
     }
@@ -776,7 +902,7 @@ fn components(config: &Config, client: &Client) -> anyhow::Result<Option<Compone
         .with_technologies(technologies)
         .with_build(build_settings(config)?)
         .with_interfaces(interfaces_on(config)?)
-        .with_operations(operations_settings(config)?)
+        .with_operations(operations_settings(config, crd.links)?)
         .with_branch_protection(
             config
                 .features
@@ -941,20 +1067,23 @@ lint_contexts = ["lint", "clippy"]
     fn interfaces_and_operations_are_closed_at_start() {
         let (config, _) = parse(&format!("{OK}{FORGE}")).unwrap();
         assert!(!interfaces_on(&config).unwrap());
-        assert!(operations_settings(&config).unwrap().is_none());
+        assert!(operations_settings(&config, true).unwrap().is_none());
         let on = format!(
             "{OK}{FORGE}\n[features.interfaces]\nenabled = true\n[features.operations]\nenabled = true\ndashboard_url = \"https://clickstack.weebo.poc/search?service={{component}}\"\n"
         );
         let (config, _) = parse(&on).unwrap();
         assert!(interfaces_on(&config).unwrap());
+        // RFC 0018 §4.3: the deprecated key is the first link, « Supervision ».
         assert_eq!(
-            operations_settings(&config).unwrap().unwrap().dashboard_url,
-            "https://clickstack.weebo.poc/search?service={component}"
+            operations_settings(&config, true).unwrap().unwrap().links,
+            [(
+                "Supervision".to_owned(),
+                "https://clickstack.weebo.poc/search?service={component}".to_owned()
+            )]
         );
         assert!(parse(&format!("{OK}\n[features.interfaces]\nenabled = true\n")).is_err());
         for bad in [
             "http://clickstack.weebo.poc/?s={component}",
-            "https://clickstack.weebo.poc/search",
             "https://{component}.evil",
             "https://user@clickstack.weebo.poc/{component}",
             "javascript:{component}",
@@ -965,7 +1094,83 @@ lint_contexts = ["lint", "clippy"]
             );
             assert!(parse(&text).is_err(), "{bad}");
         }
+        // A link without any variable is fine now (RFC 0018 §4.1).
+        let fixed = on.replace(
+            "https://clickstack.weebo.poc/search?service={component}",
+            "https://clickstack.weebo.poc/search",
+        );
+        assert!(parse(&fixed).is_ok());
         assert!(parse(&on.replace("dashboard_url", "dashboard")).is_err());
+    }
+
+    const OPS: &str = "\n[features.operations]\nenabled = true\n";
+
+    fn ops_error(links: &str) -> String {
+        parse(&format!("{OK}{FORGE}{OPS}{links}"))
+            .unwrap_err()
+            .to_string()
+    }
+
+    fn link_toml(title: &str, url: &str) -> String {
+        format!("\n[[features.operations.links]]\ntitle = {title:?}\nurl = {url:?}\n")
+    }
+
+    /// RFC 0018 §4.3: each refusal, with its message.
+    #[test]
+    fn operations_links_are_closed_at_start() {
+        let good = link_toml(
+            "Grafana",
+            "https://g.weebo.poc/d?ns={namespace}&app={component}",
+        );
+        let (config, _) = parse(&format!("{OK}{FORGE}{OPS}{good}")).unwrap();
+        let s = operations_settings(&config, true).unwrap().unwrap();
+        assert_eq!(s.links.len(), 1);
+        assert!(s.crd_links);
+
+        let bad = good.clone() + &link_toml("Argo", "https://{component}.weebo.poc/");
+        assert_eq!(
+            ops_error(&bad),
+            "features.operations.links[1].url: must be https://<fixed host>…, no @ or {…} in the host"
+        );
+        let bad = good.clone() + &link_toml("X", "https://g.weebo.poc/{repository}");
+        assert_eq!(
+            ops_error(&bad),
+            "features.operations.links[1].url: unknown variable {repository} (known: {component}, {namespace}, {team}, {system}, {argocdApp}, {repo})"
+        );
+        let nine: String = (0..9)
+            .map(|i| link_toml(&format!("L{i}"), "https://g.weebo.poc/"))
+            .collect();
+        assert_eq!(
+            ops_error(&nine),
+            "features.operations.links: 9 links, 8 at most"
+        );
+        for title in ["", &"t".repeat(41), "Grafana"] {
+            let bad = good.clone() + &link_toml(title, "https://g.weebo.poc/");
+            assert_eq!(
+                ops_error(&bad),
+                "features.operations.links[1].title: 1 to 40 characters, unique",
+                "{title:?}"
+            );
+        }
+        let long = format!("https://g.weebo.poc/{}", "a".repeat(1100));
+        assert_eq!(
+            ops_error(&link_toml("Long", &long)),
+            "features.operations.links[0].url: 1024 bytes at most"
+        );
+        assert_eq!(ops_error(""), "features.operations needs links");
+        // `dashboard_url` and `links`: the first is « Supervision ».
+        let both = format!(
+            "{OK}{FORGE}{OPS}dashboard_url = \"https://cs.weebo.poc/?s={{component}}\"\n{good}"
+        );
+        let (config, _) = parse(&both).unwrap();
+        let titles: Vec<String> = operations_settings(&config, false)
+            .unwrap()
+            .unwrap()
+            .links
+            .into_iter()
+            .map(|(t, _)| t)
+            .collect();
+        assert_eq!(titles, ["Supervision", "Grafana"]);
     }
 
     #[test]
@@ -1122,7 +1327,10 @@ allowed_owners = ["batleforc"]
             Some("longhorn")
         );
         assert!(interfaces_on(&config).unwrap());
-        assert!(operations_settings(&config).unwrap().is_some());
+        let ops = operations_settings(&config, true).unwrap().unwrap();
+        // RFC 0018 §4.1: the chart's default, the same link as before.
+        assert_eq!(ops.links.len(), 1);
+        assert_eq!(ops.links[0].0, "Supervision");
     }
 
     const SELF_SERVICE: &str = r#"

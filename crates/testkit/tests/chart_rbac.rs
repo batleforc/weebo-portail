@@ -897,6 +897,16 @@ async fn the_self_service_rights_hold_on_a_real_apiserver() {
         )
         .await
     );
+    // RFC 0018 §6.2: the CatalogOperations CRD, for `status.links`.
+    assert!(
+        allowed(
+            &admin,
+            OPERATOR,
+            SA_GROUPS,
+            &crd("catalogoperations.catalog.weebo.io")
+        )
+        .await
+    );
     assert!(!allowed(&admin, OPERATOR, SA_GROUPS, &crd("secrets.example.io")).await);
     assert!(
         !allowed(

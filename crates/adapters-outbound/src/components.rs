@@ -99,19 +99,19 @@ impl KubeComponents {
         Api::namespaced(self.client.clone(), &self.public_namespace)
     }
 
-    /// RFC 0014 §6.3: whether the installed `Component` CRD knows
-    /// `status.relations`. Helm never upgrades `crds/`: an old one makes
-    /// the apiserver drop the relations without an error.
-    pub async fn crd_knows_relations(&self) -> Result<bool, kube::Error> {
+    /// Whether the installed CRD `crd` knows `status.<field>` (RFC 0014
+    /// §6.3, RFC 0018 §6.2). Helm never upgrades `crds/`: an old one makes
+    /// the apiserver drop the field without an error.
+    pub async fn crd_knows(&self, crd: &str, field: &str) -> Result<bool, kube::Error> {
         let api: Api<CustomResourceDefinition> = Api::all(self.client.clone());
-        let crd = api.get("components.catalog.weebo.io").await?;
+        let crd = api.get(crd).await?;
         Ok(crd.spec.versions.iter().any(|v| {
             v.schema
                 .as_ref()
                 .and_then(|s| s.open_api_v3_schema.as_ref())
                 .and_then(|s| s.properties.as_ref()?.get("status"))
                 .and_then(|s| s.properties.as_ref())
-                .is_some_and(|p| p.contains_key("relations"))
+                .is_some_and(|p| p.contains_key(field))
         }))
     }
 }

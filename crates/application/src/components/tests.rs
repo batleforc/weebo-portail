@@ -22,6 +22,7 @@ struct Store {
     resources: Mutex<BTreeMap<String, ResourceStatus>>,
     /// RFC 0008 phase 5: the CatalogOperations by `(namespace, name)`.
     operations: Mutex<BTreeMap<(String, String), OperationsWant>>,
+    operations_writes: Mutex<usize>,
 }
 
 impl ComponentStore for &Store {
@@ -190,6 +191,9 @@ impl ComponentStore for &Store {
             .collect())
     }
     async fn apply_operations(&self, o: &OperationsWant) -> Result<(), PortError> {
+        let mut w = self.operations_writes.lock().unwrap();
+        *w = w.saturating_add(1);
+        drop(w);
         self.operations
             .lock()
             .unwrap()
@@ -489,6 +493,7 @@ fn store(components: Vec<ComponentView>) -> Store {
         build_writes: Mutex::default(),
         resources: Mutex::default(),
         operations: Mutex::default(),
+        operations_writes: Mutex::default(),
     }
 }
 
@@ -1147,6 +1152,7 @@ async fn the_mirror_gap_follows_the_heads_of_both_forges() {
 
 mod build;
 mod interfaces;
+mod operations;
 mod technologies;
 
 /// RFC 0010 §4.2, §6.P.9: `branch-protection` follows the `protected` of

@@ -710,6 +710,25 @@ pub struct CatalogOperationsStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex(pattern = r"^https://"), length(max = 2048))]
     pub dashboard_url: Option<String>,
+    /// RFC 0018 §6.1: the links of the tab, in the configuration's order,
+    /// each built from a template and never called. `dashboard_url` is the
+    /// first of them during the 0.8 series.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 8))]
+    pub links: Vec<OperationsLink>,
+}
+
+/// Most links of a `CatalogOperations` (RFC 0018 §4.2, threat T3).
+pub const MAX_OPERATIONS_LINKS: usize = 8;
+
+/// One link of the Exploitation tab (RFC 0018 §6.1): its title is the
+/// operator's configuration, its URL `https://` on a fixed host.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+pub struct OperationsLink {
+    #[schemars(length(min = 1, max = 40))]
+    pub title: String,
+    #[schemars(regex(pattern = r"^https://"), length(max = 2048))]
+    pub url: String,
 }
 
 /// Most statuses kept in a `CatalogBuild` (RFC 0008 §6.1).

@@ -64,7 +64,7 @@ const band = computed((): Cell[] => {
     judged("interfaces", interfaceChecks(p)),
     judged("deploiement", deployChecks(p)),
     p.operations
-      ? { tab: "exploitation", restricted: true, word: safeHref(p.operations.dashboardUrl) ? t.supervised : t.notJudged }
+      ? { tab: "exploitation", restricted: true, word: p.operations.links.length > 0 ? t.supervised : t.notJudged }
       : reserved("exploitation"),
   ];
 });
@@ -531,18 +531,9 @@ function kindLine(p: Project): string {
           aria-labelledby="operations-title"
         >
           <OperationsTab
-            v-if="project.operations"
             :operations="project.operations"
             :name="project.title ?? project.name"
           />
-          <template v-else>
-            <h3 id="operations-title">
-              {{ messages.tabs.exploitation }}
-            </h3>
-            <p class="refused">
-              {{ t.reserved }}
-            </p>
-          </template>
         </section>
       </div>
 
