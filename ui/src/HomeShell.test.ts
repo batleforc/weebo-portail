@@ -6,6 +6,7 @@ import { expect, test, vi } from "vitest";
 import CommandBar, { type Entry } from "./components/CommandBar.vue";
 import DailyBand from "./components/DailyBand.vue";
 import MemeWidget from "./components/MemeWidget.vue";
+import HomePage from "./components/HomePage.vue";
 
 const entries: Entry[] = [
   { kind: "project", label: "Weebo Dev Image", detail: "team-weebo/weebodevimage", href: "/projets/team-weebo/weebodevimage" },
@@ -64,4 +65,22 @@ test("the band is text; the meme carries its alternative text and walks the list
   expect(meme.get("img").attributes("alt")).not.toBe(first);
   expect(mount(MemeWidget, { props: { memes: [] } }).find("img").exists()).toBe(false);
   expect(mount(MemeWidget, { props: { memes: memes.slice(0, 1) } }).find("button").exists()).toBe(false);
+});
+
+// RFC 0018 decision 7: bricks in bad health change neither the verdict nor « le plus urgent ».
+test("the verdict does not change with bricks in bad health", () => {
+  const props = {
+    workspaces: { namespace: "dev-ws-max", cheUrl: "https://cde.dev.weebo.poc", items: [], truncated: false },
+    rows: [],
+    blocksTruncated: false,
+    projects: [],
+    updatedAt: undefined,
+    memes: [],
+  };
+  const calm = mount(HomePage, { props: { ...props, bricks: [] } }).get(".verdict").text();
+  const sick = mount(HomePage, {
+    props: { ...props, bricks: [{ namespace: "catalog-public", name: "dex", title: "dex", owner: "x", sync: "OutOfSync", health: "Degraded" }] },
+  }).get(".verdict").text();
+  expect(sick).toBe(calm);
+  expect(sick).toContain("Rien ne demande votre attention.");
 });

@@ -211,6 +211,12 @@ RFC écrites le 2026-11-30, en `Draft` : la **0018** (lots A et B,
 ne manque que les briques et un filtre dans « Ce qui bloque ». Prochaine
 étape : trancher les questions ouvertes (§15 de chacune), puis la revue.
 
+**Lots A et B livrés** par la RFC 0018 (phases 1 à 4, branche
+`feat/rfc-0018-0019`) : liens paramétrés, contact de team, runbook et son
+contrôle, filtre de team et briques sous « plateforme » ; voir
+`docs/interfaces-et-exploitation.md` et `docs/contact-de-team.md`. Reste
+pour 0.9.0 : refuser `dashboard_url` et retirer `dashboardUrl` de l'API.
+
 ## Décisions de l'exploitant à ne pas rediscuter
 
 - **Pas de Redis** : l'état des CI est déjà gardé dans `CatalogBuild` ; le

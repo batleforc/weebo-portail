@@ -3,23 +3,41 @@
 // what asks for a gesture, à faire before à surveiller; my workspaces, the
 // failing CI of my projects, the checks on my projects. One row, one state
 // in pattern + word + hue, one gesture at the right edge; the first failed
-// workspace's start is the view's one filled action.
-import { computed } from "vue";
+// workspace's start is the view's one filled action. RFC 0018 phase 4: a
+// Team filter (« toutes », each team in the rows, « plateforme »); the
+// bricks only under « plateforme »; the person's workspaces always.
+import { computed, ref } from "vue";
+import type { Brick } from "../client";
 import { safeHref } from "../bricks";
 import { hasPod, phraseOf, volumeWatched } from "../health";
 import { messages } from "../messages";
 import { shortCommit } from "../projects";
-import { countLevels, type QueueRow } from "../queue";
-import { projectHref, workspaceHref } from "../route";
+import { countLevels, filterQueue, type QueueRow, type TeamFilter, teamsOf } from "../queue";
+import { brickHref, projectHref, workspaceHref } from "../route";
 import ClonePanel from "./ClonePanel.vue";
 import DotIcon from "./DotIcon.vue";
 import StateMatrix from "./StateMatrix.vue";
 
-const props = defineProps<{ rows: readonly QueueRow[]; truncated: boolean }>();
+const props = defineProps<{ rows: readonly QueueRow[]; truncated: boolean; bricks?: readonly Brick[] | undefined }>();
 const d = messages.dashboard;
 const v = messages.checks.value;
 
-const counts = computed(() => countLevels(props.rows));
+/** `all`, `platform`, or `team:<name>`: a native select's value. */
+const choice = ref("all");
+const teams = computed(() => teamsOf(props.rows));
+const filter = computed((): TeamFilter => {
+  if (choice.value === "platform") {
+    return { kind: "platform" };
+  }
+  return choice.value.startsWith("team:") ? { kind: "team", team: choice.value.slice("team:".length) } : { kind: "all" };
+});
+const shown = computed(() => filterQueue(props.rows, props.bricks ?? [], filter.value));
+const counts = computed(() => countLevels(shown.value));
+/** What the filter leaves, said in words when nothing (RFC 0018 §4.5). */
+const empty = computed(() => {
+  const f = filter.value;
+  return f.kind === "team" ? d.clearTeam(f.team) : f.kind === "platform" ? d.clearPlatform : d.clear;
+});
 </script>
 
 <template>
@@ -32,10 +50,29 @@ const counts = computed(() => countLevels(props.rows));
       class="sec"
       tabindex="-1"
     >
-      <span class="pixel">{{ d.queue }}</span><span class="count"><span class="visually-hidden">, </span>{{ rows.length === 0 ? d.clear : d.summary(counts.todo, counts.watch) }}</span>
+      <span class="pixel">{{ d.queue }}</span><span class="count"><span class="visually-hidden">, </span>{{ shown.length === 0 ? empty : d.summary(counts.todo, counts.watch) }}</span>
     </h2>
+    <label class="team">
+      <span class="meta">{{ d.filterTeam }}</span>
+      <select v-model="choice">
+        <option value="all">{{ d.filterAll }}</option>
+        <option
+          v-for="team in teams"
+          :key="team"
+          :value="`team:${team}`"
+        >{{ team }}</option>
+        <option value="platform">{{ d.filterPlatform }}</option>
+      </select>
+    </label>
+    <!-- Always in the page, so a change of count is announced (RGAA 7.5). -->
+    <p
+      class="visually-hidden"
+      role="status"
+    >
+      {{ shown.length === 0 ? empty : d.summary(counts.todo, counts.watch) }}
+    </p>
     <div
-      v-if="rows.length > 0"
+      v-if="shown.length > 0"
       class="table-wrap"
     >
       <table aria-labelledby="bloque">
@@ -63,7 +100,7 @@ const counts = computed(() => countLevels(props.rows));
         </thead>
         <tbody>
           <tr
-            v-for="r in rows"
+            v-for="r in shown"
             :key="r.key"
           >
             <td class="c-state">
@@ -100,7 +137,7 @@ const counts = computed(() => countLevels(props.rows));
               <td class="c-act">
                 <a
                   class="ctl"
-                  :class="{ primary: r === rows[0] && r.w.state === 'failed' }"
+                  :class="{ primary: r === shown[0] && r.w.state === 'failed' }"
                   :href="r.w.open.url"
                   target="_blank"
                   rel="noopener noreferrer"
@@ -132,6 +169,25 @@ const counts = computed(() => countLevels(props.rows));
                   rel="noopener noreferrer"
                   :aria-label="d.failingLink(r.f.status, r.f.name)"
                 >{{ messages.build.linkText }}<DotIcon name="out" /></a>
+              </td>
+            </template>
+            <template v-else-if="r.kind === 'brick'">
+              <th
+                scope="row"
+                class="name"
+              >
+                <a :href="brickHref(r.b.namespace, r.b.name)">{{ r.b.title }}</a>
+                <span class="sub">{{ d.kind.brick }}</span>
+              </th>
+              <td class="what">
+                <span class="text">{{ [r.b.health, r.b.sync].filter((x) => x != null).join(" · ") || d.brickUnknown }}</span>
+              </td>
+              <td class="c-act">
+                <a
+                  class="ctl"
+                  :href="brickHref(r.b.namespace, r.b.name)"
+                  :aria-label="d.seeBrickLabel(r.b.title)"
+                >{{ d.seeBrick }}</a>
               </td>
             </template>
             <template v-else>
@@ -185,6 +241,17 @@ const counts = computed(() => countLevels(props.rows));
   font-weight: 400;
 }
 .sec:focus { outline: none; }
+.team { display: flex; align-items: center; gap: var(--s3); margin: 0 0 var(--s3); }
+.team select {
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--face-text);
+  font-size: var(--t-meta);
+  letter-spacing: 0.06em;
+  padding: var(--s3);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+}
 .sec:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .count { font-family: var(--face-text); font-size: var(--t-meta); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-dim); }
 .table-wrap { overflow-x: auto; overscroll-behavior-x: contain; max-width: 100%; }

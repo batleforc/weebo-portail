@@ -49,6 +49,9 @@ const urgent = computed(() => {
       return h.urgentCi(r.f.status, r.f.name);
     case "check":
       return h.urgentCheck(r.title);
+    // Never in the default rows (RFC 0018 decision 7); typed for completeness.
+    case "brick":
+      return h.urgentBrick(r.b.title);
   }
 });
 
@@ -123,6 +126,7 @@ const summary = computed(() =>
     <HomeQueue
       :rows="rows"
       :truncated="blocksTruncated"
+      :bricks="bricks"
     />
 
     <section aria-labelledby="workspaces">

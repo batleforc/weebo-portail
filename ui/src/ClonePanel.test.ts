@@ -5,9 +5,9 @@
 // is text. §4.3: refusals and the 429 say what to do.
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { Workspace, WorkspaceList } from "./client";
+import type { Brick, HomeBlocks, Workspace, WorkspaceList } from "./client";
 import type { CloneResult } from "./api";
-import { queueOf, tabOf } from "./queue";
+import { filterQueue, queueOf, tabOf, teamsOf } from "./queue";
 
 const api = vi.hoisted(() => ({
   fetchCloneCheck: vi.fn<(name: string) => Promise<CloneResult>>(),
@@ -109,4 +109,52 @@ test("RFC 0018: a runbook check is read in the Exploitation tab, « à surveille
   expect(rows[0]).toMatchObject({ kind: "check", level: "watch", tab: "exploitation" });
   const wrapper = mount(HomeQueue, { props: { rows, truncated: false } });
   expect(wrapper.get("tbody tr").text()).toContain("aucun runbook déclaré");
+});
+
+// RFC 0018 phase 4: the Team filter of « Ce qui bloque ».
+function brick(name: string, health: string, sync = "Synced"): Brick {
+  return { namespace: "catalog-public", name, title: name, owner: "weebo_moderator", sync, health };
+}
+const bricks = [brick("dex", "Degraded", "OutOfSync"), brick("traefik", "Healthy", "OutOfSync"), brick("forgejo", "Healthy")];
+const blocks: HomeBlocks = {
+  todo: [
+    { namespace: "team-weebo", name: "weebo-notify", checks: [{ name: "runbook", value: "watch", reason: "RunbookMissing", message: "" }] },
+    { namespace: "team-mobile", name: "app", checks: [{ name: "argocd", value: "todo", reason: "Degraded", message: "" }] },
+  ],
+  truncated: false,
+};
+
+test("bricks are absent by default, present under « plateforme », Degraded à faire", () => {
+  const rows = queueOf([ws("broken", { state: "failed" })], blocks, "En échec");
+  expect(rows.some((r) => r.kind === "brick")).toBe(false);
+  expect(filterQueue(rows, bricks, { kind: "all" })).toEqual(rows);
+  const platform = filterQueue(rows, bricks, { kind: "platform" });
+  expect(platform.map((r) => [r.kind, r.level])).toEqual([
+    ["workspace", "todo"],
+    ["brick", "todo"],
+    ["brick", "watch"],
+  ]);
+  expect(teamsOf(rows)).toEqual(["mobile", "weebo"]);
+});
+
+test("a team filter keeps the person's workspaces and that team's rows", () => {
+  const rows = queueOf([ws("broken", { state: "failed" })], blocks, "En échec");
+  const weebo = filterQueue(rows, bricks, { kind: "team", team: "weebo" });
+  expect(weebo.map((r) => r.key)).toEqual(["w/broken", "c/team-weebo/weebo-notify/runbook"]);
+});
+
+test("the table: a native select named Team, the count follows the filter, the empty filter in words", async () => {
+  const rows = queueOf([], blocks, "En échec");
+  const wrapper = mount(HomeQueue, { props: { rows, truncated: false, bricks } });
+  const select = wrapper.get("label.team select");
+  expect(wrapper.get("label.team").text()).toContain("Team");
+  expect(select.findAll("option").map((o) => o.text())).toEqual(["toutes", "mobile", "weebo", "plateforme"]);
+  expect(wrapper.get("[role='status']").text()).toBe("1 à faire · 1 à surveiller");
+  await select.setValue("platform");
+  expect(wrapper.get("[role='status']").text()).toBe("1 à faire · 1 à surveiller");
+  expect(wrapper.findAll("tbody tr").map((r) => r.get(".name").text())).toEqual(["dexbrique", "traefikbrique"]);
+  expect(wrapper.get("tbody tr").text()).toContain("Degraded · OutOfSync");
+  const empty = mount(HomeQueue, { props: { rows: [], truncated: false, bricks: [] } });
+  await empty.get("select").setValue("platform");
+  expect(empty.get("[role='status']").text()).toBe("Aucune brique ne demande d'attention.");
 });
