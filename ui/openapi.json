@@ -1384,7 +1384,7 @@
         ],
         "responses": {
           "303": {
-            "description": "To the portal, with the session cookie or an error code"
+            "description": "To the page asked at `/login` (or `/`), with the session cookie, or to `/` with an error code"
           }
         }
       }
@@ -1437,6 +1437,17 @@
         ],
         "summary": "Start signing in: redirects to Dex",
         "operationId": "login",
+        "parameters": [
+          {
+            "name": "next",
+            "in": "query",
+            "description": "RFC 0015 decision 2: the page of the portal to come back to\n(`/projets/team-weebo/x`); anything else is ignored.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "303": {
             "description": "To the issuer's authorization page"

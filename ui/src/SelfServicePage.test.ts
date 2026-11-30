@@ -283,7 +283,8 @@ test("back refused: every outcome has its sentence; refusals are alerts with « 
     }
     expect(sessionStorage.getItem(FLOW)).toBeNull();
     if (outcome === "session") {
-      expect(w.get('.back a[href="/auth/login"]').text()).toBe("Se reconnecter");
+      // RFC 0015 decision 2: signing in again comes back to the offer.
+      expect(w.get('.back a[href="/auth/login?next=%2Fself-service%2Fcomponent"]').text()).toBe("Se reconnecter");
     }
     if (outcome === "forge_down") {
       const assign = vi.spyOn(window.location, "assign").mockImplementation(() => undefined);

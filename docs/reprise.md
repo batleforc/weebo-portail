@@ -94,7 +94,7 @@ mesurer depuis un poste qui les joint. La revue finale du 2026-11-30 a
 rouvert deux questions, tranchées le même jour (§15, décisions 8 et 9) ;
 la phase 3 part dans une version distincte de la phase 1 (§13).
 
-### RFC 0015, graphe à l'échelle et adresses réelles : acceptée
+### RFC 0015, graphe à l'échelle et adresses réelles : implémentée
 
 `docs/rfc/0015-graphe-a-l-echelle-et-adresses.md`. Vue d'ensemble agrégée
 par team ou `system`, vue centrée sur un projet (24 voisins par côté,
@@ -102,8 +102,9 @@ profondeur 1 ou 2), adresses réelles servies par un repli vers
 `index.html`, anciens liens `#/…` réécrits, retour à la page demandée après
 connexion (phase 3). Décisions 2 à 4 du 2026-11-30. **Phase 1 faite**
 (les deux vues) et **phase 2 faite** (adresses réelles, repli de
-`portal-http`, `navigation.ts`, anciens liens réécrits) ; phase 3 (retour
-après connexion) à faire. Ingress (§13) : weebo-si ne déploie pas encore le portail
+`portal-http`, `navigation.ts`, anciens liens réécrits) et **phase 3
+faite** (`/auth/login?next=`, `safe_return`). Reste : les observations du
+§6.P dans un vrai navigateur au premier déploiement (RFC §18). Ingress (§13) : weebo-si ne déploie pas encore le portail
 (`51f3c2b`) ; sa future IngressRoute doit être une règle `Host` seule, sans
 `PathPrefix`, pour que les liens profonds arrivent à `portal-http`.
 

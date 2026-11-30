@@ -14,7 +14,7 @@ import type { FieldProblem, FieldView, LinkView, OfferView, PathView, Rendered, 
 import { fetchOffers, renderSelfService, renderSelfServicePath, startPathPullRequest, startPullRequest, type Failure } from "../api";
 import { safeHref } from "../bricks";
 import { messages } from "../messages";
-import { selfServiceHref } from "../route";
+import { selfServiceHref, signInHref } from "../route";
 import DotIcon from "./DotIcon.vue";
 import StateMatrix from "./StateMatrix.vue";
 
@@ -555,7 +555,7 @@ onMounted(() => {
         <a
           v-if="back.outcome === 'session'"
           class="ctl"
-          href="/auth/login"
+          :href="signInHref({ page: 'selfService', offer: props.offerId })"
         >{{ s.pr.signIn }}</a>
       </p>
       <template v-if="backView.ok && backLinks.length > 0">

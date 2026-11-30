@@ -16,22 +16,58 @@ use crate::session::{
     session_cookie, set_cookie_len,
 };
 
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct LoginQuery {
+    /// RFC 0015 decision 2: the page of the portal to come back to
+    /// (`/projets/team-weebo/x`); anything else is ignored.
+    pub next: Option<String>,
+}
+
+/// Longest `next` kept.
+const MAX_NEXT: usize = 512;
+
+/// A page of this portal, or nothing (RFC 0015 T8): a path from the root,
+/// never `//` (another host), only `[A-Za-z0-9/._-]`, no `.` or `..`
+/// segment, never under `/api`, `/auth`, `/scalar` or `/assets`; a query of
+/// `[A-Za-z0-9=&%+._-]`. Whatever passes stays on this origin.
+pub fn safe_return(next: &str) -> Option<String> {
+    if next.len() > MAX_NEXT {
+        return None;
+    }
+    let (path, query) = next.split_once('?').unwrap_or((next, ""));
+    let path_ok = path.starts_with('/')
+        && !path.starts_with("//")
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+        && !path.split('/').any(|s| s == "." || s == "..")
+        && !crate::reserved(path);
+    let query_ok = query
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"=&%+._-".contains(&b));
+    (path_ok && query_ok).then(|| next.to_owned())
+}
+
 /// Start signing in: redirects to Dex
 #[utoipa::path(
     get,
     path = "/login",
     tag = "session",
+    params(LoginQuery),
     responses((status = 303, description = "To the issuer's authorization page"))
 )]
 pub async fn login(
     State(state): State<AppState>,
     jar: PrivateCookieJar,
+    Query(query): Query<LoginQuery>,
 ) -> Result<Response, ApiError> {
     let (url, login) = state.oidc.begin().map_err(|e| {
         tracing::warn!(reason = %e, "login start");
         ApiError::Internal
     })?;
-    let jar = jar.add(login_cookie(&login)?);
+    let next = query.next.as_deref().and_then(safe_return);
+    let jar = jar.add(login_cookie(login, next)?);
     Ok((jar, Redirect::to(url.as_str())).into_response())
 }
 
@@ -54,7 +90,7 @@ pub const MAX_PARAM: usize = 512;
     path = "/callback",
     tag = "session",
     params(CallbackQuery),
-    responses((status = 303, description = "To the portal, with the session cookie or an error code"))
+    responses((status = 303, description = "To the page asked at `/login` (or `/`), with the session cookie, or to `/` with an error code"))
 )]
 pub async fn callback(
     State(state): State<AppState>,
@@ -66,7 +102,8 @@ pub async fn callback(
     if query.error.as_deref() == Some("access_denied") {
         return (jar, Redirect::to("/?login=denied")).into_response();
     }
-    let (Some(code), Some(query_state), Some(login)) = (query.code, query.state, login) else {
+    let (Some(code), Some(query_state), Some((login, next))) = (query.code, query.state, login)
+    else {
         tracing::info!("callback without code, state or login cookie");
         return (jar, Redirect::to("/?login=error")).into_response();
     };
@@ -90,7 +127,12 @@ pub async fn callback(
                     .into_response();
             }
             tracing::info!("session opened");
-            (jar, Redirect::to("/")).into_response()
+            // Checked by `safe_return` when it was kept; checked again here.
+            let to = next
+                .as_deref()
+                .and_then(safe_return)
+                .unwrap_or_else(|| "/".to_owned());
+            (jar, Redirect::to(&to)).into_response()
         }
         Err(reason) => {
             tracing::info!(%reason, "login refused");

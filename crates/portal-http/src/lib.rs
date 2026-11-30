@@ -240,7 +240,7 @@ async fn timeout(req: Request, next: Next) -> Response {
 
 /// Paths that are never a page of the UI (RFC 0015 §5.1): a miss there is a
 /// 404, never `index.html` (threat T1).
-fn reserved(path: &str) -> bool {
+pub(crate) fn reserved(path: &str) -> bool {
     ["/api", "/auth", "/scalar", "/assets"].iter().any(|p| {
         path.strip_prefix(p)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))

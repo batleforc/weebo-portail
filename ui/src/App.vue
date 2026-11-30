@@ -39,7 +39,7 @@ import WorkspacesTable from "./components/WorkspacesTable.vue";
 import { teamsOf } from "./catalogue";
 import { queueOf } from "./queue";
 import { formatDate, messages as m } from "./messages";
-import { brickHref, parseRoute, projectHref, projectsHref, workspaceHref } from "./route";
+import { brickHref, parseRoute, projectHref, projectsHref, signInHref, workspaceHref } from "./route";
 import { currentAddress, interceptLinks, rewriteLegacyHash } from "./navigation";
 
 // Reached by self-service users only: kept out of the main bundle.
@@ -670,7 +670,7 @@ onBeforeUnmount(() => {
         <p>{{ loginPanel.body }}</p>
         <a
           class="action"
-          href="/auth/login"
+          :href="signInHref(route)"
         >{{ m.signIn }}</a>
       </section>
 

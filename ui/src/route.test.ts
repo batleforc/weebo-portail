@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { egoHref, graphHref, parseRoute, projectHref, todoHref, workspaceHref } from "./route";
+import { egoHref, graphHref, parseRoute, signInHref, projectHref, todoHref, workspaceHref } from "./route";
 
 test("hash routes", () => {
   expect(parseRoute("")).toEqual({ page: "home" });
@@ -71,4 +71,11 @@ test("RFC 0015: the graph's views, grouping, group and centre are in the address
   expect(parseRoute(egoHref("brick", "catalog-public", "argocd", 2, "table"))).toEqual({ page: "egoGraph", kind: "brick", namespace: "catalog-public", name: "argocd", depth: 2, view: "table" });
   // Out of the grammar: never a centred view.
   expect(parseRoute("/graphe/Team_X/../y").page).not.toBe("egoGraph");
+});
+
+test("RFC 0015 decision 2: signing in names the page to come back to, the home page none", () => {
+  expect(signInHref({ page: "project", namespace: "team-weebo", name: "weebodevimage", tab: "build" })).toBe("/auth/login?next=%2Fprojets%2Fteam-weebo%2Fweebodevimage%2Fbuild");
+  expect(signInHref({ page: "graph", view: "table", by: "system" })).toBe("/auth/login?next=%2Fgraphe%3Fpar%3Dsystem%26vue%3Dtableau");
+  expect(signInHref({ page: "home" })).toBe("/auth/login");
+  expect(signInHref({ page: "notFound" })).toBe("/auth/login");
 });

@@ -262,7 +262,15 @@ impl Portal {
     /// The whole browser flow: `/auth/login`, the issuer, `/auth/callback`.
     /// Returns the session cookie as a `Cookie:` header value.
     pub async fn login(&self, email: &str, groups: &[&str]) -> String {
-        let start = self.get("/auth/login", None).await;
+        let (cookie, to) = self.login_from("/auth/login", email, groups).await;
+        assert_eq!(to, "/");
+        cookie
+    }
+
+    /// The same flow started at `start` (`/auth/login?next=…`): the session
+    /// cookie, and where the callback sends the browser.
+    pub async fn login_from(&self, start: &str, email: &str, groups: &[&str]) -> (String, String) {
+        let start = self.get(start, None).await;
         assert_eq!(start.status(), 303);
         let location = header_of(&start, header::LOCATION);
         let login_cookie = cookie_pair(&start, "__Host-portal-login").unwrap();
@@ -276,8 +284,10 @@ impl Portal {
             )
             .await;
         assert_eq!(back.status(), 303);
-        assert_eq!(header_of(&back, header::LOCATION), "/");
-        cookie_pair(&back, SESSION_COOKIE).expect("a session cookie")
+        (
+            cookie_pair(&back, SESSION_COOKIE).expect("a session cookie"),
+            header_of(&back, header::LOCATION),
+        )
     }
 
     /// `token` sealed with the portal's key, as a `Cookie:` header value:

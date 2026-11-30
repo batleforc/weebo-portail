@@ -200,3 +200,41 @@ async fn auth_is_rate_limited() {
     // The API is not.
     assert_eq!(portal.get("/api/v1/me", None).await.status(), 401);
 }
+
+/// RFC 0015 decision 2: signing in comes back to the page asked; T8: never
+/// off the portal, whatever `next` says.
+#[tokio::test]
+async fn login_never_redirects_off_the_portal() {
+    // `/auth` is rate limited: one portal per sign-in.
+    async fn back_to(next: &str) -> String {
+        let portal = portal(FakeIssuer::start().await, TestClients::default()).await;
+        portal
+            .login_from(
+                &format!("/auth/login?next={next}"),
+                "max@weebo.internal",
+                &["weebo_user"],
+            )
+            .await
+            .1
+    }
+    assert_eq!(
+        back_to("%2Fprojets%2Fteam-weebo%2Fweebodevimage%2Fbuild").await,
+        "/projets/team-weebo/weebodevimage/build"
+    );
+    assert_eq!(
+        back_to("%2Fgraphe%3Fpar%3Dsystem%26vue%3Dtableau").await,
+        "/graphe?par=system&vue=tableau"
+    );
+    for evil in [
+        "%2F%2Fevil.example%2Fx",
+        "https%3A%2F%2Fevil.example",
+        "%2F%5Cevil.example",
+        "%2Fapi%2Fv1%2Fme",
+        "%2Fauth%2Flogout",
+        "%2Fprojets%2F..%2F..%2Fx",
+        "javascript%3Aalert(1)",
+        "%2Fprojets%0D%0ALocation%3A%20https%3A%2F%2Fevil.example",
+    ] {
+        assert_eq!(back_to(evil).await, "/", "{evil}");
+    }
+}

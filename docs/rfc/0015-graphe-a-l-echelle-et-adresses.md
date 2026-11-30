@@ -2,7 +2,7 @@
 
 | Field       | Value                                                        |
 | ----------- | ------------------------------------------------------------ |
-| Status      | Accepted (2026-11-30, décisions 2 à 4)                        |
+| Status      | Implemented (2026-11-30 ; phases 1 à 3 : `e208476`, `9fa4d9d`, et le commit de la phase 3) |
 | Short       | Graphe à l'échelle, adresses réelles                          |
 | Settles     | Comment lire les relations d'une plateforme de soixante projets et plus, et quelles adresses le portail donne à ses pages |
 | Author      | Max Batleforc                                                 |
@@ -717,3 +717,59 @@ la surface qu'ils protègent.
 | R7 | tower-http `ServeDir` : refus des chemins qui sortent du dossier servi | tower-http 0.6.11 / 0.7.1 de `Cargo.lock` à `439bbab` ; documentation non relue, à vérifier en phase 2 | §7.3 |
 | R8 | Demande de l'exploitant, session du 2026-11-30 (« les deux ») | 2026-11-30 | §15 |
 | R9 | Décisions de l'exploitant, session du 2026-11-30 (« 1. oui 2. oui 3. oui » sur les trois questions du brouillon) | 2026-11-30 | §15 |
+
+---
+
+## 18. Revision against the tree (2026-11-30)
+
+Les trois phases sont livrées le 2026-11-30 : phase 1 `e208476`, phase 2
+`9fa4d9d`, phase 3 dans le commit qui ajoute cette section.
+
+**Écarts avec le texte**
+
+- **T8, la règle de `next`** : le §15 décision 2 disait « reconnu par la
+  grammaire des adresses, même règle que `parseRoute` côté serveur ».
+  `safe_return` (`routes/auth.rs`) vérifie une forme, pas la grammaire :
+  un chemin depuis la racine, jamais `//`, l'alphabet `[A-Za-z0-9/._-]`,
+  aucun segment `.` ou `..`, hors `/api`, `/auth`, `/scalar` et `/assets`,
+  et une requête de `[A-Za-z0-9=&%+._-]`, 512 octets en tout. C'est ce qui
+  garantit l'origine ; une adresse bien formée mais inconnue ouvre le
+  panneau « introuvable » de l'UI. Dupliquer la grammaire de `route.ts` en
+  Rust l'aurait fait dériver sans rien ajouter contre T8.
+- **Adresses hors grammaire** : une première partie inconnue (`/me/x`,
+  `/teams/weebo`, `/workspaces/Mine`) ouvre « introuvable » comme prévu ;
+  un `/projets/<partie invalide>` garde l'indulgence d'avant et ouvre la
+  liste des projets.
+- **Vue d'ensemble** : l'en-tête compte des « groupes » (« 2 groupes ·
+  1 brique · … ») plutôt que « 4 teams » de la maquette, le même texte
+  servant pour `par=system`.
+- **Ancien lien avec requête** : `/?selfservice=ok#/self-service/x` (un
+  retour du self-service d'avant la mise à jour) garde sa requête à la
+  réécriture ; la maquette ne montrait que le cas sans requête.
+- **Revue RGAA** (deux passes) : le focus revient au contenu quand le lien
+  cliqué disparaît avec la vue ; un nœud latéral de la vue centrée dit sa
+  colonne (« …, utilisé par ») ; un ancien lien tapé dans un onglet ouvert
+  n'est lu qu'une fois (`popstate` puis `hashchange`).
+- **Ingress (§13)** : weebo-si ne déploie pas encore le portail
+  (`51f3c2b`) ; rien à élargir aujourd'hui, la future IngressRoute doit
+  être une règle `Host` seule (`docs/reprise.md`).
+
+**Preuve (§6.P)** : observée par les suites automatisées et par le serveur
+de stub (`curl` : `/graphe/team-weebo/weebodevimage` et
+`/projets/team-weebo/weebodevimage` en `200 text/html`,
+`/api/v1/components` en JSON). **Pas encore observée** dans Chrome, avec Orca,
+ni sur `portal.weebo.poc` : les observations 1 à 9 restent à faire au
+premier déploiement. La hauteur de l'observation 6 est calculée, pas
+mesurée : 25 lignes de 68 px plus les marges, 1 776 px.
+
+**Menaces (§7.1)** : T1 `fallback_never_answers_an_api_or_asset_path`
+(`portal-http/src/lib.rs`) ; T2 `legacy_hash_never_leaves_the_origin` et
+`foreign_links_are_left_to_the_browser` (`ui/src/navigation.test.ts`) ; T3
+`ego_of_an_unlisted_project_says_nothing_of_it` et T7
+`hostile_names_are_text_in_both_views` (`ui/src/ProjectsPage.test.ts`) ; T5
+`ego_of_a_hub_is_bounded` (`ui/src/graph.test.ts`) ; T8
+`login_never_redirects_off_the_portal` (`portal-http/tests/session.rs`,
+`%0D%0A` compris) ; T4 accepté (décision 3) ; T6 sans coût nouveau.
+
+**Supply chain (§8)** : aucune dépendance ajoutée ; `tower-http` 0.7.1
+(`ServeDir::fallback`) était déjà là.

@@ -16,7 +16,7 @@ Statuts : `Draft`, `In review`, `Accepted`, `Implemented`, `Rejected`,
 | [0012](0012-nouveau-projet.md) | Nouveau projet : un parcours qui enchaîne les offres | Accepted (phases 1 et 2 livrées) |
 | [0013](0013-agencement.md) | Agencement : retrouver ses objets | Accepted (phases 1 à 3 livrées) |
 | [0014](0014-relations-et-graphe.md) | Relations entre composants, graphe et détection en profondeur | Accepted (livrée en v0.5.0 et v0.6.0) ; page Graphe revue par la 0015 |
-| [0015](0015-graphe-a-l-echelle-et-adresses.md) | Un graphe qui tient à l'échelle, et des adresses réelles | Accepted |
+| [0015](0015-graphe-a-l-echelle-et-adresses.md) | Un graphe qui tient à l'échelle, et des adresses réelles | Implemented |
 
 Les numéros continuent ceux de
 [weebo-si](https://github.com/batleforc/weebo-si), où ces trois RFC ont été

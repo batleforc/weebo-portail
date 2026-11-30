@@ -49,16 +49,30 @@ pub fn removal(name: &'static str) -> Cookie<'static> {
     base(name, String::new())
 }
 
-pub fn login_cookie(login: &LoginState) -> Result<Cookie<'static>, ApiError> {
-    let value = serde_json::to_string(login).map_err(|_| ApiError::Internal)?;
+/// The login cookie's content: the OIDC state, and the page to come back to
+/// (RFC 0015 decision 2), already checked by `safe_return`. A cookie of an
+/// older portal, without `next`, still reads.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct LoginCookie {
+    #[serde(flatten)]
+    login: LoginState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    next: Option<String>,
+}
+
+pub fn login_cookie(login: LoginState, next: Option<String>) -> Result<Cookie<'static>, ApiError> {
+    let value =
+        serde_json::to_string(&LoginCookie { login, next }).map_err(|_| ApiError::Internal)?;
     let mut cookie = base(LOGIN_COOKIE, value);
     cookie.set_max_age(Duration::seconds(LOGIN_TTL_SECS));
     Ok(cookie)
 }
 
-pub fn read_login(jar: &PrivateCookieJar) -> Option<LoginState> {
+/// The OIDC state and the page to come back to, if any.
+pub fn read_login(jar: &PrivateCookieJar) -> Option<(LoginState, Option<String>)> {
     jar.get(LOGIN_COOKIE)
-        .and_then(|c| serde_json::from_str(c.value()).ok())
+        .and_then(|c| serde_json::from_str::<LoginCookie>(c.value()).ok())
+        .map(|c| (c.login, c.next))
 }
 
 /// The signed-in user: the only extractor that yields a token, hence the

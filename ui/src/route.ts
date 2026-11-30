@@ -224,3 +224,12 @@ export function hrefOf(r: Route): string | undefined {
       return undefined;
   }
 }
+
+/**
+ * Sign in, then come back to `r` (RFC 0015 decision 2): its address, as a
+ * builder gives it; the server checks it again (T8). The home page needs none.
+ */
+export function signInHref(r: Route): string {
+  const back = hrefOf(r);
+  return back === undefined || back === "/" ? "/auth/login" : `/auth/login?next=${encodeURIComponent(back)}`;
+}
