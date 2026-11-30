@@ -53,9 +53,11 @@ use jiff::{SignedDuration, Timestamp};
 use crate::PortError;
 use crate::technologies::{EolSource, NoEol, Technologies};
 
+mod alerts;
 mod build;
 mod interfaces;
 mod operations;
+pub use alerts::{AlertSourceReport, AlertsSettings};
 pub use build::BuildSettings;
 pub use operations::{OperationsSettings, OperationsWant};
 
@@ -391,6 +393,8 @@ pub struct ComponentReport {
     /// Seconds from creation to this pass, for each project confirmed for
     /// the first time: its descriptor read (RFC 0012 §6.3).
     pub ready_delays: Vec<f64>,
+    /// RFC 0019 §10.1: each alert source of this pass.
+    pub alerts: Vec<AlertSourceReport>,
 }
 
 pub struct ComponentPass<S, F, M, E = NoEol> {
@@ -416,6 +420,11 @@ pub struct ComponentPass<S, F, M, E = NoEol> {
     contact: bool,
     /// `[features.checks] runbook` (RFC 0018 §4.2), off by default.
     runbook: bool,
+    /// `[features.alerts]` (RFC 0019); `None`: off, no alert field is
+    /// written (a pass removes them all).
+    alerts: Option<AlertsSettings>,
+    /// What the sources gave, read before this pass (`set_alert_reads`).
+    alert_reads: Vec<crate::alerts::SourceRead>,
 }
 
 /// The tab object of a brick, by its name (`resource.<name>`).
@@ -457,6 +466,8 @@ impl<S, F, M> ComponentPass<S, F, M, NoEol> {
             branch_protection: false,
             contact: true,
             runbook: false,
+            alerts: None,
+            alert_reads: Vec::new(),
         }
     }
 }
@@ -479,6 +490,8 @@ impl<S, F, M, E> ComponentPass<S, F, M, E> {
             branch_protection: self.branch_protection,
             contact: self.contact,
             runbook: self.runbook,
+            alerts: self.alerts,
+            alert_reads: self.alert_reads,
         }
     }
 
@@ -486,6 +499,19 @@ impl<S, F, M, E> ComponentPass<S, F, M, E> {
     pub fn with_branch_protection(mut self, on: bool) -> Self {
         self.branch_protection = on;
         self
+    }
+
+    /// Turns the alerts on (RFC 0019), or keeps them off. Needs the
+    /// Exploitation tab: the alerts live in its object.
+    pub fn with_alerts(mut self, alerts: Option<AlertsSettings>) -> Self {
+        self.alerts = alerts;
+        self
+    }
+
+    /// What the alert sources gave, for the next pass (read in parallel
+    /// before it, RFC 0019 §4.2).
+    pub fn set_alert_reads(&mut self, reads: Vec<crate::alerts::SourceRead>) {
+        self.alert_reads = reads;
     }
 
     /// Turns `runbook` on (RFC 0018 §4.2), or keeps it off.
@@ -951,6 +977,35 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
         // Build may be (decision V1, the closed hypothesis of this lot).
         if let Some(settings) = &self.operations {
             operations.extend(operations::bricks(&builds, settings));
+            // RFC 0019: the alerts join the same status, one writer.
+            if let Some(alerts) = &self.alerts {
+                let team_namespaces: BTreeSet<String> = namespaces
+                    .iter()
+                    .filter(|n| {
+                        team_of(&n.labels).is_some()
+                            && !n.labels.contains_key(LABEL_WORKSPACE_NAMESPACE)
+                    })
+                    .map(|n| n.name.clone())
+                    .collect();
+                let reads = std::mem::take(&mut self.alert_reads);
+                report.alerts = alerts::attach(
+                    &mut operations,
+                    existing_operations.as_deref().unwrap_or_default(),
+                    alerts,
+                    &reads,
+                    &team_namespaces,
+                    deployments.map(|(apps, _)| apps),
+                    &settings.public_namespace,
+                    now,
+                );
+                report.beats.extend(
+                    report
+                        .alerts
+                        .iter()
+                        .filter(|a| a.up)
+                        .map(|a| format!("{}{}", catalog_api::BEAT_ALERTS_PREFIX, a.id)),
+                );
+            }
         }
         // Without the Applications, the bricks' Builds were not computed:
         // theirs are not deleted on that partial picture (the last state stays).

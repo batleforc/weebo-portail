@@ -32,6 +32,7 @@ fuzz_target!(|data: &[u8]| {
     // RFC 0016 T2: the same bytes as an Application's `depends-on`.
     if let Ok(text) = std::str::from_utf8(data) {
         let app = catalog_domain::ApplicationView {
+            destination_namespace: None,
             name: "a".into(),
             namespace: "argocd".into(),
             repo_urls: Vec::new(),

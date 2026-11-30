@@ -75,6 +75,7 @@ fn status(settings: &OperationsSettings, vars: &Vars<'_>) -> CatalogOperationsSt
         } else {
             Vec::new()
         },
+        ..CatalogOperationsStatus::default()
     }
 }
 
@@ -136,11 +137,19 @@ pub(super) fn public_copy(
         TargetKind::Component,
         &format!("{}.{}", want.target.namespace, want.target.name),
     )?;
+    // RFC 0019 decision 11, T11: a public tab never publishes its alerts.
+    let status = CatalogOperationsStatus {
+        alerts: Vec::new(),
+        alerts_truncated: 0,
+        alerts_unmatched: 0,
+        alert_conditions: Vec::new(),
+        ..want.status.clone()
+    };
     Some(OperationsWant {
         namespace: settings.public_namespace.clone(),
         name,
         target: want.target.clone(),
-        status: want.status.clone(),
+        status,
         owner: None,
     })
 }
@@ -181,6 +190,12 @@ impl<S: ComponentStore, F, M, E> ComponentPass<S, F, M, E> {
         complete: bool,
         report: &mut ComponentReport,
     ) {
+        // RFC 0019 §4.2: with the alerts on, a failed listing cannot give
+        // back the previous alerts; writing now would empty them and reset
+        // their 24 h. Nothing is written this pass.
+        if self.alerts.is_some() && existing.is_none() {
+            return;
+        }
         for w in wanted {
             let same = existing.is_some_and(|all| {
                 all.iter().any(|e| {

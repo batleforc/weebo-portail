@@ -147,6 +147,7 @@ mod tests {
 
     fn app(name: &str, repo: &str, sync: &str, health: &str) -> ApplicationView {
         ApplicationView {
+            destination_namespace: None,
             name: name.into(),
             namespace: "argocd".into(),
             repo_urls: vec![repo.into()],

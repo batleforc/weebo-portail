@@ -57,6 +57,108 @@
               "status": {
                 "nullable": true,
                 "properties": {
+                  "alertConditions": {
+                    "description": "`AlertSourceUnreachable`, one per silent source: since when, and a\nshort cause, never a URL nor a body (T10).",
+                    "items": {
+                      "description": "The kit's condition shape (weebo-kit-api `Condition`).",
+                      "properties": {
+                        "lastTransitionTime": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "description": "`True`, `False` or `Unknown`.",
+                          "type": "string"
+                        },
+                        "type": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "message",
+                        "reason",
+                        "status",
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 8,
+                    "type": "array"
+                  },
+                  "alerts": {
+                    "description": "RFC 0019 §6.2: the firing alerts of the component, critical first\nthen the oldest; never in a public copy (T11).",
+                    "items": {
+                      "description": "One firing alert of a component (RFC 0019 §6.2): text, bounded; its link\n`https://` on one of its source's `link_hosts` (T6).",
+                      "properties": {
+                        "link": {
+                          "maxLength": 2048,
+                          "nullable": true,
+                          "pattern": "^https://",
+                          "type": "string"
+                        },
+                        "name": {
+                          "maxLength": 128,
+                          "type": "string"
+                        },
+                        "severity": {
+                          "description": "`critical`, `warning`, `info`, or `unknown` (any other value).",
+                          "enum": [
+                            "critical",
+                            "warning",
+                            "info",
+                            "unknown"
+                          ],
+                          "type": "string"
+                        },
+                        "since": {
+                          "description": "The source's start, or first seen (Gatus, Uptime Kuma).",
+                          "maxLength": 64,
+                          "type": "string"
+                        },
+                        "source": {
+                          "description": "The source's `id`.",
+                          "maxLength": 31,
+                          "type": "string"
+                        },
+                        "stale": {
+                          "description": "Kept from before while its source does not answer (24 h at most).",
+                          "type": "boolean"
+                        },
+                        "summary": {
+                          "maxLength": 256,
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "severity",
+                        "since",
+                        "source"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 16,
+                    "type": "array"
+                  },
+                  "alertsTruncated": {
+                    "description": "Alerts past the 16 kept.",
+                    "format": "uint32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "alertsUnmatched": {
+                    "description": "Alerts of this namespace attached to no component: their count only.",
+                    "format": "uint32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
                   "dashboardUrl": {
                     "description": "`https://` only, `{component}` encoded (RFC 0008 §7.3).",
                     "maxLength": 2048,

@@ -232,6 +232,17 @@ export function project(namespace: string, name: string): Project | undefined {
       ],
     },
     operations: {
+      alerts: [
+        { source: "am", name: "HighErrorRate", severity: "critical", since: NOW, summary: "5xx above 5 %", link: "https://alertmanager.weebo.poc/#/alerts", stale: false },
+        { source: "gatus", name: "api", severity: "warning", since: NOW, summary: null, link: null, stale: false },
+      ],
+      alertsTruncated: 0,
+      alertsUnmatched: 0,
+      alertConditions: [],
+      alertSources: [
+        { id: "am", readAt: NOW, fresh: true },
+        { id: "gatus", readAt: NOW, fresh: true },
+      ],
       dashboardUrl: `https://clickstack.weebo.poc/search?service=${name}`,
       links: [
         { title: "Supervision", url: `https://clickstack.weebo.poc/search?service=${name}` },

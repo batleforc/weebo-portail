@@ -378,6 +378,7 @@ fn forges() -> Vec<ForgeView> {
 
 fn app(labels: &[(&str, &str)], repo: &str, project: &str) -> ApplicationView {
     ApplicationView {
+        destination_namespace: None,
         name: "angos".into(),
         namespace: "argocd".into(),
         repo_urls: vec![repo.into()],

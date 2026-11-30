@@ -60,7 +60,7 @@ test("refused Exploitation tab: the reserved text, and the contact still", () =>
 });
 
 test("no contact: no line in the facts, one sentence in the tab", () => {
-  const w = card({ contact: null, operations: { dashboardUrl: null, links: [] } });
+  const w = card({ contact: null, operations: { alerts: [], alertsTruncated: 0, alertsUnmatched: 0, alertConditions: [], alertSources: [], dashboardUrl: null, links: [] } });
   expect(w.get(".facts").text()).not.toContain("Contact");
   const sec = w.get("#sec-exploitation");
   expect(sec.text()).toContain("Aucun lien d'exploitation pour ce composant.");

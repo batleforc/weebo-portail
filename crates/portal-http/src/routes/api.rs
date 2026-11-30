@@ -304,7 +304,12 @@ pub async fn get_resource(
             Err(e) => refused_or(&e)?,
         }
         match client.get_operations(&home, &object).await {
-            Ok(o) => operations = Some(ProjectOperations::from(&o)),
+            Ok(o) => {
+                let index = read_index(&client, &state.public_namespace).await;
+                operations = Some(
+                    ProjectOperations::from(&o).with_sources(index.as_ref(), Timestamp::now()),
+                );
+            }
             Err(e) => refused_or(&e)?,
         }
     }

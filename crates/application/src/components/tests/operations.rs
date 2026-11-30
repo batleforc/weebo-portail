@@ -133,6 +133,7 @@ async fn a_brick_has_neither_namespace_nor_team() {
     let s = store(Vec::new());
     let repo = "https://git.weebo.poc/batleforc-org/WeeboDevImage.git";
     let apps = [ApplicationView {
+        destination_namespace: None,
         name: "image".into(),
         namespace: "argocd".into(),
         repo_urls: vec![repo.into()],

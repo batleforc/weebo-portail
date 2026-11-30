@@ -47,7 +47,7 @@ const card: Project = {
     { name: "evil", type: "openapi", lifecycle: "experimental", owner: "weebo", link: "javascript:alert(1)", spec: "unreadable" },
   ],
   exposedHosts: ["image.weebo.poc"],
-  operations: { dashboardUrl: CLICKSTACK, links: [{ title: "Supervision", url: CLICKSTACK }] },
+  operations: { alerts: [], alertsTruncated: 0, alertsUnmatched: 0, alertConditions: [], alertSources: [], dashboardUrl: CLICKSTACK, links: [{ title: "Supervision", url: CLICKSTACK }] },
 };
 
 beforeEach(() => {
@@ -106,7 +106,7 @@ test("the Exploitation tab: a link to ClickStack, absent without the right to re
   const other = await at("/projets/team-weebo/weebodevimage/exploitation");
   expect(other.findAll(".band li")[4]?.text()).toContain("Réservé");
   expect(other.find(`a[href='${CLICKSTACK}']`).exists()).toBe(false);
-  api.fetchProject.mockResolvedValue({ ok: true, value: { ...card, operations: { dashboardUrl: "javascript:alert(1)", links: [{ title: "x", url: "javascript:alert(1)" }] } } });
+  api.fetchProject.mockResolvedValue({ ok: true, value: { ...card, operations: { alerts: [], alertsTruncated: 0, alertsUnmatched: 0, alertConditions: [], alertSources: [], dashboardUrl: "javascript:alert(1)", links: [{ title: "x", url: "javascript:alert(1)" }] } } });
   const evil = await at("/projets/team-weebo/weebodevimage/exploitation");
   expect(evil.find("a[href^='javascript']").exists()).toBe(false);
   expect(evil.text()).toContain("Aucun lien d'exploitation pour ce composant.");
@@ -119,7 +119,7 @@ test("a brick's Exploitation, for its owner only", async () => {
     warnings: [],
     brick: { namespace: "catalog-public", name: "angos", title: "angos", owner: "weebo_moderator", sync: "Synced", health: "Healthy", link: null },
     build: null,
-    operations: { dashboardUrl: "https://clickstack.weebo.poc/search?service=angos", links: [{ title: "Supervision", url: "https://clickstack.weebo.poc/search?service=angos" }] },
+    operations: { alerts: [], alertsTruncated: 0, alertsUnmatched: 0, alertConditions: [], alertSources: [], dashboardUrl: "https://clickstack.weebo.poc/search?service=angos", links: [{ title: "Supervision", url: "https://clickstack.weebo.poc/search?service=angos" }] },
   };
   api.fetchBrick.mockResolvedValue({ ok: true, value: brick });
   const owner = await at("/briques/catalog-public/angos/exploitation");

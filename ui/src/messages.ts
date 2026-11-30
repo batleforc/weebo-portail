@@ -543,6 +543,23 @@ export const messages = {
     contact: (team: string) => `Contact de la team ${team}`,
     contactLabel: (team: string, text: string) => `Contact de la team ${team} : ${text} (nouvel onglet)`,
     contactNone: (team: string) => `La team ${team} n'a pas déclaré de contact.`,
+    // RFC 0019 §4.5: the firing alerts, above the runbook.
+    alerts: {
+      title: (n: number) => `Alertes en cours · ${String(n)}`,
+      more: (n: number) => `, et ${String(n)} autre${n > 1 ? "s" : ""} alerte${n > 1 ? "s" : ""} non affichée${n > 1 ? "s" : ""}`,
+      none: "Aucune alerte en cours.",
+      unread: (ids: readonly string[]) => `Alertes non lues : ${ids.join(", ")}.`,
+      readAt: (id: string, at: string) => `${id} lues le ${at}`,
+      severity: { critical: "critique", warning: "avertissement", info: "info", unknown: "sévérité inconnue" },
+      since: (at: string) => `depuis le ${at}`,
+      open: (name: string, source: string) => `Ouvrir ${name} dans ${source}`,
+      openLabel: (name: string, source: string) => `Ouvrir ${name} dans ${source} (nouvel onglet)`,
+      noLink: (source: string) => `(${source} : pas de lien)`,
+      stale: "(pas à jour)",
+      unreachable: (id: string, at: string) => `Source ${id} injoignable depuis le ${at} : ses alertes ne sont pas à jour.`,
+      secretUnreadable: (id: string) => `Source ${id} désactivée : son secret n'a pas pu être lu.`,
+      unmatched: (n: number) => `${String(n)} alerte${n > 1 ? "s" : ""} de ce namespace ne ${n > 1 ? "sont" : "est"} rattachée${n > 1 ? "s" : ""} à aucun composant.`,
+    },
   },
   brick: {
     noLink: "Aucun lien vers Argo CD pour cette brique.",

@@ -5,6 +5,7 @@
 //! `argocd` check (`deploy`). RFC 0007 phase 4: the CRs of angos, BatleHub
 //! and Authentik as facets, and the `objects` check (`objects`).
 
+pub mod alerts;
 pub mod build;
 pub mod component;
 pub mod deploy;
@@ -40,6 +41,9 @@ pub struct ApplicationView {
     pub annotations: BTreeMap<String, String>,
     pub sync: Option<String>,
     pub health: Option<String>,
+    /// `spec.destination.namespace` (RFC 0019 §6.1): where a brick's alerts
+    /// are attached from.
+    pub destination_namespace: Option<String>,
 }
 
 /// Where a brick is written.
@@ -173,6 +177,7 @@ mod tests {
 
     fn app(labels: &[(&str, &str)]) -> ApplicationView {
         ApplicationView {
+            destination_namespace: None,
             name: "eclipse-che-operator".into(),
             namespace: "argocd".into(),
             repo_urls: Vec::new(),

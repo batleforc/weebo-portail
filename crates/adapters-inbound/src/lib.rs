@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use catalog_application::alerts::{AlertSource, read_all};
 use catalog_application::components::{
     ComponentPass, ComponentStore, Forge, MirrorSource, ObjectSource, ObjectsRead, RouteSource,
 };
@@ -25,6 +26,9 @@ pub const COMPONENT: &str = "catalog-pass";
 /// `weebo_catalog_selfservice_offers{state}` (RFC 0010 §10.1). No-ops until
 /// the kit's telemetry installs a provider (`WEEBO_METRICS_ADDR` or OTLP).
 struct PassMetrics {
+    alert_up: Gauge<u64>,
+    alerts_firing: Gauge<u64>,
+    alerts_unmatched: Gauge<u64>,
     total: Counter<u64>,
     duration: Histogram<f64>,
     offers: Gauge<u64>,
@@ -35,6 +39,19 @@ impl PassMetrics {
     fn new() -> Self {
         let meter = opentelemetry::global::meter("catalog-operator");
         Self {
+            // RFC 0019 §10.1: `source` is a configured id, 8 at most.
+            alert_up: meter
+                .u64_gauge("weebo_catalog_alert_source_up")
+                .with_description("1 when the alert source answered this pass")
+                .build(),
+            alerts_firing: meter
+                .u64_gauge("weebo_catalog_alerts_firing")
+                .with_description("Firing alerts attached, by source and severity")
+                .build(),
+            alerts_unmatched: meter
+                .u64_gauge("weebo_catalog_alerts_unmatched")
+                .with_description("Alerts of a source attached to no component")
+                .build(),
             // The Prometheus exporter adds `_total` and the unit itself.
             total: meter
                 .u64_counter("weebo_catalog_pass")
@@ -57,6 +74,27 @@ impl PassMetrics {
                 .with_unit("s")
                 .with_boundaries(vec![60.0, 300.0, 600.0, 1800.0, 3600.0, 14400.0, 86400.0])
                 .build(),
+        }
+    }
+
+    fn alerts(&self, reports: &[catalog_application::components::AlertSourceReport]) {
+        use catalog_application::alerts::AlertSeverity;
+        for r in reports {
+            let source = KeyValue::new("source", r.id.clone());
+            self.alert_up
+                .record(u64::from(r.up), std::slice::from_ref(&source));
+            self.alerts_unmatched
+                .record(r.unmatched, std::slice::from_ref(&source));
+            for (severity, word) in [
+                (AlertSeverity::Critical, "critical"),
+                (AlertSeverity::Warning, "warning"),
+                (AlertSeverity::Info, "info"),
+                (AlertSeverity::Unknown, "unknown"),
+            ] {
+                let n = r.firing.get(&severity).copied().unwrap_or(0);
+                self.alerts_firing
+                    .record(n, &[source.clone(), KeyValue::new("severity", word)]);
+            }
         }
     }
 
@@ -84,9 +122,10 @@ impl PassMetrics {
     clippy::too_many_arguments,
     reason = "one argument per source the loop drives; a struct would only rename them"
 )]
-pub async fn run<A, C, S, F, M, E, U, O, R, P, G>(
+pub async fn run<A, C, S, F, M, E, U, O, R, P, G, L>(
     mut pass: CatalogPass<A, C>,
     mut components: Option<ComponentPass<S, F, M, E>>,
+    alert_sources: Vec<(String, Arc<L>)>,
     objects: Vec<O>,
     routes: Option<R>,
     usage: UsagePass<U>,
@@ -106,6 +145,7 @@ pub async fn run<A, C, S, F, M, E, U, O, R, P, G>(
     R: RouteSource,
     P: OfferStore,
     G: Forge,
+    L: AlertSource,
 {
     let mut ticker = tokio::time::interval(every);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -145,9 +185,14 @@ pub async fn run<A, C, S, F, M, E, U, O, R, P, G>(
                 },
                 None => None,
             };
+            // RFC 0019 §4.2: every source in parallel, 15 s at most.
+            if !alert_sources.is_empty() {
+                c.set_alert_reads(read_all(&alert_sources).await);
+            }
             let r = c
                 .run_full(now, deployments, &listed, routes_listed.as_deref())
                 .await;
+            metrics.alerts(&r.alerts);
             for error in &r.errors {
                 tracing::warn!(%error, "components pass");
             }

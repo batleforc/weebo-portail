@@ -308,6 +308,7 @@ async fn the_feature_off_sweeps_every_build_and_right() {
 
 fn brick(name: &str, labels: &[(&str, &str)], repo: &str, project: &str) -> ApplicationView {
     ApplicationView {
+        destination_namespace: None,
         name: name.into(),
         namespace: "argocd".into(),
         repo_urls: vec![repo.into()],

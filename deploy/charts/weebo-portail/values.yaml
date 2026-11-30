@@ -133,6 +133,26 @@ operator:
   checks:
     branchProtection: false
     runbook: false
+  # RFC 0019: the firing alerts of the supervision, read by the operator in
+  # its projects pass and written in each component's CatalogOperations
+  # (never its public copy). Off: no call, no listener, no alert field.
+  # Needs operations. Each source adds one egress rule: toEndpoints on its
+  # namespace and port for http://<svc>.<ns>.svc[:port], toFQDNs on its
+  # host and port for https://<host>[:port].
+  alerts:
+    enabled: false
+    # One Secret of the release namespace: key <id> holds a source's read
+    # token (mounted at /run/secrets/alerts/<id>).
+    secret: catalog-operator-alerts
+    sources: []
+    # - id: am                      # ^[a-z][a-z0-9-]{0,30}$, unique
+    #   kind: alertmanager          # alertmanager | grafana | gatus | uptime-kuma
+    #   url: http://alertmanager.monitoring.svc:9093
+    #   token: true                 # default: true, false for gatus
+    #   linkHosts: [alertmanager.weebo.poc]   # empty: no alert link kept
+    #   namespaces: [team-weebo]    # absent: any team namespace
+    #   namespaceLabel: namespace   # alertmanager, grafana
+    #   componentLabel: service     # alertmanager, grafana
   logLevel: info
   resources:
     requests: { cpu: 10m, memory: 64Mi }

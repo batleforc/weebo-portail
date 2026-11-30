@@ -723,6 +723,73 @@ pub struct CatalogOperationsStatus {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = 8))]
     pub links: Vec<OperationsLink>,
+    /// RFC 0019 §6.2: the firing alerts of the component, critical first
+    /// then the oldest; never in a public copy (T11).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 16))]
+    pub alerts: Vec<Alert>,
+    /// Alerts past the 16 kept.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub alerts_truncated: u32,
+    /// Alerts of this namespace attached to no component: their count only.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub alerts_unmatched: u32,
+    /// `AlertSourceUnreachable`, one per silent source: since when, and a
+    /// short cause, never a URL nor a body (T10).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 8))]
+    pub alert_conditions: Vec<Condition>,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if hands a reference"
+)]
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// The beat of an alert source in the index: `alerts:<id>` (RFC 0019
+/// decision 10). Not the catalog's freshness: it never raises the banner.
+pub const BEAT_ALERTS_PREFIX: &str = "alerts:";
+
+/// `critical`, `warning`, `info`, or `unknown` (any other value).
+#[derive(
+    Deserialize, Serialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum AlertSeverity {
+    Critical,
+    Warning,
+    Info,
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+/// One firing alert of a component (RFC 0019 §6.2): text, bounded; its link
+/// `https://` on one of its source's `link_hosts` (T6).
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Alert {
+    /// The source's `id`.
+    #[schemars(length(max = 31))]
+    pub source: String,
+    #[schemars(length(max = 128))]
+    pub name: String,
+    pub severity: AlertSeverity,
+    /// The source's start, or first seen (Gatus, Uptime Kuma).
+    #[schemars(length(max = 64))]
+    pub since: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 256))]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^https://"), length(max = 2048))]
+    pub link: Option<String>,
+    /// Kept from before while its source does not answer (24 h at most).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stale: bool,
 }
 
 /// Most links of a `CatalogOperations` (RFC 0018 §4.2, threat T3).
@@ -952,7 +1019,7 @@ impl CatalogIndex {
     pub fn updated_at(&self) -> Option<Timestamp> {
         self.heartbeat
             .iter()
-            .filter(|(k, _)| k.as_str() != SOURCE_LONGHORN)
+            .filter(|(k, _)| k.as_str() != SOURCE_LONGHORN && !k.starts_with(BEAT_ALERTS_PREFIX))
             .map(|(_, at)| *at)
             .min()
     }
@@ -1041,6 +1108,16 @@ mod tests {
         assert!(index.beat_within("longhorn", at("2026-11-29T21:00:00Z"), hour));
         assert!(!index.beat_within("longhorn", at("2026-11-29T21:00:01Z"), hour));
         assert!(!index.beat_within("forgejo", at("2026-11-29T21:00:00Z"), hour));
+    }
+
+    /// RFC 0019 decision 10: an alert source never dates the catalog.
+    #[test]
+    fn the_alert_beats_never_date_the_catalog() {
+        let index = index(&[
+            ("argocd", "2026-11-29T21:50:00Z"),
+            ("alerts:am", "2026-11-29T10:00:00Z"),
+        ]);
+        assert_eq!(index.updated_at(), Some(at("2026-11-29T21:50:00Z")));
     }
 
     /// T9: only https links survive.

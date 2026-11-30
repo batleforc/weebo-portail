@@ -23,6 +23,8 @@ struct Store {
     /// RFC 0008 phase 5: the CatalogOperations by `(namespace, name)`.
     operations: Mutex<BTreeMap<(String, String), OperationsWant>>,
     operations_writes: Mutex<usize>,
+    /// RFC 0019: the listing of the CatalogOperations fails.
+    operations_fail: Mutex<bool>,
 }
 
 impl ComponentStore for &Store {
@@ -178,6 +180,9 @@ impl ComponentStore for &Store {
         Ok(())
     }
     async fn operations(&self) -> Result<Vec<BuildView<CatalogOperationsStatus>>, PortError> {
+        if *self.operations_fail.lock().unwrap() {
+            return Err(PortError("listing refused".into()));
+        }
         Ok(self
             .operations
             .lock()
@@ -495,6 +500,7 @@ fn store(components: Vec<ComponentView>) -> Store {
         resources: Mutex::default(),
         operations: Mutex::default(),
         operations_writes: Mutex::default(),
+        operations_fail: Mutex::default(),
     }
 }
 
@@ -744,6 +750,7 @@ fn argo() -> ArgocdSettings {
 /// An Application labelled for `target` in `namespace`.
 fn app(name: &str, namespace: &str, target: &str, health: &str) -> ApplicationView {
     ApplicationView {
+        destination_namespace: None,
         name: name.into(),
         namespace: namespace.into(),
         repo_urls: Vec::new(),
@@ -1151,6 +1158,7 @@ async fn the_mirror_gap_follows_the_heads_of_both_forges() {
     assert!(s.unclaimed.lock().unwrap().is_empty());
 }
 
+mod alerts;
 mod build;
 mod interfaces;
 mod operations;

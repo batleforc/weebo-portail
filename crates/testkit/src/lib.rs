@@ -3,6 +3,7 @@
 //! (both checked by `task rust:guard`). The portal and the operator never
 //! borrow an identity (RFC 0007 §5.1).
 
+pub mod alerts;
 pub mod chart;
 pub mod crds;
 pub mod envtest;

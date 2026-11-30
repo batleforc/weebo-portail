@@ -4,6 +4,7 @@
 //! forge (`forgejo`). Phase 3: the `github` (GitHub App) and `gitlab`
 //! forges, behind one [`AnyForge`], and the public copies (`components`).
 
+pub mod alerts;
 pub mod components;
 pub mod eol;
 pub mod forgejo;
@@ -172,6 +173,13 @@ impl ApplicationSource for ArgoApplications {
             .await?
             .iter()
             .map(|app| ApplicationView {
+                // RFC 0019 §6.1: where its brick runs, to attach its alerts.
+                destination_namespace: app
+                    .data
+                    .pointer("/spec/destination/namespace")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|ns| !ns.is_empty() && ns.len() <= 63)
+                    .map(str::to_owned),
                 name: app.name_any(),
                 namespace: app.namespace().unwrap_or_default(),
                 repo_urls: repo_urls(app),

@@ -5,6 +5,7 @@ import type { ProjectOperations } from "./client";
 import OperationsTab from "./components/OperationsTab.vue";
 
 const ops: ProjectOperations = {
+  alerts: [], alertsTruncated: 0, alertsUnmatched: 0, alertConditions: [], alertSources: [],
   dashboardUrl: "https://cs.weebo.poc/s?service=weebo-portail",
   links: [
     { title: "Supervision", url: "https://cs.weebo.poc/s?service=weebo-portail" },
@@ -29,7 +30,7 @@ test("nominal: the links in the configuration's order, named by their text first
 });
 
 test("no link filled: said in words; a non-https link is never a link", () => {
-  const w = tab({ operations: { dashboardUrl: null, links: [{ title: "x", url: "javascript:alert(1)" }] } });
+  const w = tab({ operations: { alerts: [], alertsTruncated: 0, alertsUnmatched: 0, alertConditions: [], alertSources: [], dashboardUrl: null, links: [{ title: "x", url: "javascript:alert(1)" }] } });
   expect(w.find("a").exists()).toBe(false);
   expect(w.text()).toContain("Aucun lien d'exploitation pour ce composant.");
 });
@@ -41,7 +42,7 @@ test("refused: the text of today", () => {
 });
 
 test("an operator of before RFC 0018: its one link, titled Supervision", () => {
-  const w = tab({ operations: { dashboardUrl: "https://cs.weebo.poc/s", links: [] } });
+  const w = tab({ operations: { alerts: [], alertsTruncated: 0, alertsUnmatched: 0, alertConditions: [], alertSources: [], dashboardUrl: "https://cs.weebo.poc/s", links: [] } });
   expect(w.get("a").text()).toBe("Supervision");
   expect(w.get("a").attributes("href")).toBe("https://cs.weebo.poc/s");
 });
@@ -76,4 +77,64 @@ test("production without a runbook: the sentence says the gesture and the file",
 
 test("a brick: no contact line at all", () => {
   expect(tab().text()).not.toContain("Contact");
+});
+
+// RFC 0019 §4.5: the alerts, above the runbook.
+const AT = "2026-11-30T09:12:00Z";
+const am = { id: "am", readAt: AT, fresh: true };
+const critical = { source: "am", name: "HighErrorRate", severity: "critical" as const, since: AT, summary: null, link: "https://alertmanager.weebo.poc/#/a", stale: false };
+
+test("alerts: severity in words, each link named by its alert and source, then the runbook", () => {
+  const plain = { ...critical, source: "gatus", name: "api", severity: "warning" as const, link: null };
+  const w = tab({ operations: { ...ops, alerts: [critical, plain], alertSources: [am, { ...am, id: "gatus" }] }, runbook: "https://wiki.weebo.poc/rb" });
+  const block = w.get(".alerts");
+  expect(block.text()).toContain("Alertes en cours · 2");
+  const rows = block.findAll("li");
+  expect(rows[0]?.text()).toContain("critique");
+  expect(rows[0]?.get("a").attributes("aria-label")).toBe("Ouvrir HighErrorRate dans am (nouvel onglet)");
+  expect(rows[1]?.text()).toContain("avertissement");
+  expect(rows[1]?.text()).toContain("(gatus : pas de lien)");
+  // Order: alerts, then the runbook, then the links.
+  expect(w.html().indexOf("Alertes en cours")).toBeLessThan(w.html().indexOf("Runbook"));
+});
+
+test("no alert said only when every source was read lately", () => {
+  expect(tab({ operations: { ...ops, alertSources: [am] } }).get(".alerts").text()).toContain("Aucune alerte en cours.");
+  const late = tab({ operations: { ...ops, alertSources: [{ ...am, fresh: false }] } }).get(".alerts").text();
+  expect(late).toContain("Alertes non lues : am.");
+  expect(late).not.toContain("Aucune alerte");
+});
+
+test("a silent source: its stale lines and its condition, never « aucune alerte »", () => {
+  const stale = { ...critical, severity: "unknown" as const, name: "DiskSlow", stale: true, link: null };
+  const w = tab({
+    operations: {
+      ...ops,
+      alerts: [stale],
+      alertSources: [am],
+      alertConditions: [{ source: "am", reason: "Unreachable", cause: "HTTP 503", since: AT }],
+    },
+  });
+  const text = w.get(".alerts").text();
+  expect(text).toContain("sévérité inconnue");
+  expect(text).toContain("(pas à jour)");
+  expect(text).toContain("Source am injoignable depuis le");
+  const never = tab({ operations: { ...ops, alertConditions: [{ source: "am", reason: "Unreachable", cause: "timeout", since: AT }] } });
+  expect(never.get(".alerts").text()).toContain("Alertes non lues : am.");
+});
+
+test("truncated, and alerts of this namespace attached to no component", () => {
+  const w = tab({ operations: { ...ops, alerts: [critical], alertsTruncated: 4, alertsUnmatched: 3, alertSources: [am] } });
+  const text = w.get(".alerts").text();
+  expect(text).toContain("Alertes en cours · 1, et 4 autres alertes non affichées");
+  expect(text).toContain("3 alertes de ce namespace ne sont rattachées à aucun composant.");
+});
+
+test("feature off: no alert line at all; a hostile name is text", () => {
+  expect(tab().find(".alerts").exists()).toBe(false);
+  const evil = { ...critical, name: "<img src=x onerror=alert(1)>", link: "javascript:alert(1)" };
+  const w = tab({ operations: { ...ops, alerts: [evil], alertSources: [am] } });
+  expect(w.find(".alerts img").exists()).toBe(false);
+  expect(w.find("a[href^='javascript']").exists()).toBe(false);
+  expect(w.get(".alerts").text()).toContain("<img src=x onerror=alert(1)>");
 });

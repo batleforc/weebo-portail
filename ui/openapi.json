@@ -1477,6 +1477,107 @@
   },
   "components": {
     "schemas": {
+      "AlertConditionView": {
+        "type": "object",
+        "description": "`AlertSourceUnreachable` of one source.",
+        "required": [
+          "source",
+          "reason",
+          "cause"
+        ],
+        "properties": {
+          "cause": {
+            "type": "string",
+            "description": "The short cause, never a URL."
+          },
+          "reason": {
+            "type": "string",
+            "description": "`Unreachable` or `SecretUnreadable`."
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "description": "The source's id."
+          }
+        }
+      },
+      "AlertLevel": {
+        "type": "string",
+        "description": "`critical`, `warning`, `info` or `unknown`.",
+        "enum": [
+          "critical",
+          "warning",
+          "info",
+          "unknown"
+        ]
+      },
+      "AlertSourceView": {
+        "type": "object",
+        "description": "One alert source as the index dates it.",
+        "required": [
+          "id",
+          "readAt",
+          "fresh"
+        ],
+        "properties": {
+          "fresh": {
+            "type": "boolean",
+            "description": "Read less than three resyncs ago."
+          },
+          "id": {
+            "type": "string"
+          },
+          "readAt": {
+            "type": "string"
+          }
+        }
+      },
+      "AlertView": {
+        "type": "object",
+        "description": "One firing alert: text; its link `https://` only (T6).",
+        "required": [
+          "source",
+          "name",
+          "severity",
+          "since",
+          "stale"
+        ],
+        "properties": {
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/AlertLevel"
+          },
+          "since": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "Kept from before: its source does not answer."
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "Brick": {
         "type": "object",
         "description": "A platform brick of `catalog-public`.",
@@ -2780,9 +2881,47 @@
         "type": "object",
         "description": "The Exploitation tab (RFC 0008 phase 5, RFC 0018): the links of the\ntools of a project or a brick, built by the operator, never called.",
         "required": [
-          "links"
+          "links",
+          "alerts",
+          "alertsTruncated",
+          "alertsUnmatched",
+          "alertConditions",
+          "alertSources"
         ],
         "properties": {
+          "alertConditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlertConditionView"
+            },
+            "description": "Silent sources: since when, a short cause."
+          },
+          "alertSources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlertSourceView"
+            },
+            "description": "Each source the index knows, with its reading time (`alerts:<id>`)."
+          },
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlertView"
+            },
+            "description": "RFC 0019 §4.4: the firing alerts, critical first then the oldest;\nread under the tab's rights, never from a public copy."
+          },
+          "alertsTruncated": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Alerts past the 16 shown.",
+            "minimum": 0
+          },
+          "alertsUnmatched": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Alerts of this namespace attached to no component: a count, no text.",
+            "minimum": 0
+          },
           "dashboardUrl": {
             "type": [
               "string",

@@ -101,6 +101,33 @@ title = {{ .title | quote }}
 url = {{ .url | quote }}
 {{- end }}
 {{- end }}
+{{- with .Values.operator.alerts }}
+{{- if .enabled }}
+
+[features.alerts]
+enabled = true
+{{- range .sources }}
+
+[[features.alerts.sources]]
+id = {{ required "operator.alerts.sources[].id is required" .id | quote }}
+kind = {{ required "operator.alerts.sources[].kind is required" .kind | quote }}
+url = {{ required "operator.alerts.sources[].url is required" .url | quote }}
+{{- if (ternary .token (ne .kind "gatus") (hasKey . "token")) }}
+token_file = {{ printf "/run/secrets/alerts/%s" .id | quote }}
+{{- end }}
+link_hosts = {{ .linkHosts | default list | toJson }}
+{{- with .namespaces }}
+namespaces = {{ . | toJson }}
+{{- end }}
+{{- with .namespaceLabel }}
+namespace_label = {{ . | quote }}
+{{- end }}
+{{- with .componentLabel }}
+component_label = {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- range $source := list "angos" "batlehub" "authentik" }}
 {{- if (index $.Values.operator $source).enabled }}
 

@@ -413,6 +413,9 @@ spec:
             {{- if .Values.operator.forgeCaConfigMap }}
             - { name: forge-ca, mountPath: /run/forge-ca, readOnly: true }
             {{- end }}
+            {{- if and .Values.operator.alerts.enabled .Values.operator.alerts.sources }}
+            - { name: alerts, mountPath: /run/secrets/alerts, readOnly: true }
+            {{- end }}
           securityContext:
             {{- include "weebo-portail.containerSecurityContext" . | nindent 12 }}
           resources:
@@ -436,4 +439,12 @@ spec:
             name: {{ .Values.operator.forgeCaConfigMap }}
             items:
               - { key: {{ .Values.operator.forgeCaKey | quote }}, path: ca.crt }
+        {{- end }}
+        {{- if and .Values.operator.alerts.enabled .Values.operator.alerts.sources }}
+        # RFC 0019 §7.4: a source's secret missing from it disables that
+        # source only (optional), never the pod.
+        - name: alerts
+          secret:
+            secretName: {{ .Values.operator.alerts.secret }}
+            optional: true
         {{- end }}

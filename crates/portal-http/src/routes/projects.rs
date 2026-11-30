@@ -288,6 +288,94 @@ pub struct ProjectOperations {
     pub dashboard_url: Option<String>,
     /// In the operator's configured order, 8 at most (RFC 0018 §4.4).
     pub links: Vec<OperationsLinkView>,
+    /// RFC 0019 §4.4: the firing alerts, critical first then the oldest;
+    /// read under the tab's rights, never from a public copy.
+    pub alerts: Vec<AlertView>,
+    /// Alerts past the 16 shown.
+    pub alerts_truncated: u32,
+    /// Alerts of this namespace attached to no component: a count, no text.
+    pub alerts_unmatched: u32,
+    /// Silent sources: since when, a short cause.
+    pub alert_conditions: Vec<AlertConditionView>,
+    /// Each source the index knows, with its reading time (`alerts:<id>`).
+    pub alert_sources: Vec<AlertSourceView>,
+}
+
+/// `critical`, `warning`, `info` or `unknown`.
+#[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AlertLevel {
+    Critical,
+    Warning,
+    Info,
+    Unknown,
+}
+
+/// One firing alert: text; its link `https://` only (T6).
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AlertView {
+    pub source: String,
+    pub name: String,
+    pub severity: AlertLevel,
+    pub since: String,
+    pub summary: Option<String>,
+    pub link: Option<String>,
+    /// Kept from before: its source does not answer.
+    pub stale: bool,
+}
+
+/// `AlertSourceUnreachable` of one source.
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AlertConditionView {
+    /// The source's id.
+    pub source: String,
+    /// `Unreachable` or `SecretUnreadable`.
+    pub reason: String,
+    /// The short cause, never a URL.
+    pub cause: String,
+    pub since: Option<String>,
+}
+
+/// One alert source as the index dates it.
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AlertSourceView {
+    pub id: String,
+    pub read_at: String,
+    /// Read less than three resyncs ago.
+    pub fresh: bool,
+}
+
+impl ProjectOperations {
+    /// The alert sources of the index (RFC 0019 decision 10), only when the
+    /// tab has alerts, conditions, or the operator beats some.
+    pub(crate) fn with_sources(
+        mut self,
+        index: Option<&catalog_api::CatalogIndex>,
+        now: Timestamp,
+    ) -> Self {
+        let Some(index) = index else {
+            return self;
+        };
+        let resync = i64::try_from(index.resync_seconds).unwrap_or(i64::MAX);
+        let max = jiff::SignedDuration::from_secs(
+            resync.saturating_mul(catalog_api::STALE_AFTER_RESYNCS),
+        );
+        self.alert_sources = index
+            .heartbeat
+            .iter()
+            .filter_map(|(k, at)| {
+                Some(AlertSourceView {
+                    id: k.strip_prefix(catalog_api::BEAT_ALERTS_PREFIX)?.to_owned(),
+                    read_at: at.to_string(),
+                    fresh: now.duration_since(*at) <= max,
+                })
+            })
+            .collect();
+        self
+    }
 }
 
 /// One link of the Exploitation tab: `https://` only (threat T9).
@@ -317,6 +405,43 @@ impl From<&CatalogOperations> for ProjectOperations {
                     })
                 })
                 .collect(),
+            alerts: status
+                .into_iter()
+                .flat_map(|s| s.alerts.iter())
+                .take(catalog_domain::alerts::MAX_ALERTS)
+                .map(|a| AlertView {
+                    source: a.source.clone(),
+                    name: a.name.clone(),
+                    severity: match a.severity {
+                        catalog_api::AlertSeverity::Critical => AlertLevel::Critical,
+                        catalog_api::AlertSeverity::Warning => AlertLevel::Warning,
+                        catalog_api::AlertSeverity::Info => AlertLevel::Info,
+                        catalog_api::AlertSeverity::Unknown => AlertLevel::Unknown,
+                    },
+                    since: a.since.clone(),
+                    summary: a.summary.clone(),
+                    link: a.link.as_deref().and_then(safe_link).map(str::to_owned),
+                    stale: a.stale,
+                })
+                .collect(),
+            alerts_truncated: status.map_or(0, |s| s.alerts_truncated),
+            alerts_unmatched: status.map_or(0, |s| s.alerts_unmatched),
+            alert_conditions: status
+                .into_iter()
+                .flat_map(|s| s.alert_conditions.iter())
+                .filter(|c| c.type_ == catalog_domain::alerts::UNREACHABLE)
+                .take(catalog_domain::alerts::MAX_SOURCES)
+                .map(|c| {
+                    let (source, cause) = c.message.split_once(": ").unwrap_or(("", &c.message));
+                    AlertConditionView {
+                        source: source.to_owned(),
+                        reason: c.reason.clone(),
+                        cause: cause.to_owned(),
+                        since: c.last_transition_time.clone(),
+                    }
+                })
+                .collect(),
+            alert_sources: Vec::new(),
         }
     }
 }
@@ -339,7 +464,17 @@ pub(crate) async fn read_operations(
     for (ns, object) in candidates {
         let Some(object) = object else { continue };
         match client.get_operations(ns, &object).await {
-            Ok(o) => return Ok(Some(ProjectOperations::from(&o))),
+            Ok(o) => {
+                let mut tab = ProjectOperations::from(&o);
+                // RFC 0019 T11: never an alert from a public copy, whoever wrote it.
+                if ns == public {
+                    tab.alerts.clear();
+                    tab.alert_conditions.clear();
+                    tab.alerts_truncated = 0;
+                    tab.alerts_unmatched = 0;
+                }
+                return Ok(Some(tab));
+            }
             Err(e) => refused_or(&e)?,
         }
     }
@@ -982,12 +1117,13 @@ pub async fn get_component(
     // A project not ready has no tab at all (RFC 0007 §4.5).
     if project.ready == Some(true) {
         // Two independent reads (RFC 0008 §5.4): side by side, not one after the other.
-        let (build, operations) = tokio::join!(
+        let (build, operations, index) = tokio::join!(
             read_build(&client, &state.public_namespace, &namespace, &name),
             read_operations(&client, &state.public_namespace, &namespace, &name),
+            read_index(&client, &state.public_namespace),
         );
         project.build = build?;
-        project.operations = operations?;
+        project.operations = operations?.map(|o| o.with_sources(index.as_ref(), Timestamp::now()));
     }
     Ok(Json(project))
 }

@@ -2,6 +2,7 @@
 //! the `argocd` source and the index heartbeat (RFC 0007 §5.4). Phase 2:
 //! the declared projects (`components`).
 
+pub mod alerts;
 pub mod components;
 pub mod self_service;
 pub mod technologies;
@@ -263,6 +264,7 @@ mod tests {
             labels.insert(LABEL_VISIBILITY.to_owned(), "public".to_owned());
         }
         ApplicationView {
+            destination_namespace: None,
             name: name.into(),
             namespace: "argocd".into(),
             repo_urls: Vec::new(),

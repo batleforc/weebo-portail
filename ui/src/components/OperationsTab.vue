@@ -8,7 +8,7 @@
 import { computed } from "vue";
 import type { OperationsLinkView, ProjectOperations } from "../client";
 import { contactOf, safeHref } from "../bricks";
-import { messages } from "../messages";
+import { formatDate, messages } from "../messages";
 import DotIcon from "./DotIcon.vue";
 
 const props = defineProps<{
@@ -35,6 +35,19 @@ const links = computed((): OperationsLinkView[] => {
 });
 
 const runbookHref = computed(() => safeHref(props.runbook));
+const a = t.alerts;
+
+/** RFC 0019 §4.5: absent when the feature is off (nothing known of any source). */
+const alerts = computed(() => {
+  const o = props.operations;
+  if (o == null || (o.alerts.length === 0 && o.alertSources.length === 0 && o.alertConditions.length === 0)) {
+    return undefined;
+  }
+  const silent = new Set(o.alertConditions.map((c) => c.source));
+  // « Aucune alerte » only when every source was read lately and none is silent.
+  const unread = [...new Set([...o.alertSources.filter((s) => !s.fresh || silent.has(s.id)).map((s) => s.id), ...silent])];
+  return { list: o.alerts, unread, truncated: o.alertsTruncated, unmatched: o.alertsUnmatched, conditions: o.alertConditions, sources: o.alertSources };
+});
 const contact = computed(() => (props.contact == null ? undefined : contactOf(props.contact)));
 </script>
 
@@ -44,6 +57,58 @@ const contact = computed(() => (props.contact == null ? undefined : contactOf(pr
     <h3 id="operations-title">
       {{ t.title }}
     </h3>
+    <div
+      v-if="alerts"
+      class="alerts"
+    >
+      <p class="head">
+        <strong v-if="alerts.list.length > 0">{{ a.title(alerts.list.length) }}{{ alerts.truncated > 0 ? a.more(alerts.truncated) : "" }}</strong>
+        <strong v-else-if="alerts.unread.length > 0">{{ a.unread(alerts.unread) }}</strong>
+        <strong v-else>{{ a.none }}</strong>
+        <span
+          v-if="alerts.sources.length > 0"
+          class="meta"
+        >{{ alerts.sources.map((s) => a.readAt(s.id, formatDate(s.readAt))).join(" · ") }}</span>
+      </p>
+      <ul v-if="alerts.list.length > 0">
+        <li
+          v-for="al in alerts.list"
+          :key="`${al.source}/${al.name}`"
+        >
+          <span class="sev">{{ a.severity[al.severity] }}</span>
+          <span class="name">{{ al.name }}</span>
+          <span class="meta">{{ a.since(formatDate(al.since)) }}</span>
+          <a
+            v-if="safeHref(al.link)"
+            :href="safeHref(al.link)"
+            target="_blank"
+            rel="noopener noreferrer"
+            :aria-label="a.openLabel(al.name, al.source)"
+          >{{ a.open(al.name, al.source) }}<DotIcon name="out" /></a>
+          <span
+            v-else
+            class="meta"
+          >{{ a.noLink(al.source) }}</span>
+          <span
+            v-if="al.stale"
+            class="stale"
+          >{{ a.stale }}</span>
+        </li>
+      </ul>
+      <p
+        v-for="c in alerts.conditions"
+        :key="c.source"
+        class="refused"
+      >
+        {{ c.reason === "SecretUnreadable" ? a.secretUnreadable(c.source) : a.unreachable(c.source, formatDate(c.since ?? "")) }}
+      </p>
+      <p
+        v-if="alerts.unmatched > 0"
+        class="meta"
+      >
+        {{ a.unmatched(alerts.unmatched) }}
+      </p>
+    </div>
     <p
       v-if="operations != null && runbookHref !== undefined"
       class="runbook"
@@ -126,4 +191,17 @@ h3 {
   padding: 0;
 }
 .refused { color: var(--copper); }
+.alerts { margin: 0 0 var(--s3); }
+.alerts .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s3); margin: 0 0 var(--s2); }
+.alerts ul { list-style: none; margin: 0; padding: 0; }
+.alerts li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+  padding: var(--s2) 0;
+  border-bottom: 1px dashed var(--rule-soft);
+  overflow-wrap: anywhere;
+}
+.alerts .sev { min-width: 16ch; }
+.alerts .stale { color: var(--copper); }
 </style>

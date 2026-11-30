@@ -50,6 +50,8 @@ use kube::Client;
 use serde::Deserialize;
 use weebo_kit_runtime::{Health, Shutdown, telemetry};
 
+mod alerts;
+
 const DEFAULT_CONFIG: &str = "/etc/catalog-operator/config.toml";
 
 /// The operator's TOML (RFC 0007 §4.1), without secret. Unknown keys are
@@ -139,6 +141,7 @@ struct Features {
     operations: Option<OperationsFeature>,
     checks: Option<ChecksFeature>,
     self_service: Option<SelfServiceFeature>,
+    alerts: Option<alerts::AlertsFeature>,
 }
 
 /// `[features.checks]` (RFC 0010 §4.2, decision 19): checks that would turn
@@ -580,6 +583,7 @@ fn parse(text: &str) -> anyhow::Result<(Config, ArgocdSettings)> {
     interfaces_on(&config)?;
     operations_settings(&config, true)?;
     self_service(&config)?;
+    alerts::feature(&config)?;
     Ok((config, settings))
 }
 
@@ -649,6 +653,11 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
         crd_fields(&config, &client).await
     };
     let components = components(&config, &client, crd)?;
+    // RFC 0019: the sources, read before each projects pass.
+    let alert_sources = match alerts::feature(&config)?.filter(|_| crd.alerts) {
+        Some(f) => alerts::sources(f)?,
+        None => Vec::new(),
+    };
     let objects: Vec<KubeObjects> = object_sources(&config)
         .into_iter()
         .filter_map(|s| KubeObjects::new(client.clone(), s))
@@ -684,6 +693,12 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
     if self_service(&config)?.is_some() {
         beats.insert(catalog_application::self_service::BEAT.to_owned());
     }
+    // Decision 10: each configured source's beat, and only theirs.
+    beats.extend(
+        alert_sources
+            .iter()
+            .map(|(id, _)| format!("{}{id}", catalog_api::BEAT_ALERTS_PREFIX)),
+    );
     let pass = CatalogPass::new(
         ArgoApplications::new(client.clone(), &settings.namespace),
         KubeCatalog::new(
@@ -702,6 +717,7 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
     catalog_adapters_inbound::run(
         pass,
         components,
+        alert_sources,
         objects,
         routes,
         usage,
@@ -800,6 +816,8 @@ struct CrdFields {
     links: bool,
     /// `Component.status.contact`.
     contact: bool,
+    /// `CatalogOperations.status.alerts` (RFC 0019 §6.2, `crd_knows_alerts`).
+    alerts: bool,
 }
 
 impl Default for CrdFields {
@@ -807,6 +825,7 @@ impl Default for CrdFields {
         Self {
             links: true,
             contact: true,
+            alerts: true,
         }
     }
 }
@@ -821,6 +840,19 @@ async fn crd_fields(config: &Config, client: &Client) -> CrdFields {
         config.catalog.unclaimed_namespace.clone(),
     );
     let mut fields = CrdFields::default();
+    // RFC 0019 §6.2: without the alert fields the feature is off, so that
+    // a pruned field does not rewrite every object at every pass.
+    if config.features.alerts.as_ref().is_some_and(|a| a.enabled) {
+        fields.alerts = crd
+            .crd_knows(CRD_OPERATIONS, "alerts")
+            .await
+            .unwrap_or(false);
+        if !fields.alerts {
+            tracing::error!(
+                "the installed CatalogOperations CRD has no status.alerts: alerts are off; apply deploy/crd (task crdgen) and restart"
+            );
+        }
+    }
     match crd.crd_knows(CRD_COMPONENTS, "relations").await {
         Ok(true) => {}
         Ok(false) => tracing::warn!(
@@ -924,6 +956,11 @@ fn components(
         .with_interfaces(interfaces_on(config)?)
         .with_operations(operations_settings(config, crd.links)?)
         .with_contact(crd.contact)
+        .with_alerts(
+            alerts::feature(config)?
+                .filter(|_| crd.alerts)
+                .map(alerts::settings),
+        )
         .with_branch_protection(
             config
                 .features

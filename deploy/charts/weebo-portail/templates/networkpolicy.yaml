@@ -52,6 +52,22 @@ spec:
 {{- end }}
 {{- if eq $kind "gitlab" }}{{ $fqdns = append $fqdns (urlParse .baseUrl).host }}{{ end }}
 {{- end }}
+{{- /* RFC 0019 §6.2: one egress rule per alert source. */}}
+{{- $alertRules := list }}
+{{- if .Values.operator.alerts.enabled }}
+{{- range .Values.operator.alerts.sources }}
+{{- $u := urlParse .url }}
+{{- $hostport := split ":" $u.host }}
+{{- if eq $u.scheme "https" }}
+{{- $alertRules = append $alertRules (dict "toFQDNs" (list (dict "matchName" $hostport._0)) "toPorts" (list (dict "ports" (list (dict "port" ($hostport._1 | default "443") "protocol" "TCP"))))) }}
+{{- else }}
+{{- $parts := splitList "." $hostport._0 }}
+{{- $alertRules = append $alertRules (dict "toEndpoints" (list (dict "matchLabels" (dict "k8s:io.kubernetes.pod.namespace" (index $parts 1)))) "toPorts" (list (dict "ports" (list (dict "port" ($hostport._1 | default "80") "protocol" "TCP"))))) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $dnsProxy := false }}
+{{- range $alertRules }}{{ if hasKey . "toFQDNs" }}{{ $dnsProxy = true }}{{ end }}{{ end }}
 {{- /* RFC 0008 §6.7: the end-of-life source, its host only. */}}
 {{- if and .Values.operator.technologies.enabled .Values.operator.forges }}
 {{- $fqdns = append $fqdns (urlParse .Values.operator.technologies.eolUrl).host }}
@@ -82,7 +98,7 @@ spec:
         - matchLabels: { "k8s:io.kubernetes.pod.namespace": kube-system, k8s-app: kube-dns }
       toPorts:
         - ports: [{ port: "53", protocol: UDP }, { port: "53", protocol: TCP }]
-          {{- if $fqdns }}
+          {{- if or $fqdns $dnsProxy }}
           # Every name resolves (git.weebo.poc, the apiserver); the proxy only
           # learns the IPs the toFQDNs rule below may reach.
           rules:
@@ -102,5 +118,8 @@ spec:
         - matchLabels: {{ toJson $traefik }}
       toPorts:
         - ports: [{ port: {{ .Values.networkPolicy.traefik.port | quote }}, protocol: TCP }]
+    {{- end }}
+    {{- range $alertRules }}
+    - {{ toJson . }}
     {{- end }}
 {{- end }}
