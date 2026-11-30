@@ -576,6 +576,21 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
     });
 
     let components = components(&config, &client)?;
+    if components.is_some() {
+        // RFC 0014 §6.3: logged, never fatal; the pass runs either way.
+        let crd = KubeComponents::new(
+            client.clone(),
+            config.catalog.public_namespace.clone(),
+            config.catalog.unclaimed_namespace.clone(),
+        );
+        match crd.crd_knows_relations().await {
+            Ok(true) => {}
+            Ok(false) => tracing::warn!(
+                "the installed Component CRD has no status.relations: relations are dropped by the apiserver; apply deploy/crd (task crdgen)"
+            ),
+            Err(err) => tracing::warn!(error = %err, "could not read the Component CRD"),
+        }
+    }
     let objects: Vec<KubeObjects> = object_sources(&config)
         .into_iter()
         .filter_map(|s| KubeObjects::new(client.clone(), s))

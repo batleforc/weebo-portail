@@ -23,6 +23,7 @@ use catalog_domain::component::{
 };
 use k8s_openapi::api::core::v1::Namespace;
 use k8s_openapi::api::rbac::v1::{PolicyRule, Role, RoleBinding, RoleRef, Subject};
+use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference;
 use kube::api::{
     Api, ApiResource, DeleteParams, DynamicObject, GroupVersionKind, ListParams, ObjectMeta, Patch,
@@ -96,6 +97,22 @@ impl KubeComponents {
 
     fn public(&self) -> Api<Component> {
         Api::namespaced(self.client.clone(), &self.public_namespace)
+    }
+
+    /// RFC 0014 §6.3: whether the installed `Component` CRD knows
+    /// `status.relations`. Helm never upgrades `crds/`: an old one makes
+    /// the apiserver drop the relations without an error.
+    pub async fn crd_knows_relations(&self) -> Result<bool, kube::Error> {
+        let api: Api<CustomResourceDefinition> = Api::all(self.client.clone());
+        let crd = api.get("components.catalog.weebo.io").await?;
+        Ok(crd.spec.versions.iter().any(|v| {
+            v.schema
+                .as_ref()
+                .and_then(|s| s.open_api_v3_schema.as_ref())
+                .and_then(|s| s.properties.as_ref()?.get("status"))
+                .and_then(|s| s.properties.as_ref())
+                .is_some_and(|p| p.contains_key("relations"))
+        }))
     }
 }
 

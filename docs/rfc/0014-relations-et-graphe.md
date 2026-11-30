@@ -521,7 +521,8 @@ SVG. Le tout est linéaire en nœuds et arêtes, sans récursion.
   plus. `ProjectTechnology` gagne `path` ; `source` reste la sorte de
   fichier (l'UI compare `source` à `"mise.lock"`, `ui/src/projects.ts:40`).
 - Au démarrage, l'opérateur vérifie que le CRD installé connaît
-  `status.relations` et le journalise sinon (§10.2).
+  `status.relations` et le journalise sinon (§10.2). Il lit pour cela son
+  propre CRD, `get` par son nom seulement (décision 10).
 
 ### 6.4 `ui`
 
@@ -583,8 +584,8 @@ Client : Google Chrome 158.0.8127.88 sur `task ui:stub`, puis sur
 
 - `crates/domain/src/deploy.rs`, `objects.rs` — le rattachement des
   facettes ne change pas.
-- Les droits de l'opérateur et du portail — aucun verbe, aucune
-  ressource de plus.
+- Les droits du portail — aucun verbe, aucune ressource de plus ; ceux
+  de l'opérateur gagnent seulement le `get` de son CRD (§6.3).
 - `SelfServicePage.vue` et les offres — un dépôt créé par le
   self-service n'écrit pas de relation.
 
@@ -785,7 +786,8 @@ au journal et à l'âge du catalogue (bandeau « périmé » existant).
     comptes de « Ce qui bloque ». La note de version le dit.
 - **Migration** : champs ajoutés, optionnels ; un statut écrit avant
   reste valide (`path` absent = racine).
-- **Operator prerequisites** : aucun droit de plus.
+- **Operator prerequisites** : un seul droit de plus, `get` sur le CRD
+  `components.catalog.weebo.io` par son nom (§6.3, décision 10).
 - **Feature flag** : aucun ; la phase 3 peut être retirée seule.
 
 ---
@@ -858,6 +860,13 @@ au journal et à l'âge du catalogue (bandeau « périmé » existant).
    sa team qu'il référence ; le User Guide le dit. Retirer ces références
    demanderait à l'opérateur de lire la visibilité des autres projets de
    la team. Recommandé par la revue finale, retenu par l'exploitant [R20].
+
+10. *La vérification du CRD au démarrage vaut-elle un droit de plus ?* —
+    **Oui** : `get` sur `customresourcedefinitions`, limité par
+    `resourceNames` à `components.catalog.weebo.io`, comme les CRD des
+    offres (RFC 0010 §7.2). Contradiction relevée à l'implémentation de
+    la phase 1 entre le §6.3 et le §13, tranchée par l'exploitant le
+    2026-11-30.
 
 ### Still open
 

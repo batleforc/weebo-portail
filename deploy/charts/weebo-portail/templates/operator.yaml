@@ -64,6 +64,12 @@ rules:
   - apiGroups: [catalog.weebo.io]
     resources: [components/status]
     verbs: [get, patch, update]
+  # RFC 0014 §6.3: its own CRD, by name, read once at start to say when
+  # Helm left an old one (status.relations unknown).
+  - apiGroups: [apiextensions.k8s.io]
+    resources: [customresourcedefinitions]
+    resourceNames: [components.catalog.weebo.io]
+    verbs: [get]
   # The finalizer of a published Component (RFC 0007 §6.2): patch, never
   # update nor delete; admission.yaml bounds it to the finalizer.
   - apiGroups: [catalog.weebo.io]

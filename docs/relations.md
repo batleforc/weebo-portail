@@ -44,4 +44,6 @@ projet absent ou illisible (T1). « Utilisé par » nomme le déclarant
 `RelationType`, `RelationKind` et `TechSource` ont une valeur `Unknown`
 (`#[serde(other)]`) : une valeur écrite par un opérateur plus récent ne
 fait plus échouer la liste typée. Le CRD régénéré (`task crdgen`) doit être
-appliqué avant le chart : Helm ne met pas `crds/` à jour.
+appliqué avant le chart : Helm ne met pas `crds/` à jour. Au démarrage,
+l'opérateur lit son CRD (`get` par nom) et journalise un avertissement
+s'il ne connaît pas `status.relations`.

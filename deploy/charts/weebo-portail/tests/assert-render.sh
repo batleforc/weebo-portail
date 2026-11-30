@@ -331,7 +331,7 @@ violations=$(yq -o=json -I=0 '.' "$1" | jq -rs '
   (named("ClusterRole"; "catalog-operator") | .rules[]
       | select(any((.resources // [])[]; . == "customresourcedefinitions")
                and (((.resourceNames // []) | length) == 0 or .verbs != ["get"]))
-      | "catalog-operator reads CRDs beyond those of the offers, by name"),
+      | "catalog-operator reads CRDs other than by name"),
   require("CiliumNetworkPolicy"; "portal"),
   (named("CiliumNetworkPolicy"; "portal") | .spec.egress[]?
       | (select(has("toFQDNs") or has("toCIDR") or has("toCIDRSet")) | "portal egress to an address outside the cluster"),
