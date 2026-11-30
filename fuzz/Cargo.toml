@@ -111,3 +111,10 @@ name = "selfservice_render"
 path = "fuzz_targets/selfservice_render.rs"
 test = false
 doc = false
+
+# RFC 0012 (threat T2): a path's fields are typed before any substitution.
+[[bin]]
+name = "path_values"
+path = "fuzz_targets/path_values.rs"
+test = false
+doc = false

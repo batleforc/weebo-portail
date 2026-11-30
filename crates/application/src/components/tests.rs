@@ -404,6 +404,7 @@ fn component(namespace: &str, name: &str, slugs: &[&str], shared: &[&str]) -> Co
         labels: BTreeMap::new(),
         deleting: false,
         finalized: false,
+        created: None,
         spec: ComponentSpec {
             locations: slugs
                 .iter()
@@ -628,6 +629,21 @@ async fn shares_follow_the_declaration_and_survive_a_failed_listing() {
     let r = pass.run(at("2026-11-29T21:20:00Z")).await;
     assert!(s.grants.lock().unwrap().is_empty(), "nothing applied");
     assert!(r.errors.iter().any(|e| e.contains("rights left unchanged")));
+}
+
+/// RFC 0012 §6.3: the delay from creation is reported once, at the pass
+/// that confirms the project for the first time.
+#[tokio::test]
+async fn the_first_confirmation_reports_its_delay_once() {
+    let f = forge();
+    let mut c = component("team-weebo", "weebodevimage", &[IMAGE], &[]);
+    c.created = Some(at("2026-11-29T20:50:00Z"));
+    let s = store(vec![c]);
+    let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>);
+    let r = pass.run(at("2026-11-29T21:00:00Z")).await;
+    assert_eq!(r.ready_delays, vec![600.0]);
+    let r = pass.run(at("2026-11-29T21:10:00Z")).await;
+    assert!(r.ready_delays.is_empty(), "{:?}", r.ready_delays);
 }
 
 /// A declaration refused later (owner changed) loses its share.

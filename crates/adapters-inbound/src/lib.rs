@@ -28,6 +28,7 @@ struct PassMetrics {
     total: Counter<u64>,
     duration: Histogram<f64>,
     offers: Gauge<u64>,
+    ready_delay: Histogram<f64>,
 }
 
 impl PassMetrics {
@@ -48,6 +49,13 @@ impl PassMetrics {
             offers: meter
                 .u64_gauge("weebo_catalog_selfservice_offers")
                 .with_description("(offer, team) pairs of the self-service, by state")
+                .build(),
+            // RFC 0012 §10.1: no label, a duration says nothing of who.
+            ready_delay: meter
+                .f64_histogram("weebo_catalog_component_ready_delay")
+                .with_description("From a project's creation to its first confirmation")
+                .with_unit("s")
+                .with_boundaries(vec![60.0, 300.0, 600.0, 1800.0, 3600.0, 14400.0, 86400.0])
                 .build(),
         }
     }
@@ -144,6 +152,9 @@ pub async fn run<A, C, S, F, M, E, U, O, R, P, G>(
                 tracing::warn!(%error, "components pass");
             }
             metrics.record("components", r.errors.is_empty(), started);
+            for delay in &r.ready_delays {
+                metrics.ready_delay.record(*delay, &[]);
+            }
             tracing::info!(
                 forge_calls = r.forge_calls,
                 errors = r.errors.len(),

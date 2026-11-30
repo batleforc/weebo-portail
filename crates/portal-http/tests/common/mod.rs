@@ -87,6 +87,59 @@ pub async fn portal_full(
     .await
 }
 
+/// RFC 0012: « Nouveau projet » over the test offers `repository` and
+/// `component`; `ferme`, whose second step is closed; `force`, which sets
+/// a path no offer may hold (T1); `absent`, which names no offer.
+pub fn paths() -> Vec<catalog_domain::paths::PathSpec> {
+    #[derive(serde::Deserialize)]
+    struct Paths {
+        paths: Vec<catalog_domain::paths::PathSpec>,
+    }
+    let text = r#"
+[[paths]]
+id = "nouveau-projet"
+title = "Nouveau projet"
+fields = [{ id = "name", label = "Nom", type = "dns-label", required = true }]
+links = [{ label = "Ouvrir dans Che", url = "https://cde.dev.weebo.poc/#https://git.weebo.poc/{team}/{name}" }]
+[[paths.steps]]
+offer = "repository"
+values = { "metadata.name" = "{name}", "spec.organizationRef.remoteName" = "{team}" }
+[[paths.steps]]
+offer = "component"
+values = { "metadata.name" = "{name}", "spec.locations[0].slug" = "{team}/{name}" }
+
+[[paths]]
+id = "ferme"
+title = "Fermé"
+fields = [{ id = "name", label = "Nom", type = "dns-label", required = true }]
+[[paths.steps]]
+offer = "component"
+values = { "metadata.name" = "{name}", "spec.locations[0].slug" = "{team}/{name}" }
+[[paths.steps]]
+offer = "org"
+values = { "metadata.name" = "{name}" }
+
+[[paths]]
+id = "force"
+title = "Forcé"
+fields = [{ id = "name", label = "Nom", type = "dns-label", required = true }]
+[[paths.steps]]
+offer = "component"
+values = { "metadata.name" = "{name}", "spec.locations[0].slug" = "{team}/{name}", "spec.ownerRef.name" = "{name}" }
+
+[[paths]]
+id = "absent"
+title = "Absent"
+fields = [{ id = "name", label = "Nom", type = "dns-label", required = true }]
+[[paths.steps]]
+offer = "nope"
+values = { "metadata.name" = "{name}" }
+"#;
+    let paths = toml::from_str::<Paths>(text).unwrap().paths;
+    catalog_domain::paths::check_paths(&paths).unwrap();
+    paths
+}
+
 /// `[features.self_service]` as the chart renders it (`git.weebo.poc`).
 pub fn self_service() -> portal_http::routes::self_service::SelfService {
     portal_http::routes::self_service::SelfService::new(
@@ -98,6 +151,7 @@ pub fn self_service() -> portal_http::routes::self_service::SelfService {
             open_pull_requests: false,
             oauth_client_id_file: None,
             oauth_client_secret_file: None,
+            paths: paths(),
         },
         "https://portal.weebo.poc",
     )
@@ -135,6 +189,7 @@ pub fn self_service_phase2(
             open_pull_requests: true,
             oauth_client_id_file: Some(id),
             oauth_client_secret_file: Some(sec),
+            paths: paths(),
         },
         "https://portal.weebo.poc",
     )

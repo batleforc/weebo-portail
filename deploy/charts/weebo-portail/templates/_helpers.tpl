@@ -186,16 +186,17 @@ by = {{ . | quote }}
 {{- with .Values.selfService }}
 {{- if .enabled }}
 
-[features.self_service]
-enabled = true
-forge_url = {{ .forgeUrl | quote }}
-team_repo = {{ .teamRepo | quote }}
-branch = {{ .branch | quote }}
+{{- /* One table through toToml: the paths (RFC 0012) are nested lists. */}}
+{{- $ss := dict "enabled" true "forge_url" .forgeUrl "team_repo" .teamRepo "branch" .branch }}
 {{- if .openPullRequests }}
-open_pull_requests = true
-oauth_client_id_file = "/run/secrets/forgejo-oauth/FORGEJO_CLIENT_ID"
-oauth_client_secret_file = "/run/secrets/forgejo-oauth/FORGEJO_CLIENT_SECRET"
+{{- $_ := set $ss "open_pull_requests" true }}
+{{- $_ := set $ss "oauth_client_id_file" "/run/secrets/forgejo-oauth/FORGEJO_CLIENT_ID" }}
+{{- $_ := set $ss "oauth_client_secret_file" "/run/secrets/forgejo-oauth/FORGEJO_CLIENT_SECRET" }}
 {{- end }}
+{{- with .paths }}
+{{- $_ := set $ss "paths" . }}
+{{- end }}
+{{ dict "features" (dict "self_service" $ss) | toToml }}
 {{- end }}
 {{- end }}
 {{- end }}

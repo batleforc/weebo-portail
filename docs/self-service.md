@@ -203,8 +203,8 @@ la première fois). Les comptes administrateurs de Forgejo sont refusés. »
    vrai ou absent**, refus si `login` n'est pas le `preferred_username` de la
    session. Il revérifie l'appartenance à la team et que l'offre est ouverte,
    rend l'objet de nouveau, puis fait **deux écritures** avec le jeton de la
-   personne : `POST /repos/{o}/{r}/contents/{fichier}` avec
-   `new_branch: selfservice/<nom>-<suffixe>` (branche et fichier en un
+   personne : `POST /repos/{o}/{r}/contents` (`files`, depuis la RFC 0012) avec
+   `new_branch: selfservice/<nom>-<suffixe>` (branche et fichiers en un
    commit), puis `POST /repos/{o}/{r}/pulls`. Le jeton est jeté ; le jeton de
    rafraîchissement n'est jamais lu.
 4. Toujours une redirection : `/?selfservice=<issue>[&pr=<n>]#/self-service/<offre>`.
@@ -330,6 +330,58 @@ Retour arrière : éteindre `forgejoOrganizations.enabled` **avant** de revenir 
 un weebo-forgejo antérieur (sinon un `Deny` à motif devient un nom littéral
 qui ne refuse rien).
 
+## Parcours : plusieurs offres, un formulaire, une pull request (RFC 0012)
+
+Un **parcours** est une liste d'offres existantes, déclarée dans les valeurs
+du chart (`selfService.paths`, exemple complet en commentaire de
+`values.yaml` et dans `tests/values-paths.yaml`). « Nouveau projet » enchaîne
+« Créer un dépôt » et « Déclarer un projet » : un nom, une pull request, deux
+fichiers dans un seul commit.
+
+Un parcours **ne fait que préremplir**. Ses champs (`dns-label`, `enum`,
+`int`, `bool` ; jamais `text` ni `slug`) sont typés, puis posés dans les
+valeurs de chaque étape par `{team}` et `{champ}`. Chaque étape passe ensuite
+par le rendu de son offre, sans changement : offre ouverte, `names`, chemins
+interdits, schéma du CRD. Un champ d'offre que l'étape ne nomme pas prend le
+défaut de l'offre.
+
+| Règle | Effet |
+| --- | --- |
+| Une étape fermée ou absente | le parcours est fermé pour la team, avec l'étape et sa raison (`UnknownOffer` si l'offre n'existe pas) |
+| Une étape refusée au rendu | la réponse est son erreur, `step` nomme l'offre, rien n'est écrit |
+| Une partie des fichiers existe sur `main` | issue `exists`, rien n'est écrit ; tous : « déjà déclaré » |
+| Identifiant égal à celui d'une offre | parcours fermé `InvalidPath` |
+| Sans phase 2 | les objets sont rendus l'un sous l'autre (`---`), à coller dans un seul fichier |
+
+Refusé au démarrage du portail (`check_path`) : un `{x}` inconnu, un champ
+`text` ou `slug`, un lien hors `https://` ou dont l'hôte porte un `{…}`, deux
+étapes sur la même offre, plus de 8 parcours, 4 étapes, 8 champs ou 4 liens.
+
+| Méthode | Chemin | Corps | Limite |
+| --- | --- | --- | --- |
+| GET | `/api/v1/self-service/offers` | réponse : `paths[]` (champs, étapes, état par team) | inchangée |
+| POST | `/api/v1/self-service/paths/render` | `{ path, team, values: { champ: valeur } }` | les 30 par minute de `render` |
+| POST | `/api/v1/self-service/paths/pull-requests` | idem | les 6 par minute de `pull-requests` |
+
+Les liens (`links`) s'affichent une fois la pull request ouverte, sous
+« Après la fusion : ». Le portail ne crée pas le workspace Che : il donne le
+lien.
+
+**Changement pour une offre seule** : l'écriture passe aussi par
+`POST /repos/{o}/{r}/contents` (plusieurs fichiers, un commit), avec un seul
+fichier. Le reste du flux est le même.
+
+Tests : `crates/domain/src/paths.rs` (chaque refus du §4.3, la substitution),
+`self_service.rs` `a_path_renders_every_step_through_its_offer`,
+`a_path_is_refused_where_its_offers_or_the_guards_refuse`,
+`a_path_opens_one_pull_request_with_every_file`, `a_path_is_all_or_nothing`,
+`a_cut_path_resumes_on_its_own_branch` ; cible de fuzz `path_values` (30 s,
+1 040 274 exécutions, aucun plantage) ; `ui/src/SelfServicePage.test.ts`.
+
+Non fait : rien n'a été essayé contre le vrai Forgejo ni le vrai Che ; le
+modèle de dépôt de weebo-si n'est pas enrichi ; le parcours n'est pas posé
+dans les valeurs de weebo-si (phases 3 et 4 de la RFC 0012).
+
 ## Droits (rendus par le chart)
 
 | Objet | Changement |
@@ -397,8 +449,9 @@ nom seulement.
   le dit) : savoir s'il existe une offre coûterait une lecture à chaque page.
 - **`server_set`** : seul `spec.ownerRef` d'un `ForgejoOrganization` est posé
   par le portail ; toute autre valeur ferme l'offre `InvalidOffer`.
-- **Métriques** : pas de Prometheus dans le dépôt ; les comptes
-  ouvertes/fermées et les issues de `render` sont des champs de journal.
+- **Métriques** : à l'origine des champs de journal seulement ; depuis, la
+  jauge des offres et le compteur des demandes existent
+  (`docs/metriques.md`).
 - **Phase 2, issue `login_mismatch`** : la page nomme le login de la
   session, pas celui du compte Forgejo autorisé : la redirection ne porte
   que `selfservice` et `pr`.
@@ -412,9 +465,10 @@ nom seulement.
 - **Phase 2, CA de Forgejo** : celui de `[auth] ca_file` (pas de clé dédiée).
 - **Phase 2, chemin du cookie du flux** : `Path=/`, imposé par le préfixe
   `__Host-` ; il voyage donc avec chaque requête pendant ses 10 minutes.
-- **Phase 2, métriques** : `portal_selfservice_total` est un champ de journal
-  (`action="pull_request"`, `outcome`), comme en phase 1 ; l'alerte
-  `invalid_client` reste à brancher sur les journaux.
+- **Phase 2, métriques** : le champ de journal (`action="pull_request"`,
+  `outcome`) est doublé par
+  `weebo_portal_selfservice_pull_requests_total{target,outcome}` (RFC 0012) ;
+  l'alerte `invalid_client` reste à brancher.
 - **Phase 3, `NoForgejoUser`** : refus 409 `no_forgejo_user` au rendu (et
   `offer_closed` au retour de Forgejo), pas une raison affichée dans la liste
   des offres : la calculer par team coûterait une lecture de plus par team à

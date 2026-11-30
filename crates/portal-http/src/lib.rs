@@ -110,7 +110,9 @@ pub fn app_router() -> (axum::Router<AppState>, utoipa::openapi::OpenApi) {
         .routes(routes!(routes::workspaces::clone_check))
         .routes(routes!(routes::self_service::list_offers))
         .routes(routes!(routes::self_service::render_offer))
-        .routes(routes!(routes::self_service::open_pull_request));
+        .routes(routes!(routes::self_service::open_pull_request))
+        .routes(routes!(routes::self_service::render_path))
+        .routes(routes!(routes::self_service::open_path_pull_request));
     let auth = OpenApiRouter::new()
         .routes(routes!(routes::auth::login))
         .routes(routes!(routes::auth::callback))

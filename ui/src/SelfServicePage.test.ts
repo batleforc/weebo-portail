@@ -5,7 +5,7 @@
 // « Copier » announced, and the Forgejo link only once main is protected.
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { PullRequestStart, Rendered, SelfServicePage } from "./client";
+import type { LinkView, PullRequestStart, Rendered, SelfServicePage } from "./client";
 import type { RenderRefusal, Result } from "./api";
 import { offers } from "./stub/data";
 import { parseRoute, selfServiceHref } from "./route";
@@ -14,6 +14,8 @@ const api = vi.hoisted(() => ({
   fetchOffers: vi.fn<() => Promise<Result<SelfServicePage>>>(),
   renderSelfService: vi.fn<() => Promise<{ ok: true; value: Rendered } | { ok: false; error: RenderRefusal }>>(),
   startPullRequest: vi.fn<() => Promise<{ ok: true; value: PullRequestStart } | { ok: false; error: RenderRefusal }>>(),
+  renderSelfServicePath: vi.fn<() => Promise<{ ok: true; value: Rendered; links: LinkView[] } | { ok: false; error: RenderRefusal }>>(),
+  startPathPullRequest: vi.fn<() => Promise<{ ok: true; value: PullRequestStart } | { ok: false; error: RenderRefusal }>>(),
 }));
 vi.mock("./api", () => api);
 
@@ -261,6 +263,7 @@ test("back refused: every outcome has its sentence; refusals are alerts with « 
     ["forge_down", "Forgejo ne répond pas. Rien n'a été écrit ; réessayez, ou passez par la phase 1."],
     ["state_mismatch", "ne correspond pas à votre demande"],
     ["conflict", "existe déjà avec un autre contenu"],
+    ["exists", "une partie de cette demande existe déjà sur main (parmi selfservice-component-weebo-image.yaml)"],
     ["invalid_client", "ne reconnaît plus l'application du portail"],
     ["not_member", "plus membre de portail"],
     ["offer_closed", "L'offre s'est fermée"],
@@ -356,4 +359,82 @@ test("RFC 0011: a boolean is a checkbox on its default, a bounded name is prefil
       values: { "metadata.name": "", "spec.organizationRef.remoteName": "portail", "spec.private": "false", "spec.fromTemplate.gitHooks": "false" },
     },
   ]);
+});
+
+// RFC 0012 §4.5: the paths first, each with its steps in words; a closed
+// one names the step and its reason; the form says what it asks for; a
+// step's error goes under the path's field with the offer's title; back
+// from Forgejo, the links, https only.
+const nameField = { path: "name", label: "Nom", type: "dns-label", required: true, values: [], default: null, min: null, max: null, names: [], sameAs: null };
+const withPaths: SelfServicePage = {
+  ...offers,
+  paths: [
+    {
+      id: "nouveau-projet",
+      title: "Nouveau projet",
+      fields: [nameField],
+      steps: ["forgejo-organization", "component"],
+      teams: [
+        { team: "mobile", open: false, reason: "NotInAppProject", step: "component" },
+        { team: "portail", open: true, reason: "Open", step: null },
+        { team: "weebo", open: false, reason: "UnknownOffer", step: "nope" },
+      ],
+    },
+  ],
+};
+
+test("RFC 0012: a path lists its steps, and a closed one names the step that closes it", async () => {
+  api.fetchOffers.mockResolvedValue({ ok: true, value: withPaths });
+  const w = mount(Page, { props: {} });
+  await flushPromises();
+  await w.get('input[value="portail"]').setValue(true);
+  expect(w.text()).toContain("Créer une organisation Forgejo, puis Déclarer un projet");
+  expect(w.get(".rows a").attributes("href")).toBe("#/self-service/nouveau-projet");
+  await w.get('input[value="mobile"]').setValue(true);
+  expect(w.text()).toContain("Fermé : Déclarer un projet — l'AppProject team-mobile n'autorise pas ce type.");
+  await w.get('input[value="weebo"]').setValue(true);
+  expect(w.text()).toContain("Fermé : nope — cette offre n'existe pas sur la plateforme.");
+});
+
+test("RFC 0012: a path's form asks its own routes, and a step's error sits under the path's field", async () => {
+  api.fetchOffers.mockResolvedValue({ ok: true, value: withPaths });
+  api.renderSelfServicePath.mockResolvedValue({
+    ok: false,
+    error: { kind: "fields", step: "component", fields: [{ field: "name", at: null, message: "Nom : trop long.", raw: null }] },
+  });
+  const w = mount(Page, { props: { offerId: "nouveau-projet" }, attachTo: document.body });
+  await flushPromises();
+  await w.get('input[value="portail"]').setValue(true);
+  expect(w.findAll("ol.steps li").map((l) => l.text())).toEqual(["Créer une organisation Forgejo", "Déclarer un projet"]);
+  await w.get("#ss-field-0").setValue("essai");
+  await w.get("form").trigger("submit");
+  await flushPromises();
+  expect(api.renderSelfService).not.toHaveBeenCalled();
+  expect(api.renderSelfServicePath.mock.calls[0]).toEqual([{ offer: "nouveau-projet", team: "portail", values: { name: "essai" } }]);
+  expect(w.get("#ss-field-0-error").text()).toContain("Déclarer un projet : Nom : trop long.");
+  expect(w.get("#ss-field-0").attributes("aria-describedby")).toContain("ss-field-0-error");
+
+  const links = [{ label: "Ouvrir dans Che", url: "https://cde.dev.weebo.poc/#https://git.weebo.poc/portail/essai" }, { label: "Piège", url: "javascript:alert(1)" }];
+  api.renderSelfServicePath.mockResolvedValue({ ok: true, value: { ...rendered(linked), offer: "nouveau-projet", file: "a.yaml, b.yaml" }, links });
+  api.startPathPullRequest.mockResolvedValue({ ok: true, value: start });
+  const assign = vi.spyOn(window.location, "assign").mockImplementation(() => undefined);
+  await w.get("form").trigger("submit");
+  await flushPromises();
+  await w.findAll("button").find((b) => b.text() === "Ouvrir la pull request")?.trigger("click");
+  await flushPromises();
+  expect(api.startPullRequest).not.toHaveBeenCalled();
+  expect(assign).toHaveBeenCalledWith(start.authorizeUrl);
+  const saved: unknown = JSON.parse(sessionStorage.getItem(FLOW) ?? "null");
+  assign.mockRestore();
+  w.unmount();
+
+  // Back from Forgejo: the links of the path, never a non-https one.
+  window.history.replaceState(null, "", "/?selfservice=ok&pr=14#/self-service/nouveau-projet");
+  const back = mount(Page, { props: { offerId: "nouveau-projet" } });
+  await flushPromises();
+  expect(back.get(".back").text()).toContain("Après la fusion :");
+  const next = back.findAll(".next a");
+  expect(next.map((a) => a.attributes("href"))).toEqual(["https://cde.dev.weebo.poc/#https://git.weebo.poc/portail/essai"]);
+  expect(next[0]?.attributes("rel")).toBe("noopener noreferrer");
+  expect(saved).toMatchObject({ offer: "nouveau-projet", links });
 });

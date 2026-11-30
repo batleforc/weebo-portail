@@ -5,6 +5,7 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
+use catalog_domain::paths::{PathSpec, check_paths};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -51,6 +52,9 @@ pub struct SelfServiceConfig {
     /// Required with `open_pull_requests`; the file itself may be missing.
     pub oauth_client_id_file: Option<PathBuf>,
     pub oauth_client_secret_file: Option<PathBuf>,
+    /// RFC 0012 §4.1: lists of offers filled by one form. Empty: none.
+    #[serde(default)]
+    pub paths: Vec<PathSpec>,
 }
 
 fn default_team_repo() -> String {
@@ -108,7 +112,8 @@ fn check_self_service(s: &SelfServiceConfig) -> Result<(), ConfigError> {
             "features.self_service.open_pull_requests needs oauth_client_id_file and oauth_client_secret_file",
         ));
     }
-    Ok(())
+    // RFC 0012 §4.3.
+    check_paths(&s.paths).map_err(ConfigError::Paths)
 }
 
 /// `[features.daily]`: the message and memes of the day, checked by [`parse`].
@@ -266,6 +271,8 @@ pub enum ConfigError {
     Toml(#[from] toml::de::Error),
     #[error("portal config: {0}")]
     Invalid(&'static str),
+    #[error("portal config: features.self_service.paths: {0}")]
+    Paths(String),
 }
 
 pub fn parse(text: &str) -> Result<Config, ConfigError> {
@@ -521,5 +528,35 @@ branch = "main"
                 .unwrap()
                 .open_pull_requests
         );
+    }
+
+    /// RFC 0012 §4.1, §4.3: none by default; a path parses; T2 and T5 are
+    /// refused at start.
+    #[test]
+    fn paths_parse_and_a_broken_one_stops_the_start() {
+        let path = r#"
+[[features.self_service.paths]]
+id = "nouveau-projet"
+title = "Nouveau projet"
+fields = [{ id = "name", label = "Nom", type = "dns-label", required = true }]
+links = [{ label = "Ouvrir dans Che", url = "https://cde.dev.weebo.poc/#https://git.weebo.poc/{team}/{name}" }]
+[[features.self_service.paths.steps]]
+offer = "component"
+values = { "metadata.name" = "{name}" }
+"#;
+        let off = parse(&format!("{OK}{SELF_SERVICE}")).unwrap();
+        assert!(off.features.self_service.unwrap().paths.is_empty());
+        let on = parse(&format!("{OK}{SELF_SERVICE}{path}")).unwrap();
+        assert_eq!(on.features.self_service.unwrap().paths[0].steps.len(), 1);
+        for (from, to) in [
+            ("type = \"dns-label\"", "type = \"text\""),
+            ("https://cde.dev.weebo.poc/", "http://cde.dev.weebo.poc/"),
+            ("https://cde.dev.weebo.poc/", "https://{name}.weebo.poc/"),
+            ("\"{name}\" }", "\"{nope}\" }"),
+            ("offer = \"component\"", "ofer = \"component\""),
+        ] {
+            let text = format!("{OK}{SELF_SERVICE}{}", path.replace(from, to));
+            assert!(parse(&text).is_err(), "{to}");
+        }
     }
 }

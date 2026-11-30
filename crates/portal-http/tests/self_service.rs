@@ -327,6 +327,148 @@ impl World {
         let code = res.status().as_u16();
         (code, json(res).await)
     }
+
+    /// `paths/render` (RFC 0012), with or without the origin.
+    async fn render_path(&self, cookie: &str, body: Value, origin: Option<&str>) -> (u16, Value) {
+        let mut req = Request::post("/api/v1/self-service/paths/render")
+            .header(header::COOKIE, cookie)
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(o) = origin {
+            req = req.header(header::ORIGIN, o);
+        }
+        let res = self
+            .portal
+            .app
+            .clone()
+            .oneshot(req.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        let code = res.status().as_u16();
+        (code, json(res).await)
+    }
+}
+
+fn essai(path: &str, team: &str) -> Value {
+    json!({ "path": path, "team": team, "values": { "name": "essai" } })
+}
+
+/// RFC 0012 §6.P.1, §6.P.4: the paths with their steps, open when every
+/// step is; `render` gives one object per step, the second fed by the same
+/// name, and the links; nothing is written.
+#[tokio::test]
+async fn a_path_renders_every_step_through_its_offer() {
+    let w = world(1, true).await;
+    let page = json(
+        w.portal
+            .get("/api/v1/self-service/offers", Some(&w.max))
+            .await,
+    )
+    .await;
+    let path = &page["paths"][0];
+    assert_eq!(path["id"], "nouveau-projet");
+    assert_eq!(path["steps"], json!(["repository", "component"]));
+    assert_eq!(path["fields"][0]["path"], "name");
+    assert_eq!(
+        path["teams"][1],
+        json!({ "team": "weebo", "open": true, "reason": "Open", "step": null })
+    );
+    assert_eq!(
+        page["paths"][1]["teams"][1],
+        json!({ "team": "weebo", "open": false, "reason": "NotInAppProject", "step": "org" })
+    );
+    assert_eq!(page["paths"][3]["teams"][1]["reason"], "UnknownOffer");
+
+    let (code, body) = w
+        .render_path(&w.max, essai("nouveau-projet", "weebo"), Some(ORIGIN))
+        .await;
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(
+        body["steps"][0]["file"],
+        "selfservice-repository-essai.yaml"
+    );
+    assert_eq!(body["steps"][1]["file"], "selfservice-component-essai.yaml");
+    let repo: Value = serde_saphyr::from_str(body["steps"][0]["yaml"].as_str().unwrap()).unwrap();
+    assert_eq!(repo["spec"]["organizationRef"]["remoteName"], "weebo");
+    assert_eq!(repo["spec"]["private"], true, "the offer's default");
+    let component: Value =
+        serde_saphyr::from_str(body["steps"][1]["yaml"].as_str().unwrap()).unwrap();
+    assert_eq!(component["metadata"]["namespace"], "team-weebo");
+    assert_eq!(
+        component["spec"]["locations"][0],
+        json!({ "forge": "forgejo", "slug": "weebo/essai" })
+    );
+    assert_eq!(
+        body["links"],
+        json!([{ "label": "Ouvrir dans Che",
+                 "url": "https://cde.dev.weebo.poc/#https://git.weebo.poc/weebo/essai" }])
+    );
+}
+
+/// RFC 0012 T1, T2, T4, T8 and §4.2 « tout ou rien »: a path gives nothing
+/// an offer refuses, and passes the guards of `render`.
+#[tokio::test]
+async fn a_path_is_refused_where_its_offers_or_the_guards_refuse() {
+    let w = world(1, true).await;
+    // T2: typed before any substitution, under the path's own field.
+    for bad in ["a/b", "Essai", "x y"] {
+        let body = json!({ "path": "nouveau-projet", "team": "weebo", "values": { "name": bad } });
+        let (code, out) = w.render_path(&w.max, body, Some(ORIGIN)).await;
+        assert_eq!((code, out["error"].as_str()), (400, Some("invalid_field")));
+        assert_eq!(out["fields"][0]["field"], "name", "{bad}");
+    }
+    // Another team of the viewer: its own organization and namespace.
+    let (code, out) = w
+        .render_path(&w.max, essai("nouveau-projet", "mobile"), Some(ORIGIN))
+        .await;
+    assert_eq!(code, 200, "{out}");
+    // A closed step closes the path, and names itself.
+    let (code, out) = w
+        .render_path(&w.max, essai("ferme", "weebo"), Some(ORIGIN))
+        .await;
+    assert_eq!((code, out["error"].as_str()), (409, Some("offer_closed")));
+    assert_eq!(
+        (out["step"].as_str(), out["reason"].as_str()),
+        (Some("org"), Some("NotInAppProject"))
+    );
+    let (code, out) = w
+        .render_path(&w.max, essai("absent", "weebo"), Some(ORIGIN))
+        .await;
+    assert_eq!((code, out["reason"].as_str()), (409, Some("UnknownOffer")));
+    // T1: a step sets a path the offer does not hold.
+    let (code, out) = w
+        .render_path(&w.max, essai("force", "weebo"), Some(ORIGIN))
+        .await;
+    assert_eq!((code, out["error"].as_str()), (400, Some("bad_request")));
+    assert_eq!(out["step"], "component");
+    // An unknown path, an unknown field.
+    let (code, _) = w
+        .render_path(&w.max, essai("nope", "weebo"), Some(ORIGIN))
+        .await;
+    assert_eq!(code, 404);
+    let extra = json!({ "path": "nouveau-projet", "team": "weebo",
+                        "values": { "name": "essai", "spec.ownerRef": "x" } });
+    assert_eq!(w.render_path(&w.max, extra, Some(ORIGIN)).await.0, 400);
+    // T8: the origin guard.
+    for origin in [None, Some("https://evil.example")] {
+        let (code, out) = w
+            .render_path(&w.max, essai("nouveau-projet", "weebo"), origin)
+            .await;
+        assert_eq!((code, out["error"].as_str()), (403, Some("origin")));
+    }
+    // T4: not a member, refused before any offer is read.
+    w.seen_mobile.lock().unwrap().clear();
+    let (code, out) = w
+        .render_path(&w.mobile, essai("nouveau-projet", "weebo"), Some(ORIGIN))
+        .await;
+    assert_eq!((code, out["error"].as_str()), (403, Some("not_member")));
+    assert!(
+        w.seen_mobile
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(_, uri)| !uri.contains("selfserviceoffers")),
+        "no offer read for a team that is not theirs"
+    );
 }
 
 fn weebo_image(team: Option<&str>) -> Value {
@@ -671,6 +813,11 @@ async fn thirty_renders_a_minute_per_user() {
         (code, out["error"].as_str()),
         (429, Some("too_many_requests"))
     );
+    // RFC 0012 T6: a path shares the limit.
+    let (code, _) = w
+        .render_path(&w.max, essai("nouveau-projet", "weebo"), Some(ORIGIN))
+        .await;
+    assert_eq!(code, 429);
     assert_eq!(
         w.render(&w.mobile, weebo_image(Some("mobile"))).await.0,
         200
@@ -805,14 +952,13 @@ mod phase2 {
         }
 
         async fn start(&self, cookie: &str, body: &Value) -> Started {
-            let res = self
-                .post(
-                    "/api/v1/self-service/pull-requests",
-                    cookie,
-                    body,
-                    Some(ORIGIN),
-                )
-                .await;
+            // RFC 0012: a body with `path` is a path's.
+            let route = if body.get("path").is_some() {
+                "/api/v1/self-service/paths/pull-requests"
+            } else {
+                "/api/v1/self-service/pull-requests"
+            };
+            let res = self.post(route, cookie, body, Some(ORIGIN)).await;
             let set_cookie = set_cookies(&res);
             let cookie = set_cookie
                 .iter()
@@ -960,9 +1106,7 @@ mod phase2 {
         let token = w.forge.issued().pop().unwrap();
         let writes = w.writes();
         assert_eq!(writes.len(), 2, "two writes: {writes:?}");
-        assert!(writes[0].starts_with(&format!(
-            "POST /api/v1/repos/weebo/platform/contents/{FILE}?"
-        )));
+        assert!(writes[0].starts_with("POST /api/v1/repos/weebo/platform/contents?"));
         assert!(writes[1].starts_with("POST /api/v1/repos/weebo/platform/pulls?"));
         assert!(
             writes
@@ -1237,7 +1381,7 @@ mod phase2 {
         let contents = w
             .writes()
             .iter()
-            .filter(|l| l.contains("/contents/"))
+            .filter(|l| l.contains("/contents?"))
             .count();
         assert_eq!(contents, 1, "{:?}", w.writes());
     }
@@ -1277,6 +1421,117 @@ mod phase2 {
             "/?selfservice=already#/self-service/component"
         );
         assert!(w.writes().is_empty());
+    }
+
+    /// RFC 0012 §6.P.1, §5.2: a path opens one pull request, one commit, two
+    /// files, under the person's token; the title is the path's.
+    #[tokio::test]
+    async fn a_path_opens_one_pull_request_with_every_file() {
+        let w = world("path", true, false).await;
+        let s = w
+            .start(&w.max, &super::essai("nouveau-projet", "weebo"))
+            .await;
+        assert_eq!(s.code, 200, "{}", s.body);
+        assert_eq!(
+            s.body["title"],
+            "Self-service : Nouveau projet essai (team weebo)"
+        );
+        assert_eq!(
+            s.body["file"],
+            "selfservice-repository-essai.yaml, selfservice-component-essai.yaml"
+        );
+        let flow = w.flow(s.cookie.as_deref().unwrap());
+        assert_eq!(
+            flow["values"],
+            json!({ "name": "essai" }),
+            "the path's fields only"
+        );
+        assert_eq!(
+            w.back(&w.max, &s, max()).await,
+            "/?selfservice=ok&pr=12#/self-service/nouveau-projet"
+        );
+        let writes = w.writes();
+        assert_eq!(writes.len(), 2, "one commit, one pull request: {writes:?}");
+        assert!(writes[0].starts_with("POST /api/v1/repos/weebo/platform/contents?"));
+        let branch = format!("selfservice/essai-{}", flow["suffix"].as_str().unwrap());
+        let repos = w.forge.repos();
+        let commits: Vec<&String> = [
+            "selfservice-repository-essai.yaml",
+            "selfservice-component-essai.yaml",
+        ]
+        .iter()
+        .map(|f| &repos.files[&(branch.clone(), (*f).to_owned())].1)
+        .collect();
+        assert_eq!(commits[0], commits[1], "one commit");
+    }
+
+    /// RFC 0012 §4.2, T3: a part of the files on `main` → `exists`, nothing
+    /// written, not even the other file; all of them → « déjà fait ». A
+    /// path with a refused step starts no flow at all.
+    #[tokio::test]
+    async fn a_path_is_all_or_nothing() {
+        let w = world("path-exists", true, false).await;
+        w.forge.seed_branch(
+            "main",
+            "selfservice-component-essai.yaml",
+            "x: 1\n",
+            "earlier",
+            "someone",
+        );
+        let body = super::essai("nouveau-projet", "weebo");
+        let s = w.start(&w.max, &body).await;
+        assert_eq!(
+            w.back(&w.max, &s, max()).await,
+            "/?selfservice=exists#/self-service/nouveau-projet"
+        );
+        w.forge.seed_branch(
+            "main",
+            "selfservice-repository-essai.yaml",
+            "x: 1\n",
+            "earlier",
+            "someone",
+        );
+        let s = w.start(&w.max, &body).await;
+        assert_eq!(
+            w.back(&w.max, &s, max()).await,
+            "/?selfservice=already#/self-service/nouveau-projet"
+        );
+        let s = w.start(&w.max, &super::essai("ferme", "weebo")).await;
+        assert_eq!((s.code, s.body["step"].as_str()), (409, Some("org")));
+        assert!(s.cookie.is_none(), "no flow for a refused path");
+        assert!(w.writes().is_empty(), "{:?}", w.writes());
+    }
+
+    /// RFC 0012 §10.2: cut between the commit and the pull request, the
+    /// retry finds the branch its own (both files, one commit) and resumes.
+    #[tokio::test]
+    async fn a_cut_path_resumes_on_its_own_branch() {
+        let w = world("path-resume", true, false).await;
+        w.forge.repos().pulls_fail = 1;
+        let s = w
+            .start(&w.max, &super::essai("nouveau-projet", "weebo"))
+            .await;
+        let url = s.body["authorizeUrl"].as_str().unwrap();
+        for want in ["forge_down", "ok&pr=12"] {
+            let (code, state) = w.forge.authorize(url, max());
+            let (to, _, _) = w
+                .callback(
+                    &w.max,
+                    s.cookie.as_deref(),
+                    &format!("code={code}&state={state}"),
+                )
+                .await;
+            assert_eq!(
+                to,
+                format!("/?selfservice={want}#/self-service/nouveau-projet")
+            );
+        }
+        let commits = w
+            .writes()
+            .iter()
+            .filter(|l| l.contains("/contents?"))
+            .count();
+        assert_eq!(commits, 1, "{:?}", w.writes());
     }
 
     /// No write right on the team repository: Forgejo's 403 is said as such.

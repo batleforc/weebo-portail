@@ -126,6 +126,7 @@ fn view(c: Component) -> ComponentView {
         labels: c.labels().clone(),
         deleting: c.metadata.deletion_timestamp.is_some(),
         finalized: c.finalizers().iter().any(|f| f == FINALIZER),
+        created: c.metadata.creation_timestamp.as_ref().map(|t| t.0),
         spec: c.spec,
         status: c.status,
     }

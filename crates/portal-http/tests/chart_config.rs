@@ -10,7 +10,7 @@
 
 use portal_http::config::parse;
 use portal_http::dashboard::Dashboard;
-use testkit::chart::render;
+use testkit::chart::{render, render_with};
 
 fn portal_toml(sets: &[&str]) -> String {
     let objects = render(sets).unwrap();
@@ -163,4 +163,25 @@ fn phase_two_mounts_the_oauth2_secret_optionally_and_parses() {
     assert_eq!(volume["secret"]["secretName"], "portal-forgejo-oauth");
     assert_eq!(volume["secret"]["optional"], true);
     assert_eq!(volume["secret"]["items"].as_array().unwrap().len(), 2);
+}
+
+/// RFC 0012 §4.1, §4.3: no path by default; the values' path reaches the
+/// portal's TOML whole (dotted and bracketed keys kept), and a path §4.3
+/// refuses stops the start.
+#[test]
+fn the_rendered_paths_parse_and_a_text_field_is_refused() {
+    let none = parse(&portal_toml(&["selfService.enabled=true"])).unwrap();
+    assert!(none.features.self_service.unwrap().paths.is_empty());
+    let files = ["tests/values-paths.yaml"];
+    let toml = portal_toml_of(&render_with(&files, &[]).unwrap());
+    let ss = parse(&toml).unwrap().features.self_service.unwrap();
+    let path = &ss.paths[0];
+    assert_eq!((path.id.as_str(), path.steps.len()), ("nouveau-projet", 2));
+    assert_eq!(
+        path.steps[1].values["spec.locations[0].slug"],
+        "{team}/{name}"
+    );
+    assert!(path.fields[0].required);
+    let bad = render_with(&files, &["selfService.paths[0].fields[0].type=text"]).unwrap();
+    assert!(parse(&portal_toml_of(&bad)).is_err());
 }

@@ -2,7 +2,7 @@
 
 | Field       | Value                                                        |
 | ----------- | ------------------------------------------------------------ |
-| Status      | Draft                                                         |
+| Status      | In review — phases 1 et 2 livrées sur le go de l'exploitant (2026-11-30), voir §18 ; phases 3 et 4 à faire |
 | Short       | Nouveau projet                                                |
 | Settles     | Comment une team démarre un projet en un seul geste et une seule pull request, et comment on mesure que le self-service sert |
 | Author      | Max Batleforc                                                 |
@@ -580,18 +580,20 @@ Une écriture de moins qu'avec deux demandes séparées.
 
 ### Resolved
 
-Aucune : le brouillon a été écrit sans l'exploitant.
+L'exploitant a donné le go d'implémentation le 2026-11-30 sans reprendre
+les questions une à une : les deux qui bloquaient le code suivent la
+recommandation du brouillon.
+
+1. **Une offre seule passe-t-elle aussi par l'appel à plusieurs
+   fichiers ?** **Oui** : un seul chemin d'écriture ; rien n'était validé
+   contre le vrai Forgejo, il n'y avait rien à préserver.
+2. **Quelle organisation ?** **`{team}` seulement en v1** : le
+   `catalog-info.yaml` du modèle pose `owner: ${REPO_OWNER}` [R4], faux
+   dans une organisation `<team>-…`. C'est une valeur du parcours, pas du
+   code : la changer ne demande pas de livraison.
 
 ### Still open
 
-1. **Une offre seule passe-t-elle aussi par l'appel à plusieurs
-   fichiers ?** Oui garde un seul chemin d'écriture ; non laisse intact un
-   code jamais essayé contre le vrai Forgejo. Recommandation : oui, tant
-   que la phase 2 n'est pas validée en vrai, il n'y a rien à préserver.
-2. **Quelle organisation ?** Le brouillon fixe `{team}` : le
-   `catalog-info.yaml` du modèle pose `owner: ${REPO_OWNER}` [R4], faux
-   dans une organisation `<team>-…`. Recommandation : `{team}` seulement
-   en v1.
 3. **Que porte le modèle `project` ?** Recommandation : un `devfile.yaml`
    et une CI minimale ; pas de `Containerfile` tant que rien ne déploie.
 4. **Le premier déploiement.** Hors périmètre ici [R6]. Faut-il une offre
@@ -634,3 +636,67 @@ Aucune : le brouillon a été écrit sans l'exploitant.
 | R7 | Forgejo `routers/api/v1/api.go:1045-1047` (`POST /repos/{owner}/{repo}/contents`, `repo.ChangeFiles`) ; `modules/structs/repo_file.go:90-95` (`ChangeFilesOptions.Files`) | tag `v16.0.7`, `curl -sfL https://codeberg.org/forgejo/forgejo/raw/tag/v16.0.7/routers/api/v1/api.go`, 2026-11-30, sha256 `e5d8248e2aa664ce…` | §5.2, T3 |
 | R8 | `crates/portal-http/src/config.rs:38-54` (`SelfServiceConfig`) | weebo-portail `56e906a` | §6.2 |
 | R9 | `crates/portal-http/src/forge.rs:64-77` (`Publication`), `:259-292` (`publish`) | weebo-portail `56e906a` | §6.2 |
+
+---
+
+## 18. Revision against the tree (2026-11-30)
+
+Phases 1 et 2 seulement. Les phases 3 (weebo-si) et 4 (observations du
+§6.P sur le cluster) ne sont pas faites : la RFC reste `In review`, et
+aucune observation du §6.P n'a été faite contre un vrai client.
+
+**Livré** : `crates/domain/src/paths.rs` (`PathSpec`, `check_path`,
+`check_paths`, `step_values`, `fed_by`) ; `SelfServiceConfig.paths` ; les
+routes `render_path` et `open_path_pull_request` ; l'écriture à plusieurs
+fichiers (`Publication.files`, `create_files`) pour les offres et les
+parcours ; les deux mesures ; l'onglet ; `selfService.paths` dans le chart ;
+la cible de fuzz `path_values`.
+
+**Écarts avec le texte**
+
+| § | Texte | Dans l'arbre | Pourquoi |
+| --- | --- | --- | --- |
+| §4.2, §6.P.2 | fichier déjà sur `main` → 409 `exists` au rendu | issue `exists` au retour de Forgejo (`?selfservice=exists`) | le rendu ne lit pas Forgejo : il n'a pas de jeton de la personne avant l'autorisation |
+| §4.2 | « tous avec le même contenu » → déjà fait | tous présents → `already`, sans comparer le contenu | règle de la RFC 0010, gardée telle quelle |
+| §4.5 | « existe déjà sur main » sous le champ | phrase de l'issue, au retour | conséquence de la première ligne |
+| §4.3, T1 | chemin que l'offre n'a pas → `invalid_field` | 400 `bad_request`, avec `step` | c'est ce que `render` répond déjà à une clé inconnue ; il n'est pas modifié |
+| §4.3 | avertissement au journal « au premier chargement » | une fois par processus (`Once`) | pas un par requête |
+| §6.2 | `Flow.path: Option<String>` | `Flow.path: bool`, `offer` porte l'identifiant | un champ de moins dans le cookie |
+| §4.4 | `paths[]` avec ses champs | `PathView.fields` réutilise `FieldView`, `path` = identifiant du champ | le formulaire de l'UI sert tel quel |
+| §14 | test `every_shipped_path_matches_its_offers` | non écrit | les offres livrées sont dans weebo-si ; à écrire en phase 3 |
+| §10.1 | compteur « là où `finish` choisit son issue » | dans `forgejo_callback`, pour toute issue | compte aussi `expired` et les requêtes sans cookie (`target="unknown"`) |
+
+**Ajouts non prévus**
+
+- Un parcours dont l'identifiant est celui d'une offre est fermé
+  `InvalidPath` : les deux partagent l'adresse `#/self-service/<id>`.
+- Deux étapes qui rendraient le même fichier : 400 `bad_request`.
+- Un gabarit qui nomme un champ facultatif laissé vide est omis : le défaut
+  de l'offre s'applique.
+- Sans phase 2, les objets d'un parcours sont rendus dans un seul YAML à
+  plusieurs documents ; le lien Forgejo crée le fichier de la première
+  étape.
+- Les demandes refusées avant Forgejo (rendu, débit, origine) ne sont pas
+  comptées par la métrique : seulement celles qui reviennent au callback.
+
+**Menaces : le test qui les prouve**
+
+| # | Test |
+| --- | --- |
+| T1 | `self_service.rs` `a_path_is_refused_where_its_offers_or_the_guards_refuse` (parcours `force`) |
+| T2 | `paths.rs` `check_path_refuses_what_section_4_3_lists`, `fields_are_typed_before_any_substitution` ; fuzz `path_values` (30 s, 1 040 274 exécutions, aucun plantage) |
+| T3 | `a_path_is_all_or_nothing`, `a_path_opens_one_pull_request_with_every_file` (un seul commit), `a_cut_path_resumes_on_its_own_branch` |
+| T4 | `a_path_is_refused_…` (`not_member`, aucune offre lue) |
+| T5 | `paths.rs` (lien `http://`, hôte à gabarit, `@`) ; `config.rs` `paths_parse_and_a_broken_one_stops_the_start` ; `SelfServicePage.test.ts` (lien non https jamais rendu) |
+| T6 | `paths.rs` (cinq étapes) ; `thirty_renders_a_minute_per_user` (le parcours partage la limite) |
+| T7 | `tests/metrics.rs` (`target="unknown"`, ni code ni state en étiquette) |
+| T8 | `a_path_is_refused_…` (origine absente ou étrangère → 403) |
+
+**§8** : aucune dépendance ajoutée ; `task audit` vert.
+
+**§4.5** : les maquettes n'ont pas été comparées à un rendu réel de la page
+(pas de navigateur lancé) ; les tests de la page vérifient le texte et les
+attributs, pas la mise en page.
+
+Sources ajoutées : weebo-portail `85f7835` (les métriques sur lesquelles la
+phase 1 s'appuie).

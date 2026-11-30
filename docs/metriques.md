@@ -19,10 +19,33 @@ collecteur ; chaque pair n'atteint que ce port.
 | `weebo_catalog_selfservice_offers` | `state` | paires (offre, team) `open` et `closed` (RFC 0010 §10.1) |
 | `weebo_portal_http_requests_total` | `route`, `method`, `status` | une requête du portail |
 | `weebo_portal_http_request_duration_seconds` | `route` | sa durée |
+| `weebo_portal_selfservice_pull_requests_total` | `target`, `outcome` | une demande du self-service revenue de Forgejo (RFC 0012) : `target` est l'identifiant de l'offre ou du parcours, `outcome` l'issue (`ok`, `already`, `exists`, `denied`, `forge_down`…) |
+| `weebo_catalog_component_ready_delay_seconds` | aucune | du `creationTimestamp` d'un `Component` à la passe qui le confirme pour la première fois (son descripteur lu) |
 
 `route` est le gabarit de la route (`/api/v1/components/{namespace}/{name}`),
 ou `static` : jamais le chemin ni la requête (menace T16), donc ni nom de
 projet, ni code OAuth. `crates/portal-http/tests/metrics.rs` le vérifie.
+
+`target` vient du cookie du flux, scellé par le portail après un rendu
+réussi : c'est un identifiant de configuration, jamais un nom saisi ; sans
+cookie, il vaut `unknown`. Ni personne, ni team, ni nom de projet.
+
+## Le self-service sert-il ?
+
+Les deux dernières séries sont le critère de succès de la RFC 0012 :
+
+| Question | Expression |
+| --- | --- |
+| Demandes abouties par offre ou parcours, sur 30 jours | `sum by (target) (increase(weebo_portal_selfservice_pull_requests_total{outcome="ok"}[30d]))` |
+| Part des demandes qui échouent | `sum(increase(weebo_portal_selfservice_pull_requests_total{outcome!~"ok\|already"}[30d])) / sum(increase(weebo_portal_selfservice_pull_requests_total[30d]))` |
+| Délai médian de confirmation d'un projet | `histogram_quantile(0.5, sum by (le) (rate(weebo_catalog_component_ready_delay_seconds_bucket[30d])))` |
+
+Seuils proposés, à confirmer : au moins une demande par team dans le mois,
+et une médiane de confirmation sous 30 minutes. Le délai compte depuis la
+création du `Component` dans le cluster, donc après la fusion et la
+synchronisation d'Argo CD ; il ne voit pas le temps de relecture de la pull
+request. Le compteur ne voit que les demandes de la phase 2 : un YAML copié
+à la main n'est pas compté.
 
 ## Dans weebo-si
 
@@ -64,7 +87,8 @@ avant de les poser, rien n'a été essayé sur le cluster.
 ## Non couvert
 
 - Aucune métrique par appel de forge (weebo-forgejo en a : `metered.rs`).
-- Les passes de l'opérateur ne sont pas vérifiées par un test : seul le
-  portail l'est.
+- Les compteurs de passes de l'opérateur ne sont pas vérifiés par un test ;
+  le délai de confirmation l'est dans `application`
+  (`the_first_confirmation_reports_its_delay_once`), pas son export.
 - Le journal du portail n'est en JSON qu'avec `LOG_FORMAT=json` (le chart
   le pose) ; hors chart, il est en texte.

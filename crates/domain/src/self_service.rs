@@ -57,6 +57,12 @@ fn steps(path: &str) -> Option<Vec<Step>> {
         .collect()
 }
 
+/// `path` is a field path an offer may hold: `metadata.name` or under
+/// `spec.` (RFC 0012: what a path's step may set).
+pub(crate) fn path_ok(path: &str) -> bool {
+    steps(path).is_some() && (path == "metadata.name" || path.starts_with("spec."))
+}
+
 /// `path` equals `prefix` or lies under it (`spec.ownerRef.name`).
 fn under(path: &str, prefix: &str) -> bool {
     path.strip_prefix(prefix)
@@ -210,7 +216,7 @@ pub struct FieldError {
 }
 
 impl FieldError {
-    fn field(f: &OfferField, message: String) -> Self {
+    pub(crate) fn field(f: &OfferField, message: String) -> Self {
         Self {
             field: Some(f.path.clone()),
             at: None,
@@ -221,7 +227,7 @@ impl FieldError {
 }
 
 /// One value checked by its type: the JSON it becomes.
-fn typed(f: &OfferField, v: &str) -> Result<Value, String> {
+pub(crate) fn typed(f: &OfferField, v: &str) -> Result<Value, String> {
     if v.len() > MAX_VALUE {
         return Err(format!("{} : {MAX_VALUE} octets au plus.", f.label));
     }
@@ -275,7 +281,7 @@ fn typed(f: &OfferField, v: &str) -> Result<Value, String> {
 
 /// `names` resolved for `team`: `{team}` is the team's own name, `{team}-*`
 /// a name that starts with `<team>-` and goes on.
-fn named(f: &OfferField, team: &str, v: &str) -> Result<(), String> {
+pub(crate) fn named(f: &OfferField, team: &str, v: &str) -> Result<(), String> {
     if f.names.is_empty() {
         return Ok(());
     }

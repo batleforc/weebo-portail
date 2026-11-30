@@ -240,6 +240,7 @@ export const offers: SelfServicePage = {
     { team: "portail", repo: "portail/platform", protected: true },
     { team: "weebo", repo: "weebo/platform", protected: false },
   ],
+  paths: [],
   offers: [
     {
       id: "component",

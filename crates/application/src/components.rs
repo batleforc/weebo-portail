@@ -75,6 +75,8 @@ pub struct ComponentView {
     pub deleting: bool,
     /// It carries `catalog.weebo.io/public-copy` (the operator's finalizer).
     pub finalized: bool,
+    /// `metadata.creationTimestamp` (RFC 0012 §6.3).
+    pub created: Option<Timestamp>,
 }
 
 /// The catalog's projects and rights in the apiserver.
@@ -351,6 +353,9 @@ pub struct ComponentReport {
     pub errors: Vec<String>,
     /// Forge calls made (the cadence is checked on it).
     pub forge_calls: usize,
+    /// Seconds from creation to this pass, for each project confirmed for
+    /// the first time: its descriptor read (RFC 0012 §6.3).
+    pub ready_delays: Vec<f64>,
 }
 
 pub struct ComponentPass<S, F, M, E = NoEol> {
@@ -810,12 +815,21 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                 }
             }
             carry_times(&mut status, c.status.as_ref(), now);
-            if c.status.as_ref() != Some(&status)
-                && let Err(e) = self.store.write_status(c, &status).await
-            {
-                report
-                    .errors
-                    .push(format!("status of {}/{}: {e}", c.namespace, c.name));
+            if c.status.as_ref() != Some(&status) {
+                let first = status.descriptor.is_some()
+                    && c.status.as_ref().is_none_or(|s| s.descriptor.is_none());
+                match self.store.write_status(c, &status).await {
+                    Ok(()) => {
+                        if let Some(created) = c.created.filter(|_| first) {
+                            report
+                                .ready_delays
+                                .push(now.duration_since(created).as_secs_f64());
+                        }
+                    }
+                    Err(e) => report
+                        .errors
+                        .push(format!("status of {}/{}: {e}", c.namespace, c.name)),
+                }
             }
             let copy = copy_name(&c.namespace, &c.name);
             match copy.clone().filter(|_| published(&c.spec, &status)) {

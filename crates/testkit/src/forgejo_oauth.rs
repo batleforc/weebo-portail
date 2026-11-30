@@ -1,7 +1,8 @@
 //! A Forgejo for RFC 0010 phase 2: its OAuth2 provider (authorization code
 //! with PKCE, confidential client, one-time codes) and the API calls the
 //! portal makes with the person's token (`GET /user`, contents, branches,
-//! `POST /contents/{file}` with `new_branch`, `POST /pulls`, the pull of a
+//! `POST /contents` (several files, one commit) with `new_branch`,
+//! `POST /pulls`, the pull of a
 //! branch). Answers are fixtures written from the Forgejo v16.0.7 API
 //! structs (`modules/structs/{user,repo_file,repo_branch,pull}.go`,
 //! `routers/web/auth/oauth.go`); no real forge is called. Every request is
@@ -32,7 +33,6 @@ const OAUTH_ERROR: &str = include_str!("../fixtures/forgejo/selfservice/oauth-er
 const USER: &str = include_str!("../fixtures/forgejo/selfservice/user.json");
 const BRANCH: &str = include_str!("../fixtures/forgejo/selfservice/branch.json");
 const CONTENTS: &str = include_str!("../fixtures/forgejo/selfservice/contents.json");
-const FILE_RESPONSE: &str = include_str!("../fixtures/forgejo/selfservice/file-response.json");
 const PULL: &str = include_str!("../fixtures/forgejo/selfservice/pull.json");
 
 /// The client secret, built at run time: no secret-looking literal.
@@ -326,20 +326,9 @@ async fn answer(State(forge): State<FakeForgejo>, req: Request) -> Response {
         )
     };
     let mut repos = forge.0.repos.lock().unwrap();
-    if let Some(file) = tail.strip_prefix("contents/") {
-        if method == "GET" {
-            let at = query_of(&format!("/?{query}"))
-                .get("ref")
-                .cloned()
-                .unwrap_or_else(|| "main".into());
-            return match repos.files.get(&(at.clone(), file.to_owned())) {
-                Some((content, commit)) => json_response(
-                    StatusCode::OK,
-                    contents_json(&repo, &at, file, content, commit),
-                ),
-                None => not_found(),
-            };
-        }
+    // `ChangeFilesOptions` (modules/structs/repo_file.go, v16.0.7): every
+    // file in one commit on `new_branch`; an existing path refuses it all.
+    if tail == "contents" && method == "POST" {
         if repos.forbidden {
             return json_response(
                 StatusCode::FORBIDDEN,
@@ -355,30 +344,45 @@ async fn answer(State(forge): State<FakeForgejo>, req: Request) -> Response {
             );
         }
         let id = random_hex(20);
-        let content = sent["content"].as_str().unwrap().to_owned();
         let message = sent["message"].as_str().unwrap().to_owned();
-        repos.files.insert(
-            (branch.clone(), file.to_owned()),
-            (content.clone(), id.clone()),
-        );
+        let files = sent["files"].as_array().unwrap();
+        assert!(!files.is_empty(), "ChangeFilesOptions.files is required");
+        for f in files {
+            assert_eq!(f["operation"], "create");
+            repos.files.insert(
+                (branch.clone(), f["path"].as_str().unwrap().to_owned()),
+                (f["content"].as_str().unwrap().to_owned(), id.clone()),
+            );
+        }
         repos.branches.insert(
-            branch.clone(),
+            branch,
             Commit {
                 id: id.clone(),
-                message: message.clone(),
+                message,
                 author: account.login.clone(),
             },
         );
-        let contents = contents_json(&repo, &branch, file, &content, &id);
+        // `FilesResponse`: the portal reads none of it.
         return json_response(
             StatusCode::CREATED,
-            FILE_RESPONSE
-                .replace("@CONTENTS@", &contents)
-                .replace("@REPO@", &repo)
-                .replace("@COMMIT@", &id)
-                .replace("@AUTHOR@", &account.login)
-                .replace("@MESSAGE@", &message.replace('\n', "\\n")),
+            json!({ "files": [], "commit": { "sha": id }, "verification": null }).to_string(),
         );
+    }
+    if let Some(file) = tail.strip_prefix("contents/") {
+        if method == "GET" {
+            let at = query_of(&format!("/?{query}"))
+                .get("ref")
+                .cloned()
+                .unwrap_or_else(|| "main".into());
+            return match repos.files.get(&(at.clone(), file.to_owned())) {
+                Some((content, commit)) => json_response(
+                    StatusCode::OK,
+                    contents_json(&repo, &at, file, content, commit),
+                ),
+                None => not_found(),
+            };
+        }
+        return not_found();
     }
     if let Some(branch) = tail.strip_prefix("branches/") {
         return match repos.branches.get(branch) {

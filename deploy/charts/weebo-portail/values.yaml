@@ -208,6 +208,30 @@ selfService:
   openPullRequests: false
   oauthSecret: portal-forgejo-oauth
   offers: []
+  # RFC 0012: a path is a list of the offers above, filled by one form and
+  # delivered by one pull request (one commit, one file per step). It only
+  # pre-fills: every step goes through its offer's render and checks.
+  # Empty: none. 8 paths, 4 steps, 8 fields, 4 links at most.
+  #   - id: nouveau-projet
+  #     title: "Nouveau projet"
+  #     # dns-label, enum, int or bool only (never text nor slug).
+  #     fields:
+  #       - { id: name, label: "Nom", type: dns-label, required: true }
+  #     # `{team}` is the chosen team, `{name}` a field above. An offer
+  #     # field left out takes the offer's default.
+  #     steps:
+  #       - offer: forgejo-repository
+  #         values:
+  #           metadata.name: "{name}"
+  #           spec.organizationRef.remoteName: "{team}"
+  #       - offer: component
+  #         values:
+  #           metadata.name: "{name}"
+  #           "spec.locations[0].slug": "{team}/{name}"
+  #     # Shown once the pull request is open: https://, a fixed host.
+  #     links:
+  #       - { label: "Ouvrir dans Che", url: "https://cde.dev.weebo.poc/#https://git.weebo.poc/{team}/{name}" }
+  paths: []
 
 # Prometheus metrics of both pods, plain HTTP on a port of their own
 # (`GET /metrics`, env WEEBO_METRICS_ADDR): never behind the ingress, and

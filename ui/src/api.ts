@@ -1,9 +1,9 @@
 // The portal's API through the generated HeyApi client (weebo-api-contract).
 // Every failure becomes one of a few states the page knows how to show.
 
-import { cloneCheck, getComponent, getDaily, getDashboard, getIdentity, getMe, getResource, getWorkspace, listComponents, listOffers, listResources, listWorkspaces, logout, openPullRequest, renderOffer, teamTodo } from "./client";
+import { cloneCheck, getComponent, getDaily, getDashboard, getIdentity, getMe, getResource, getWorkspace, listComponents, listOffers, listResources, listWorkspaces, logout, openPathPullRequest, openPullRequest, renderOffer, renderPath, teamTodo } from "./client";
 import { client } from "./client/client.gen";
-import type { BrickDetail, CloneCheck, BrickPage, Daily, FieldProblem, HomeBlocks, Identity, Me, Project, ProjectPage, PullRequestStart, RenderError, RenderRequest, Rendered, SelfServicePage, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
+import type { BrickDetail, CloneCheck, BrickPage, Daily, FieldProblem, HomeBlocks, Identity, LinkView, Me, Project, ProjectPage, PullRequestStart, RenderError, RenderRequest, Rendered, SelfServicePage, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
 
 // Same origin: the session cookie travels by itself (HttpOnly, never read here).
 client.setConfig({ baseURL: window.location.origin });
@@ -153,7 +153,9 @@ function isRenderError(e: unknown): e is RenderError {
 }
 
 /** A refused render: field errors, or a code (and an offer's reason). */
-export type RenderRefusal = { kind: "fields"; fields: FieldProblem[] } | { kind: "code"; code: string; reason?: string | undefined };
+export type RenderRefusal =
+  | { kind: "fields"; fields: FieldProblem[]; step?: string | undefined }
+  | { kind: "code"; code: string; reason?: string | undefined; step?: string | undefined };
 
 /**
  * The object of an offer, built and checked by the server; nothing is
@@ -167,9 +169,9 @@ export async function renderSelfService(body: RenderRequest): Promise<{ ok: true
 function refusalOf(err: unknown, status: number | undefined): RenderRefusal {
   if (isRenderError(err)) {
     if ((err.error === "invalid_field" || err.error === "schema") && err.fields.length > 0) {
-      return { kind: "fields", fields: err.fields };
+      return { kind: "fields", fields: err.fields, step: err.step ?? undefined };
     }
-    return { kind: "code", code: err.error, reason: err.reason ?? undefined };
+    return { kind: "code", code: err.error, reason: err.reason ?? undefined, step: err.step ?? undefined };
   }
   return { kind: "code", code: status === 429 ? "too_many_requests" : failureOf(status) };
 }
@@ -180,6 +182,36 @@ function refusalOf(err: unknown, status: number | undefined): RenderRefusal {
  */
 export async function startPullRequest(body: RenderRequest): Promise<{ ok: true; value: PullRequestStart } | { ok: false; error: RenderRefusal }> {
   const res = await openPullRequest({ body });
+  return res.data !== undefined ? { ok: true, value: res.data } : { ok: false, error: refusalOf(res.error, res.response?.status) };
+}
+
+type PathAsk = { offer: string; team: string; values: Record<string, string> };
+
+/**
+ * A path (RFC 0012) asked like an offer (`offer` is the path's id): the
+ * steps' objects as one result, their files side by side, and the links.
+ */
+export async function renderSelfServicePath(body: PathAsk): Promise<{ ok: true; value: Rendered; links: LinkView[] } | { ok: false; error: RenderRefusal }> {
+  const res = await renderPath({ body: { path: body.offer, team: body.team, values: body.values } });
+  if (res.data === undefined) {
+    return { ok: false, error: refusalOf(res.error, res.response?.status) };
+  }
+  const { path, team, steps, links } = res.data;
+  const value: Rendered = {
+    offer: path,
+    team,
+    yaml: steps.map((x) => `# ${x.file}\n${x.yaml.trimEnd()}\n`).join("---\n"),
+    file: steps.map((x) => x.file).join(", "),
+    teamRepo: steps[0]?.teamRepo ?? "",
+    newFileUrl: steps[0]?.newFileUrl ?? null,
+    notChecked: [...new Set(steps.flatMap((x) => x.notChecked))],
+  };
+  return { ok: true, value, links };
+}
+
+/** Phase 2 for a path: one pull request, one commit, a file per step. */
+export async function startPathPullRequest(body: PathAsk): Promise<{ ok: true; value: PullRequestStart } | { ok: false; error: RenderRefusal }> {
+  const res = await openPathPullRequest({ body: { path: body.offer, team: body.team, values: body.values } });
   return res.data !== undefined ? { ok: true, value: res.data } : { ok: false, error: refusalOf(res.error, res.response?.status) };
 }
 

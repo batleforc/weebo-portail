@@ -835,6 +835,224 @@
         ]
       }
     },
+    "/api/v1/self-service/paths/pull-requests": {
+      "post": {
+        "tags": [
+          "self-service"
+        ],
+        "summary": "Validate every step of a path, then hand the browser Forgejo's authorization URL",
+        "operationId": "open_path_pull_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PathRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The authorization URL to follow, with the flow cookie; `file` lists every file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PullRequestStart"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "As `paths/render`, or `too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_member`, or `origin`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Phase 2 off, or no such path",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`offer_closed` (a step), or `unprotected`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 64 KiB"
+          },
+          "429": {
+            "description": "Over 6 a minute, shared with `pull-requests`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`no_client`, or the apiserver does not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/self-service/paths/render": {
+      "post": {
+        "tags": [
+          "self-service"
+        ],
+        "summary": "The objects of a path for the chosen team, each validated by its offer; nothing is written",
+        "operationId": "render_path",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PathRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One object per step, and the links",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderedPath"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`team_required`, `invalid_field`, `schema` or `bad_request`; `step` names the offer that refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_member`, or `origin`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Self-service off, or no such path",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`offer_closed`: a step's offer is closed (`step`, `reason`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 64 KiB"
+          },
+          "429": {
+            "description": "Over 30 renders a minute, shared with `render`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The apiserver does not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/self-service/pull-requests": {
       "post": {
         "tags": [
@@ -1207,7 +1425,7 @@
         ],
         "responses": {
           "303": {
-            "description": "Always: to `/?selfservice=<outcome>[&pr=<n>]#/self-service/<offer>`; outcomes `ok`, `already`, `admin`, `login_mismatch`, `denied`, `expired`, `session`, `state_mismatch`, `not_member`, `offer_closed`, `unprotected`, `invalid`, `forbidden`, `conflict`, `forge_down`, `invalid_client`, `error`"
+            "description": "Always: to `/?selfservice=<outcome>[&pr=<n>]#/self-service/<offer>`; outcomes `ok`, `already`, `exists`, `admin`, `login_mismatch`, `denied`, `expired`, `session`, `state_mismatch`, `not_member`, `offer_closed`, `unprotected`, `invalid`, `forbidden`, `conflict`, `forge_down`, `invalid_client`, `error`"
           }
         }
       }
@@ -1808,6 +2026,23 @@
           "unknown"
         ]
       },
+      "LinkView": {
+        "type": "object",
+        "description": "A link shown once the pull request is open (RFC 0012 §4.1).",
+        "required": [
+          "label",
+          "url"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "`https://` on a host fixed by the configuration (T5)."
+          }
+        }
+      },
       "Me": {
         "type": "object",
         "description": "The signed-in user.",
@@ -1944,6 +2179,103 @@
             "$ref": "#/components/schemas/OpenKind"
           },
           "url": {
+            "type": "string"
+          }
+        }
+      },
+      "PathRequest": {
+        "type": "object",
+        "description": "What a path's form sends (RFC 0012 §4.4).",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The path's id."
+          },
+          "team": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "values": {
+            "type": "object",
+            "description": "Path field id → value, as typed.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "PathTeamState": {
+        "type": "object",
+        "description": "A path for one of the viewer's teams: open when every step is.",
+        "required": [
+          "team",
+          "open",
+          "reason"
+        ],
+        "properties": {
+          "open": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "description": "The first closed step's reason; `UnknownOffer`: no such offer in\nthe cluster; `InvalidPath`: the id is an offer's too."
+          },
+          "step": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The offer of the step that closes the path."
+          },
+          "team": {
+            "type": "string"
+          }
+        }
+      },
+      "PathView": {
+        "type": "object",
+        "description": "A path (RFC 0012): offers filled by one form, one pull request.",
+        "required": [
+          "id",
+          "title",
+          "fields",
+          "steps",
+          "teams"
+        ],
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldView"
+            },
+            "description": "`path` is the field's id."
+          },
+          "id": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The offers' ids, in order."
+          },
+          "teams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PathTeamState"
+            }
+          },
+          "title": {
             "type": "string"
           }
         }
@@ -2579,6 +2911,13 @@
               "null"
             ],
             "description": "`offer_closed`: the offer's reason."
+          },
+          "step": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A path's refusal: the offer of the step that refused."
           }
         }
       },
@@ -2658,6 +2997,36 @@
           }
         }
       },
+      "RenderedPath": {
+        "type": "object",
+        "description": "The objects of a path, one per step, each valid against its CRD.",
+        "required": [
+          "path",
+          "team",
+          "steps",
+          "links"
+        ],
+        "properties": {
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkView"
+            }
+          },
+          "path": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rendered"
+            }
+          },
+          "team": {
+            "type": "string"
+          }
+        }
+      },
       "Requested": {
         "type": "object",
         "description": "What the devfile asks for; what was granted is the hardening's to write\n(H4), not the portal's to guess.",
@@ -2696,6 +3065,7 @@
           "stale",
           "teamRepos",
           "offers",
+          "paths",
           "forgeUrl"
         ],
         "properties": {
@@ -2715,6 +3085,13 @@
             "items": {
               "$ref": "#/components/schemas/OfferView"
             }
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PathView"
+            },
+            "description": "RFC 0012; empty: none configured."
           },
           "pullRequests": {
             "oneOf": [

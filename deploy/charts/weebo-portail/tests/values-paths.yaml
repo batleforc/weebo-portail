@@ -1,0 +1,20 @@
+# RFC 0012: the path of values.yaml's comment, rendered by
+# crates/portal-http/tests/chart_config.rs.
+selfService:
+  enabled: true
+  paths:
+    - id: nouveau-projet
+      title: "Nouveau projet"
+      fields:
+        - { id: name, label: "Nom", type: dns-label, required: true }
+      steps:
+        - offer: forgejo-repository
+          values:
+            metadata.name: "{name}"
+            spec.organizationRef.remoteName: "{team}"
+        - offer: component
+          values:
+            metadata.name: "{name}"
+            "spec.locations[0].slug": "{team}/{name}"
+      links:
+        - { label: "Ouvrir dans Che", url: "https://cde.dev.weebo.poc/#https://git.weebo.poc/{team}/{name}" }

@@ -7,9 +7,12 @@
 // la pull request » sends the person through Forgejo's authorization; the
 // form is kept in sessionStorage, restored on the way back, and the outcome
 // gets the focus (refusals in role="alert"), with « Copier » as a way out.
+// RFC 0012: a path is filled like an offer (its fields are keyed by their
+// id), says which offers it asks for, and ends on its links.
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import type { FieldProblem, FieldView, OfferView, Rendered, SelfServicePage } from "../client";
-import { fetchOffers, renderSelfService, startPullRequest, type Failure } from "../api";
+import type { FieldProblem, FieldView, LinkView, OfferView, PathView, Rendered, SelfServicePage } from "../client";
+import { fetchOffers, renderSelfService, renderSelfServicePath, startPathPullRequest, startPullRequest, type Failure } from "../api";
+import { safeHref } from "../bricks";
 import { messages } from "../messages";
 import { selfServiceHref } from "../route";
 import DotIcon from "./DotIcon.vue";
@@ -26,6 +29,8 @@ const values = ref<Record<string, string>>({});
 const errors = ref<FieldProblem[]>([]);
 const refusal = ref<string>();
 const result = ref<Rendered>();
+/** A path's links, as its last render gave them. */
+const links = ref<LinkView[]>([]);
 /** The request `result` answers: the pull request carries it, never a later edit. */
 const sent = ref<{ offer: string; team: string; values: Record<string, string> }>();
 const submitting = ref(false);
@@ -33,9 +38,9 @@ const copyStatus = ref("");
 const resultTitle = ref<HTMLElement>();
 
 /** What the tab keeps across Forgejo's authorization (RFC 0010 §4.2). */
-type SavedFlow = { offer: string; team: string; values: Record<string, string>; file: string; title: string; teamRepo: string; authorizeUrl: string };
+type SavedFlow = { offer: string; team: string; values: Record<string, string>; file: string; title: string; teamRepo: string; authorizeUrl: string; links?: LinkView[] };
 const FLOW_KEY = "weebo-selfservice-flow";
-const OUTCOMES = new Set(["ok", "already", "admin", "login_mismatch", "denied", "expired", "session", "state_mismatch", "not_member", "offer_closed", "unprotected", "invalid", "forbidden", "conflict", "forge_down", "invalid_client", "error"]);
+const OUTCOMES = new Set(["ok", "already", "exists", "admin", "login_mismatch", "denied", "expired", "session", "state_mismatch", "not_member", "offer_closed", "unprotected", "invalid", "forbidden", "conflict", "forge_down", "invalid_client", "error"]);
 const opening = ref(false);
 const prRefusal = ref<string>();
 const back = ref<{ outcome: string; pr: number | undefined; flow: SavedFlow | undefined }>();
@@ -47,7 +52,9 @@ function isSaved(v: unknown): v is SavedFlow {
   }
   const strings = ["offer", "team", "file", "title", "teamRepo", "authorizeUrl"].every((k) => k in v && typeof Object.entries(v).find(([key]) => key === k)?.[1] === "string");
   const vals = "values" in v && typeof v.values === "object" && v.values !== null && Object.values(v.values).every((x) => typeof x === "string");
-  return strings && vals;
+  const isLink = (l: unknown): boolean => typeof l === "object" && l !== null && "label" in l && typeof l.label === "string" && "url" in l && typeof l.url === "string";
+  const linksOk = !("links" in v) || (Array.isArray(v.links) && v.links.every(isLink));
+  return strings && vals && linksOk;
 }
 
 function readSaved(): SavedFlow | undefined {
@@ -87,10 +94,20 @@ const shownTeams = computed(() => {
   return all.length > 6 && f !== "" ? all.filter((t) => t.includes(f)) : all;
 });
 
-const offer = computed<OfferView | undefined>(() => page.value?.offers.find((o) => o.id === props.offerId));
+/** The path asked for, unless an offer bears the same id (the server closes it). */
+const path = computed<PathView | undefined>(() => (page.value?.offers.some((o) => o.id === props.offerId) === true ? undefined : page.value?.paths.find((p) => p.id === props.offerId)));
+const offer = computed<Pick<OfferView, "id" | "title" | "fields"> | undefined>(() => page.value?.offers.find((o) => o.id === props.offerId) ?? path.value);
 
-function rowOf(o: OfferView, t: string): { open: boolean; reason: string } {
+function rowOf(o: OfferView | PathView, t: string): { open: boolean; reason: string; step?: string | null } {
   return o.teams.find((r) => r.team === t) ?? { open: false, reason: "Unknown" };
+}
+
+/** An offer's title, for a path's steps. */
+const titleOf = (id: string): string => page.value?.offers.find((o) => o.id === id)?.title ?? id;
+
+function pathClosed(p: PathView, t: string): string {
+  const row = rowOf(p, t);
+  return row.step == null ? s.path.closed(why(row.reason, t)) : s.path.closedStep(titleOf(row.step), why(row.reason, t));
 }
 
 function why(reason: string, t: string): string {
@@ -103,6 +120,10 @@ function why(reason: string, t: string): string {
       return s.reason.DeniedByPolicy(t);
     case "InvalidOffer":
       return s.reason.InvalidOffer();
+    case "UnknownOffer":
+      return s.reason.UnknownOffer();
+    case "InvalidPath":
+      return s.reason.InvalidPath();
     default:
       return s.reason.Unknown();
   }
@@ -149,6 +170,7 @@ function resetForm(): void {
   errors.value = [];
   refusal.value = undefined;
   result.value = undefined;
+  links.value = [];
   sent.value = undefined;
   copyStatus.value = "";
   prRefusal.value = undefined;
@@ -248,13 +270,13 @@ async function openPr(): Promise<void> {
   await nextTick();
   opening.value = true;
   try {
-    const r = await startPullRequest(body);
+    const r = path.value === undefined ? await startPullRequest(body) : await startPathPullRequest(body);
     if (!r.ok) {
       prRefusal.value = r.error.kind === "code" ? prRefusalText(r.error.code, r.error.reason) : s.pr.invalid;
       opening.value = false;
       return;
     }
-    const saved: SavedFlow = { ...body, file: r.value.file, title: r.value.title, teamRepo: r.value.teamRepo, authorizeUrl: r.value.authorizeUrl };
+    const saved: SavedFlow = { ...body, file: r.value.file, title: r.value.title, teamRepo: r.value.teamRepo, authorizeUrl: r.value.authorizeUrl, links: links.value };
     try {
       sessionStorage.setItem(FLOW_KEY, JSON.stringify(saved));
     } catch {
@@ -295,6 +317,14 @@ function retry(): void {
   }
 }
 
+/** After the merge (RFC 0012 §4.5): the path's links, https only. */
+const backLinks = computed(() =>
+  (back.value?.flow?.links ?? []).flatMap((l) => {
+    const href = safeHref(l.url);
+    return href === undefined ? [] : [{ label: l.label, href }];
+  }),
+);
+
 const backView = computed(() => {
   const b = back.value;
   if (b === undefined) {
@@ -329,6 +359,8 @@ const backView = computed(() => {
       return refused(s.pr.forbidden(repoName, owner(repoName)));
     case "conflict":
       return refused(s.pr.conflict);
+    case "exists":
+      return refused(s.pr.exists(b.flow?.file ?? ""));
     case "forge_down":
       return stopped(s.pr.forge_down);
     case "not_member":
@@ -363,13 +395,15 @@ async function submit(focus = true): Promise<void> {
   submitting.value = true;
   try {
     const body = { offer: offer.value.id, team: team.value, values: { ...values.value } };
-    const r = await renderSelfService(body);
+    const asked = path.value === undefined ? undefined : await renderSelfServicePath(body);
+    const r = asked ?? (await renderSelfService(body));
     // Another team or offer chosen meanwhile: this answer is no longer the form's.
     if (props.offerId !== body.offer || team.value !== body.team) {
       return;
     }
     if (r.ok) {
       result.value = r.value;
+      links.value = asked?.ok === true ? asked.links : [];
       sent.value = body;
       if (focus) {
         await nextTick();
@@ -379,13 +413,15 @@ async function submit(focus = true): Promise<void> {
     }
     const e = r.error;
     if (e.kind === "fields") {
-      errors.value = e.fields;
+      // A path's step refused: its offer's title before the message.
+      const step = e.step;
+      errors.value = step === undefined ? e.fields : e.fields.map((f) => ({ ...f, message: s.path.stepError(titleOf(step), f.message) }));
       await nextTick();
       const first = fields.value.findIndex((f) => errorOf(f.path) !== undefined);
       document.getElementById(first >= 0 ? id(first) : "ss-errors")?.focus();
       return;
     }
-    refusal.value = refusalText(e.code, e.reason);
+    refusal.value = e.step === undefined || e.code !== "offer_closed" ? refusalText(e.code, e.reason) : s.path.closedStep(titleOf(e.step), why(e.reason ?? "Unknown", team.value));
   } catch {
     refusal.value = s.refused.unavailable;
   } finally {
@@ -522,6 +558,24 @@ onMounted(() => {
           href="/auth/login"
         >{{ s.pr.signIn }}</a>
       </p>
+      <template v-if="backView.ok && backLinks.length > 0">
+        <p class="note">
+          {{ s.path.after }}
+        </p>
+        <ul class="next">
+          <li
+            v-for="l in backLinks"
+            :key="l.href"
+          >
+            <a
+              :href="l.href"
+              target="_blank"
+              rel="noopener noreferrer"
+              :aria-label="s.path.linkLabel(l.label)"
+            >{{ l.label }}<DotIcon name="out" /></a>
+          </li>
+        </ul>
+      </template>
     </section>
     <p
       v-if="page.offers.length === 0"
@@ -635,6 +689,19 @@ onMounted(() => {
         >
           {{ team === undefined ? offer.title : s.form.heading(offer.title, team) }}
         </h2>
+        <template v-if="path">
+          <p class="note">
+            {{ s.path.asks }}
+          </p>
+          <ol class="steps">
+            <li
+              v-for="step in path.steps"
+              :key="step"
+            >
+              {{ titleOf(step) }}
+            </li>
+          </ol>
+        </template>
         <form
           novalidate
           @submit.prevent="submit()"
@@ -921,6 +988,36 @@ onMounted(() => {
         </ul>
       </template>
       <template v-else>
+        <template v-if="page.paths.length > 0">
+          <h2 class="pixel group">
+            {{ s.path.title }} <span class="count">{{ page.paths.length }}</span>
+          </h2>
+          <ul class="rows">
+            <li
+              v-for="p in page.paths"
+              :key="p.id"
+            >
+              <StateMatrix
+                :kind="rowOf(p, team).open ? 'ok' : 'attention'"
+                :word="rowOf(p, team).open ? s.openWord : s.closedWord"
+              />
+              <span class="what">
+                <span class="name">{{ p.title }}</span>
+                <span class="detail">{{ p.steps.map(titleOf).join(s.path.then) }}</span>
+                <span
+                  v-if="!rowOf(p, team).open"
+                  class="text"
+                >{{ pathClosed(p, team) }}</span>
+              </span>
+              <span class="act"><a
+                v-if="rowOf(p, team).open"
+                class="ctl"
+                :href="selfServiceHref(p.id)"
+                :aria-label="s.askNamed(p.title)"
+              >{{ s.ask }}<DotIcon name="next" /></a></span>
+            </li>
+          </ul>
+        </template>
         <p
           v-if="openOffers.length === 0"
           class="none"
@@ -1026,6 +1123,7 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--ac
 .back .result-title { margin: 0; }
 .back-text { margin: var(--s2) 0; }
 .back [role="alert"] .back-text { color: var(--accent); }
+.steps, .next { margin: var(--s2) 0 0; padding-left: var(--s5); font-size: var(--t-row); }
 .pr-line { margin: var(--s3) 0 0; }
 .result { margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--rule-strong); max-width: 80ch; }
 .result-title { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: baseline; font-size: var(--t-row); font-weight: 400; margin: 0 0 var(--s3); overflow-wrap: anywhere; }

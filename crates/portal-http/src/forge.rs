@@ -1,7 +1,8 @@
 //! The portal's Forgejo client for RFC 0010 phase 2 (§4.2, §6.2): who the
 //! token belongs to, then **two** writes on the team repository, under the
-//! person's token: the file on a new branch (`POST /contents/{file}` with
-//! `new_branch`, one commit), then the pull request. Separate from the
+//! person's token: the files on a new branch (`POST /contents` with
+//! `new_branch`, one commit whatever their number, RFC 0012 §5.2), then
+//! the pull request. Separate from the
 //! operator's read client: `adapters-outbound` stays GET only.
 //!
 //! The token is a [`Secret`], sent as the `Authorization` header only;
@@ -66,9 +67,9 @@ pub struct Publication<'a> {
     pub repo: &'a str,
     /// The protected branch (`main`).
     pub base: &'a str,
-    /// At the root, from the offer's checked template.
-    pub file: &'a str,
-    pub yaml: &'a str,
+    /// `(file, yaml)`, one per object: at the root, each name from its
+    /// offer's checked template. One for an offer, one per step of a path.
+    pub files: &'a [(&'a str, &'a str)],
     /// `selfservice/<name>-<suffix>`.
     pub branch: &'a str,
     pub message: &'a str,
@@ -80,7 +81,7 @@ pub struct Publication<'a> {
 pub enum Published {
     /// Opened now, or found open for the flow's branch (a resume).
     Opened(Pull),
-    /// The file is on the base branch already: « déjà déclaré ».
+    /// Every file is on the base branch already: « déjà déclaré ».
     Already,
 }
 
@@ -91,6 +92,9 @@ pub enum PublishError {
     /// The branch exists and is not this flow's (T14), or a write was
     /// refused as a conflict.
     Conflict,
+    /// Some of a path's files are on the base branch, not all (RFC 0012
+    /// §4.2): nothing is written.
+    Exists,
     Unavailable,
     Other,
 }
@@ -198,17 +202,27 @@ impl ForgeClient {
         self.call(req, token).await
     }
 
-    /// Write one: the file and its branch, in one commit.
-    async fn create_file(&self, token: &Secret, p: &Publication<'_>) -> Result<(), ForgeError> {
+    /// Write one: the files and their branch, in one commit
+    /// (`ChangeFilesOptions`, Forgejo v16.0.7).
+    async fn create_files(&self, token: &Secret, p: &Publication<'_>) -> Result<(), ForgeError> {
+        let files: Vec<_> = p
+            .files
+            .iter()
+            .map(|(path, yaml)| {
+                serde_json::json!({
+                    "operation": "create", "path": path, "content": STANDARD.encode(yaml),
+                })
+            })
+            .collect();
         let body = serde_json::json!({
-            "content": STANDARD.encode(p.yaml),
+            "files": files,
             "message": p.message,
             "branch": p.base,
             "new_branch": p.branch,
         });
         let req = self
             .http
-            .post(format!("{}/repos/{}/contents/{}", self.api, p.repo, p.file))
+            .post(format!("{}/repos/{}/contents", self.api, p.repo))
             .json(&body);
         // The answer (content and commit) is read, never built.
         match self.call::<serde::de::IgnoredAny>(req, token).await? {
@@ -230,7 +244,7 @@ impl ForgeClient {
     }
 
     /// The flow's branch exists: it is ours only if its head is the commit
-    /// that wrote this very file with this content, by this person, with
+    /// that wrote these very files with this content, by this person, with
     /// this flow's message (RFC 0010 §4.2 « Reprise », threat T14).
     async fn is_ours(
         &self,
@@ -243,15 +257,20 @@ impl ForgeClient {
         if author != Some(login) || head.message.trim_end() != p.message.trim_end() {
             return Ok(false);
         }
-        let Some(file) = self.contents(token, p.repo, p.file, p.branch).await? else {
-            return Ok(false);
-        };
-        let same = file
-            .content
-            .map(|c| c.split_whitespace().collect::<String>())
-            .and_then(|c| STANDARD.decode(c).ok())
-            .is_some_and(|c| c == p.yaml.as_bytes());
-        Ok(same && file.last_commit_sha == head.id)
+        for (path, yaml) in p.files {
+            let Some(file) = self.contents(token, p.repo, path, p.branch).await? else {
+                return Ok(false);
+            };
+            let same = file
+                .content
+                .map(|c| c.split_whitespace().collect::<String>())
+                .and_then(|c| STANDARD.decode(c).ok())
+                .is_some_and(|c| c == yaml.as_bytes());
+            if !same || file.last_commit_sha != head.id {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// The two writes, or the resume of a flow cut between them. No retry
@@ -262,15 +281,20 @@ impl ForgeClient {
         login: &str,
         p: &Publication<'_>,
     ) -> Result<Published, PublishError> {
-        if self
-            .contents(token, p.repo, p.file, p.base)
-            .await?
-            .is_some()
-        {
+        let mut on_base = 0_usize;
+        for (path, _) in p.files {
+            if self.contents(token, p.repo, path, p.base).await?.is_some() {
+                on_base = on_base.saturating_add(1);
+            }
+        }
+        if on_base == p.files.len() {
             return Ok(Published::Already);
         }
+        if on_base > 0 {
+            return Err(PublishError::Exists);
+        }
         match self.branch(token, p.repo, p.branch).await? {
-            None => self.create_file(token, p).await?,
+            None => self.create_files(token, p).await?,
             Some(b) => {
                 if !self.is_ours(token, login, p, &b.commit).await? {
                     return Err(PublishError::Conflict);
