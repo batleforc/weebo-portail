@@ -2377,6 +2377,13 @@
             },
             "description": "The checks read in this object (RFC 0008 §4.2): the health is\ntheir count, for what the viewer could read."
           },
+          "contact": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 0018 §4.2: the team's contact, as text; a link only when it is\n`https://` (the page applies `safeHref`). Carried by the `Component`,\nso shown even when the Exploitation tab is refused."
+          },
           "deployments": {
             "type": "array",
             "items": {

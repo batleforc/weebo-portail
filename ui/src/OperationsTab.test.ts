@@ -45,3 +45,18 @@ test("an operator of before RFC 0018: its one link, titled Supervision", () => {
   expect(w.get("a").text()).toBe("Supervision");
   expect(w.get("a").attributes("href")).toBe("https://cs.weebo.poc/s");
 });
+
+test("the contact comes last, with the team named; a link only when https", () => {
+  const w = tab({ team: "weebo", contact: "https://chat.weebo.poc/channel/weebo-astreinte" });
+  const last = w.findAll("p").at(-1);
+  expect(last?.text()).toContain("Contact de la team weebo :");
+  expect(last?.get("a").attributes("aria-label")).toBe("Contact de la team weebo : chat.weebo.poc/channel/weebo-astreinte (nouvel onglet)");
+  const text = tab({ team: "weebo", contact: "#weebo-astreinte sur le chat" });
+  expect(text.text()).toContain("Contact de la team weebo : #weebo-astreinte sur le chat");
+  expect(text.findAll("a").length).toBe(3);
+  expect(tab({ team: "weebo", contact: null }).text()).toContain("La team weebo n'a pas déclaré de contact.");
+});
+
+test("a brick: no contact line at all", () => {
+  expect(tab().text()).not.toContain("Contact");
+});

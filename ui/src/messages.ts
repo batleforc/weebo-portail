@@ -184,6 +184,8 @@ export const messages = {
     team: "Team",
     visibility: "Visibilité",
     sharedWith: "Partagé avec",
+    contact: "Contact",
+    contactLabel: (text: string) => `Contact : ${text} (nouvel onglet)`,
     nobody: "personne",
     locations: "Emplacements",
     colForge: "Forge",
@@ -519,6 +521,9 @@ export const messages = {
     linkLabel: (title: string, name: string) => `${title} : ${name} (nouvel onglet)`,
     linksNone: "Aucun lien d'exploitation pour ce composant.",
     note: "Liens construits par l'opérateur ; chaque outil s'ouvre avec vos droits.",
+    contact: (team: string) => `Contact de la team ${team}`,
+    contactLabel: (team: string, text: string) => `Contact de la team ${team} : ${text} (nouvel onglet)`,
+    contactNone: (team: string) => `La team ${team} n'a pas déclaré de contact.`,
   },
   brick: {
     noLink: "Aucun lien vers Argo CD pour cette brique.",

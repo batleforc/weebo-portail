@@ -346,6 +346,7 @@ impl ComponentStore for KubeComponents {
             .map(|n| NamespaceView {
                 name: n.name_any(),
                 labels: n.labels().clone(),
+                contact: catalog_domain::operations::contact_of(n.annotations()),
             })
             .collect())
     }

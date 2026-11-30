@@ -62,6 +62,9 @@ pub use operations::{OperationsSettings, OperationsWant};
 pub struct NamespaceView {
     pub name: String,
     pub labels: BTreeMap<String, String>,
+    /// RFC 0018 §6.2: its `platform.weebo.io/contact` annotation, cleaned
+    /// (`operations::contact_of`).
+    pub contact: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -407,6 +410,9 @@ pub struct ComponentPass<S, F, M, E = NoEol> {
     operations: Option<OperationsSettings>,
     /// `[features.checks] branch_protection` (RFC 0010 §4.2, decision 19).
     branch_protection: bool,
+    /// RFC 0018 §6.2: the installed CRD knows `status.contact`; off, no
+    /// contact is written (a pruned field would rewrite every pass).
+    contact: bool,
 }
 
 /// The tab object of a brick, by its name (`resource.<name>`).
@@ -446,6 +452,7 @@ impl<S, F, M> ComponentPass<S, F, M, NoEol> {
             interfaces: false,
             operations: None,
             branch_protection: false,
+            contact: true,
         }
     }
 }
@@ -466,12 +473,19 @@ impl<S, F, M, E> ComponentPass<S, F, M, E> {
             interfaces: self.interfaces,
             operations: self.operations,
             branch_protection: self.branch_protection,
+            contact: self.contact,
         }
     }
 
     /// Turns `branch-protection` on (RFC 0010 §4.2), or keeps it off.
     pub fn with_branch_protection(mut self, on: bool) -> Self {
         self.branch_protection = on;
+        self
+    }
+
+    /// Writes the team's contact (RFC 0018), or not: an old CRD.
+    pub fn with_contact(mut self, on: bool) -> Self {
+        self.contact = on;
         self
     }
 
@@ -558,6 +572,10 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
         let labels: BTreeMap<&str, &BTreeMap<String, String>> = namespaces
             .iter()
             .map(|n| (n.name.as_str(), &n.labels))
+            .collect();
+        let contacts: BTreeMap<&str, Option<String>> = namespaces
+            .iter()
+            .map(|n| (n.name.as_str(), n.contact.clone()))
             .collect();
         let teams = self.store.teams().await;
         let users = self.store.users().await;
@@ -672,6 +690,10 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                 |l| reads.get(l).cloned(),
                 c.status.as_ref(),
             );
+            // RFC 0018 §4.2: copied with the team, from its namespace.
+            if self.contact && status.team.is_some() {
+                status.contact = contacts.get(c.namespace.as_str()).cloned().flatten();
+            }
             // Only a confirmed project has facets and checks (RFC 0008 §4.2).
             if status.descriptor.is_some() {
                 let hints = match c.spec.locations.first().and_then(|l| reads.get(l)) {

@@ -233,6 +233,13 @@ pub struct ComponentStatus {
     /// The team of the namespace (its `platform.weebo.io/team` label).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<String>,
+    /// RFC 0018 §4.2: the team's contact, from the annotation
+    /// `platform.weebo.io/contact` of its namespace. Text, never a control
+    /// or format character; the portal makes a link of it only when it is
+    /// `https://`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 256))]
+    pub contact: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub descriptor: Option<Descriptor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

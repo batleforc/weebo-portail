@@ -428,6 +428,7 @@ fn ns(name: &str, labels: &[(&str, &str)]) -> NamespaceView {
             .iter()
             .map(|(k, v)| ((*k).into(), (*v).into()))
             .collect(),
+        contact: None,
     }
 }
 

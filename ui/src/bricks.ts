@@ -9,3 +9,9 @@ export function needsAttention(brick: Brick): boolean {
 export function safeHref(link: string | null | undefined): string | undefined {
   return link?.startsWith("https://") === true ? link : undefined;
 }
+
+/** A team's contact (RFC 0018 §4.2): a link only when https, shown without its scheme; else text. */
+export function contactOf(contact: string): { href: string | undefined; text: string } {
+  const href = safeHref(contact);
+  return { href, text: href === undefined ? contact : href.slice("https://".length) };
+}

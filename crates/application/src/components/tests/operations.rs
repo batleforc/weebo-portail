@@ -260,3 +260,51 @@ async fn operations_status_is_bounded() {
             .all(|l| l.url.len() <= 2048 && l.title.len() <= 40)
     );
 }
+
+/// RFC 0018 §4.2, §14: the contact is copied with the team, written on
+/// change only, and removed when the annotation goes. An old CRD gets none.
+#[tokio::test]
+async fn the_contact_is_copied_on_change_and_leaves_with_its_annotation() {
+    let f = forge();
+    let mut s = store(vec![component(
+        "team-weebo",
+        "weebodevimage",
+        &[IMAGE],
+        &[],
+    )]);
+    let chat = "https://chat.weebo.poc/channel/weebo-astreinte";
+    s.namespaces[0].contact = Some(chat.into());
+    let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>);
+    pass.run(at("2026-11-29T21:00:00Z")).await;
+    assert_eq!(
+        status_of(&s, "weebodevimage").contact.as_deref(),
+        Some(chat)
+    );
+    let writes = *s.writes.lock().unwrap();
+    pass.run(at("2026-11-29T21:05:00Z")).await;
+    assert_eq!(*s.writes.lock().unwrap(), writes, "same contact, no write");
+    drop(pass);
+
+    s.namespaces[0].contact = None;
+    let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>);
+    pass.run(at("2026-11-29T21:10:00Z")).await;
+    assert_eq!(status_of(&s, "weebodevimage").contact, None);
+    drop(pass);
+
+    s.namespaces[0].contact = Some(chat.into());
+    let mut old =
+        ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>).with_contact(false);
+    old.run(at("2026-11-29T21:15:00Z")).await;
+    assert_eq!(status_of(&s, "weebodevimage").contact, None);
+}
+
+/// A namespace without a team gives its projects no contact.
+#[tokio::test]
+async fn no_team_no_contact() {
+    let f = forge();
+    let mut s = store(vec![component("argocd", "x", &[IMAGE], &[])]);
+    s.namespaces[2].contact = Some("#ops".into());
+    let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>);
+    pass.run(at("2026-11-29T21:00:00Z")).await;
+    assert_eq!(status_of(&s, "x").contact, None);
+}

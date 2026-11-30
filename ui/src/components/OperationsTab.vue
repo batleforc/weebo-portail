@@ -2,14 +2,22 @@
 // The Exploitation tab of a project or a brick (RFC 0008 phase 5, RFC
 // 0018): the links of its tools, built by the operator from its
 // configuration and never called by it; each tool applies its own rights.
-// Absent `operations`: the apiserver refused the tab, its text stays.
+// Absent `operations`: the apiserver refused the tab, its text stays. The
+// team's contact (a project's only) is carried by the Component, so it is
+// shown even then.
 import { computed } from "vue";
 import type { OperationsLinkView, ProjectOperations } from "../client";
-import { safeHref } from "../bricks";
+import { contactOf, safeHref } from "../bricks";
 import { messages } from "../messages";
 import DotIcon from "./DotIcon.vue";
 
-const props = defineProps<{ operations: ProjectOperations | null | undefined; name: string }>();
+const props = defineProps<{
+  operations: ProjectOperations | null | undefined;
+  name: string;
+  /** A project's team and its contact; absent for a brick (RFC 0018 decision 8). */
+  team?: string | null | undefined;
+  contact?: string | null | undefined;
+}>();
 const t = messages.operations;
 
 /** `https://` links only; an operator of before RFC 0018 gives `dashboardUrl` alone. */
@@ -22,6 +30,8 @@ const links = computed((): OperationsLinkView[] => {
   const old = safeHref(o.dashboardUrl);
   return kept.length === 0 && old !== undefined ? [{ title: t.legacyTitle, url: old }] : kept;
 });
+
+const contact = computed(() => (props.contact == null ? undefined : contactOf(props.contact)));
 </script>
 
 <template>
@@ -57,6 +67,23 @@ const links = computed((): OperationsLinkView[] => {
     <p v-else>
       {{ t.linksNone }}
     </p>
+    <template v-if="team != null">
+      <p v-if="contact === undefined">
+        {{ t.contactNone(team) }}
+      </p>
+      <p v-else-if="contact.href !== undefined">
+        {{ t.contact(team) }} :
+        <a
+          :href="contact.href"
+          target="_blank"
+          rel="noopener noreferrer"
+          :aria-label="t.contactLabel(team, contact.text)"
+        >{{ contact.text }}<DotIcon name="out" /></a>
+      </p>
+      <p v-else>
+        {{ t.contact(team) }} : {{ contact.text }}
+      </p>
+    </template>
   </div>
 </template>
 

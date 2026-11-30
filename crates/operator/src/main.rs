@@ -795,11 +795,16 @@ fn forge_client(f: &ForgeConfig, build: bool) -> anyhow::Result<AnyForge> {
 struct CrdFields {
     /// `CatalogOperations.status.links`.
     links: bool,
+    /// `Component.status.contact`.
+    contact: bool,
 }
 
 impl Default for CrdFields {
     fn default() -> Self {
-        Self { links: true }
+        Self {
+            links: true,
+            contact: true,
+        }
     }
 }
 
@@ -819,6 +824,18 @@ async fn crd_fields(config: &Config, client: &Client) -> CrdFields {
             "the installed Component CRD has no status.relations: relations are dropped by the apiserver; apply deploy/crd (task crdgen)"
         ),
         Err(err) => tracing::warn!(error = %err, "could not read the Component CRD"),
+    }
+    fields.contact = match crd.crd_knows(CRD_COMPONENTS, "contact").await {
+        Ok(known) => known,
+        Err(err) => {
+            tracing::error!(error = %err, "could not read the Component CRD");
+            false
+        }
+    };
+    if !fields.contact {
+        tracing::error!(
+            "the installed Component CRD has no status.contact: team contacts are off; apply deploy/crd (task crdgen) and restart"
+        );
     }
     if config
         .features
@@ -903,6 +920,7 @@ fn components(
         .with_build(build_settings(config)?)
         .with_interfaces(interfaces_on(config)?)
         .with_operations(operations_settings(config, crd.links)?)
+        .with_contact(crd.contact)
         .with_branch_protection(
             config
                 .features

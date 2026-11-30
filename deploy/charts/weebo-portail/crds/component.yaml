@@ -226,6 +226,12 @@
                     },
                     "type": "array"
                   },
+                  "contact": {
+                    "description": "RFC 0018 §4.2: the team's contact, from the annotation\n`platform.weebo.io/contact` of its namespace. Text, never a control\nor format character; the portal makes a link of it only when it is\n`https://`.",
+                    "maxLength": 256,
+                    "nullable": true,
+                    "type": "string"
+                  },
                   "descriptor": {
                     "description": "What the `catalog-info.yaml` says (only `kind: Component` is read).",
                     "nullable": true,

@@ -12,7 +12,7 @@
 // tab, like Build only when the apiserver let the viewer read it.
 import { computed, nextTick } from "vue";
 import type { Brick, Project, ProjectCheck, ProjectSummary } from "../client";
-import { safeHref } from "../bricks";
+import { contactOf, safeHref } from "../bricks";
 import { type Mark, markOf } from "../catalogue";
 import { CODE_CHECKS, INTERFACE_CHECKS, countChecks, phraseOf, sortChecks } from "../health";
 import { messages } from "../messages";
@@ -29,6 +29,8 @@ import DotIcon from "./DotIcon.vue";
 // RFC 0014: the lists the session already read, to resolve relations against.
 const props = defineProps<{ project: Project; projects?: readonly ProjectSummary[] | undefined; bricks?: readonly Brick[] | undefined }>();
 const t = messages.project;
+/** RFC 0018 §4.2: the team's contact, a link only when https. */
+const contact = computed(() => (props.project.contact == null ? undefined : contactOf(props.project.contact)));
 
 /** The project as the session's list holds it: what « Utilise » and « Utilisé par » start from. */
 const self = computed(() => props.projects?.find((p) => p.namespace === props.project.namespace && p.name === props.project.name));
@@ -193,6 +195,21 @@ function kindLine(p: Project): string {
       <div>
         <dt>{{ t.sharedWith }}</dt>
         <dd>{{ project.sharedWith.length > 0 ? project.sharedWith.join(", ") : t.nobody }}</dd>
+      </div>
+      <div v-if="contact">
+        <dt>{{ t.contact }}</dt>
+        <dd>
+          <a
+            v-if="contact.href"
+            :href="contact.href"
+            target="_blank"
+            rel="noopener noreferrer"
+            :aria-label="t.contactLabel(contact.text)"
+          >{{ contact.text }}<DotIcon name="out" /></a>
+          <template v-else>
+            {{ contact.text }}
+          </template>
+        </dd>
       </div>
     </dl>
 
@@ -533,6 +550,8 @@ function kindLine(p: Project): string {
           <OperationsTab
             :operations="project.operations"
             :name="project.title ?? project.name"
+            :team="project.team"
+            :contact="project.contact"
           />
         </section>
       </div>

@@ -204,6 +204,10 @@ pub struct Project {
     pub namespace: String,
     pub name: String,
     pub team: Option<String>,
+    /// RFC 0018 §4.2: the team's contact, as text; a link only when it is
+    /// `https://` (the page applies `safeHref`). Carried by the `Component`,
+    /// so shown even when the Exploitation tab is refused.
+    pub contact: Option<String>,
     pub ready: Option<bool>,
     pub reason: Option<String>,
     pub message: Option<String>,
@@ -628,6 +632,7 @@ impl From<&Component> for Project {
             namespace,
             name,
             team: c.status.as_ref().and_then(|s| s.team.clone()),
+            contact: c.status.as_ref().and_then(|s| s.contact.clone()),
             ready,
             reason,
             message,
