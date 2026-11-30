@@ -254,6 +254,55 @@ pub struct ComponentStatus {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = 32), inner(length(max = 253)))]
     pub exposed_hosts: Vec<String>,
+    /// RFC 0014 §6.1: `dependsOn`, `consumesApis`, `providesApis` of the
+    /// first location's descriptor, as written (never resolved: the portal
+    /// resolves them against what the viewer reads, threat T1).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 32))]
+    pub relations: Vec<Relation>,
+}
+
+/// Most relations in a `Component` (RFC 0014 §4.3).
+pub const MAX_RELATIONS: usize = 32;
+
+/// One reference of the descriptor, `[<kind>:][<namespace>/]<name>`.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Relation {
+    #[serde(rename = "type")]
+    pub type_: RelationType,
+    pub kind: RelationKind,
+    /// The Backstage namespace, read as the team; absent: the declaring
+    /// team (and always for `resource`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9._-]{1,63}$"))]
+    pub team: Option<String>,
+    #[schemars(regex(pattern = r"^[A-Za-z0-9._-]{1,63}$"))]
+    pub name: String,
+}
+
+/// The descriptor key a relation comes from. `Unknown`: written by a newer
+/// operator, kept readable (RFC 0014 §6.1, « énumérations tolérantes »).
+#[derive(
+    Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, JsonSchema,
+)]
+pub enum RelationType {
+    DependsOn,
+    ConsumesApi,
+    ProvidesApi,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(
+    Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, JsonSchema,
+)]
+pub enum RelationKind {
+    Component,
+    Resource,
+    Api,
+    #[serde(other)]
+    Unknown,
 }
 
 /// Most interfaces and exposed hosts in a `Component` (RFC 0008 §6.1).
@@ -337,6 +386,10 @@ pub enum TechSource {
     Dockerfile,
     /// The `endoflife.date/products` annotation of the descriptor.
     Descriptor,
+    /// Written by a newer operator (RFC 0014 §13): read, never failing the
+    /// whole typed list.
+    #[serde(other)]
+    Unknown,
 }
 
 impl TechSource {
@@ -348,6 +401,7 @@ impl TechSource {
             Self::Containerfile => "Containerfile",
             Self::Dockerfile => "Dockerfile",
             Self::Descriptor => "catalog-info.yaml",
+            Self::Unknown => "unknown",
         }
     }
 }
@@ -469,6 +523,11 @@ impl ComponentStatus {
 #[serde(rename_all = "camelCase")]
 pub struct Descriptor {
     pub title: String,
+    /// `metadata.name` (RFC 0014 decision 8): a reference names a project
+    /// by it or by the object's name. Absent when not a Backstage name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9._-]{1,63}$"))]
+    pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "type")]
@@ -544,6 +603,10 @@ pub mod reason {
     pub const FORGE_PERMISSION_MISSING: &str = "ForgePermissionMissing";
     /// RFC 0008 §4.3: a `kind: API` document is invalid; no entry for it.
     pub const INTERFACE_INVALID: &str = "InterfaceInvalid";
+    /// RFC 0014 §4.3: a relation key or element is malformed; dropped.
+    pub const RELATION_INVALID: &str = "RelationInvalid";
+    /// RFC 0014 §4.3: more than 32 relations; the first 32 kept.
+    pub const RELATIONS_TRUNCATED: &str = "RelationsTruncated";
 }
 
 /// The Build tab of a project or a brick (RFC 0008 §4.2, §6.1): the

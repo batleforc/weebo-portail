@@ -251,6 +251,51 @@ fn an_unreachable_forge_keeps_the_last_state() {
     }
 }
 
+/// RFC 0014 §4.3: relations are written as read; the dropped ones are a
+/// warning that an unreachable forge keeps, with the relations.
+#[test]
+fn relations_are_written_and_their_warnings_kept() {
+    let yaml = "kind: Component\nmetadata: {name: weebo-si}\nspec:\n  owner: weebo\n  dependsOn: [weebodevimage, 'x y']\n";
+    let Confirmation::Confirmed(descriptor, hints) = confirm(Some(yaml.as_bytes()), "weebo", "l")
+    else {
+        panic!("confirmed");
+    };
+    let read = LocationRead::Confirmed {
+        descriptor,
+        meta: meta(),
+        head: None,
+        protected: None,
+        hints,
+    };
+    let s = evaluate(
+        &spec(vec![loc("forgejo", IMAGE)], &[]),
+        Some("weebo"),
+        &forges(),
+        &teams(),
+        |_| Some(read.clone()),
+        None,
+    );
+    assert_eq!(s.relations.len(), 1);
+    assert_eq!(s.relations[0].name, "weebodevimage");
+    let warned = |s: &ComponentStatus| {
+        s.conditions
+            .iter()
+            .any(|c| c.type_ == reason::RELATION_INVALID && c.message.contains("dependsOn[1]"))
+    };
+    assert!(warned(&s));
+    let kept = evaluate(
+        &spec(vec![loc("forgejo", IMAGE)], &[]),
+        Some("weebo"),
+        &forges(),
+        &teams(),
+        |_| Some(LocationRead::Unreachable("HTTP 503".into())),
+        Some(&s),
+    );
+    assert_eq!(kept.relations, s.relations);
+    assert!(warned(&kept));
+    assert_eq!(ready(&kept), ("False", reason::FORGE_UNREACHABLE));
+}
+
 #[test]
 fn an_unknown_shared_team_is_a_warning() {
     let s = evaluate(

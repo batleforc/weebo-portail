@@ -259,6 +259,12 @@
                         },
                         "type": "array"
                       },
+                      "name": {
+                        "description": "`metadata.name` (RFC 0014 decision 8): a reference names a project\nby it or by the object's name. Absent when not a Backstage name.",
+                        "nullable": true,
+                        "pattern": "^[A-Za-z0-9._-]{1,63}$",
+                        "type": "string"
+                      },
                       "system": {
                         "nullable": true,
                         "type": "string"
@@ -451,6 +457,51 @@
                     },
                     "type": "array"
                   },
+                  "relations": {
+                    "description": "RFC 0014 §6.1: `dependsOn`, `consumesApis`, `providesApis` of the\nfirst location's descriptor, as written (never resolved: the portal\nresolves them against what the viewer reads, threat T1).",
+                    "items": {
+                      "description": "One reference of the descriptor, `[<kind>:][<namespace>/]<name>`.",
+                      "properties": {
+                        "kind": {
+                          "enum": [
+                            "Component",
+                            "Resource",
+                            "Api",
+                            "Unknown"
+                          ],
+                          "type": "string"
+                        },
+                        "name": {
+                          "pattern": "^[A-Za-z0-9._-]{1,63}$",
+                          "type": "string"
+                        },
+                        "team": {
+                          "description": "The Backstage namespace, read as the team; absent: the declaring\nteam (and always for `resource`).",
+                          "nullable": true,
+                          "pattern": "^[A-Za-z0-9._-]{1,63}$",
+                          "type": "string"
+                        },
+                        "type": {
+                          "description": "The descriptor key a relation comes from. `Unknown`: written by a newer\noperator, kept readable (RFC 0014 §6.1, « énumérations tolérantes »).",
+                          "enum": [
+                            "DependsOn",
+                            "ConsumesApi",
+                            "ProvidesApi",
+                            "Unknown"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "name",
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 32,
+                    "type": "array"
+                  },
                   "summary": {
                     "description": "The counts of `checks`, for `kubectl get` (RFC 0008 §6.1).",
                     "nullable": true,
@@ -511,7 +562,8 @@
                             "MiseToml",
                             "Containerfile",
                             "Dockerfile",
-                            "Descriptor"
+                            "Descriptor",
+                            "Unknown"
                           ],
                           "type": "string"
                         },

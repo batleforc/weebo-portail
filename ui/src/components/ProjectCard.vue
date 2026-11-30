@@ -11,13 +11,14 @@
 // the Interfaces tab, read with the project. Phase 5: the Exploitation
 // tab, like Build only when the apiserver let the viewer read it.
 import { computed, nextTick } from "vue";
-import type { Project, ProjectCheck } from "../client";
+import type { Brick, Project, ProjectCheck, ProjectSummary } from "../client";
 import { safeHref } from "../bricks";
 import { type Mark, markOf } from "../catalogue";
 import { CODE_CHECKS, INTERFACE_CHECKS, countChecks, phraseOf, sortChecks } from "../health";
 import { messages } from "../messages";
 import { mirrorNote, shortCommit, supportNote, versionNote } from "../projects";
-import { projectHref, projectsHref, todoHref, type Tab } from "../route";
+import { type Edge, resolve, usedBy, uses } from "../relations";
+import { brickHref, projectHref, projectsHref, todoHref, type Tab } from "../route";
 import BuildTab from "./BuildTab.vue";
 import CheckList from "./CheckList.vue";
 import InterfacesTab from "./InterfacesTab.vue";
@@ -25,8 +26,56 @@ import OperationsTab from "./OperationsTab.vue";
 import StateMatrix from "./StateMatrix.vue";
 import DotIcon from "./DotIcon.vue";
 
-const props = defineProps<{ project: Project }>();
+// RFC 0014: the lists the session already read, to resolve relations against.
+const props = defineProps<{ project: Project; projects?: readonly ProjectSummary[] | undefined; bricks?: readonly Brick[] | undefined }>();
 const t = messages.project;
+
+/** « Utilise » and « Utilisé par », among what the viewer lists. */
+const related = computed((): { uses: Edge[]; usedBy: Edge[] } => {
+  const list = props.projects ?? [];
+  const self = list.find((p) => p.namespace === props.project.namespace && p.name === props.project.name);
+  if (self === undefined) {
+    return { uses: [], usedBy: [] };
+  }
+  const edges = resolve(list, props.bricks ?? []);
+  return { uses: uses(self, edges), usedBy: usedBy(self, edges) };
+});
+
+type Line = { label: string; href?: string; nature?: string; relation: string };
+
+/** A project of another team is named `team/name`: a bounded alphabet, never its free title (T2). */
+function nameOf(p: ProjectSummary): string {
+  return p.team != null && p.team !== props.project.team ? `${p.team}/${p.name}` : p.name;
+}
+
+function relationWord(e: Edge): string {
+  return e.relation.type === "consumesApi" ? t.consumesApi(e.relation.name) : t.dependsOn;
+}
+
+function useLine(e: Edge): Line {
+  const relation = relationWord(e);
+  switch (e.target.kind) {
+    case "project":
+      return { label: nameOf(e.target.project), href: projectHref(e.target.project.namespace, e.target.project.name), nature: t.natureProject, relation };
+    case "brick":
+      return { label: e.target.brick.title, href: brickHref(e.target.brick.namespace, e.target.brick.name), nature: t.natureBrick, relation };
+    case "unresolved":
+      return { label: e.target.written, relation };
+  }
+}
+
+/** The slots with lines; an empty one is not shown (RFC 0013 question 6). */
+const slots = computed(() =>
+  [
+    { id: "uses", title: t.uses, lines: related.value.uses.map(useLine) },
+    { id: "used-by", title: t.usedBy, lines: related.value.usedBy.map(usedByLine) },
+  ].filter((x) => x.lines.length > 0),
+);
+
+/** Always `team/name`: whoever declares, never a free title (T2). */
+function usedByLine(e: Edge): Line {
+  return { label: e.from.team == null ? e.from.name : `${e.from.team}/${e.from.name}`, href: projectHref(e.from.namespace, e.from.name), nature: t.natureProject, relation: relationWord(e) };
+}
 
 type Kind = "ok" | "stale" | "attention";
 const KIND: Record<Exclude<Mark, "none">, Kind> = { todo: "attention", watch: "stale", ok: "ok" };
@@ -542,7 +591,7 @@ function kindLine(p: Project): string {
       </div>
 
       <!-- Objets liés (RFC 0013 question 6): five slots; one without data is not shown.
-           Workspaces, « utilise » and « utilisé par » have none yet (RFC 0014). -->
+           « Utilise » and « Utilisé par » come from RFC 0014; workspaces have none yet. -->
       <aside
         class="related"
         aria-labelledby="related-title"
@@ -560,6 +609,33 @@ function kindLine(p: Project): string {
             class="todo-link"
             :href="todoHref(project.team)"
           >{{ messages.todo.link(project.team) }}</a>
+        </div>
+        <div
+          v-for="slot in slots"
+          :key="slot.id"
+        >
+          <h4>
+            {{ slot.title }} <span class="count">{{ slot.lines.length }}</span>
+          </h4>
+          <ul class="uses">
+            <li
+              v-for="(l, i) in slot.lines"
+              :key="i"
+            >
+              <a
+                v-if="l.href"
+                :href="l.href"
+              >{{ l.label }}</a>
+              <span v-else>{{ l.label }}</span>
+              <span class="nature">
+                <template v-if="l.nature">{{ l.nature }} · </template>{{ l.relation }}<template v-if="!l.href"> · <strong>{{ t.unresolved }}</strong></template>
+              </span>
+              <span
+                v-if="!l.href"
+                class="help"
+              >{{ t.unresolvedHelp }}</span>
+            </li>
+          </ul>
         </div>
         <div
           v-if="project.links.length > 0"
@@ -671,6 +747,9 @@ h3, h4 {
 .related > div { padding: var(--s3) 0; border-bottom: 1px dashed var(--rule-soft); }
 .related h4 { margin: 0 0 var(--s2); color: var(--ink); }
 .related .count { color: var(--ink-dim); }
+.uses { list-style: none; margin: 0; padding: 0; }
+.uses li { padding: var(--s1) 0; overflow-wrap: anywhere; }
+.uses .nature, .uses .help { display: block; font-size: var(--t-meta); color: var(--ink-dim); }
 @media (max-width: 1024px) {
   .sheet { grid-template-columns: minmax(0, 1fr); }
   .related { border-left: 0; padding-left: 0; }

@@ -2748,6 +2748,33 @@
           }
         }
       },
+      "ProjectRelation": {
+        "type": "object",
+        "description": "One reference of a descriptor (RFC 0014 §4.4).",
+        "required": [
+          "type",
+          "kind",
+          "name"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/RelationKindView"
+          },
+          "name": {
+            "type": "string"
+          },
+          "team": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent: the declaring project's team."
+          },
+          "type": {
+            "$ref": "#/components/schemas/RelationTypeView"
+          }
+        }
+      },
       "ProjectSummary": {
         "type": "object",
         "description": "A project in the list. `ready: false` carries its reason, and nothing\nread from its repository.",
@@ -2759,6 +2786,13 @@
           "checks"
         ],
         "properties": {
+          "apis": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of its `kind: API` documents (16 at most)."
+          },
           "build": {
             "oneOf": [
               {
@@ -2783,6 +2817,13 @@
               "null"
             ],
             "description": "RFC 0013 §4.4, from the same object, once it is `Ready`: what a\nrow needs to say whether the project asks for something."
+          },
+          "descriptorName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 0014 §4.4: `metadata.name` of its descriptor, which a reference\nmay name it by (decision 8)."
           },
           "forges": {
             "type": "array",
@@ -2823,6 +2864,13 @@
               "null"
             ],
             "description": "The `Ready` reason (`OwnerNotConfirmed`, ...)."
+          },
+          "relations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectRelation"
+            },
+            "description": "The references its descriptor declares, as written: the browser\nresolves them against what it lists (threat T1). 32 at most."
           },
           "shared": {
             "type": "boolean",
@@ -2957,6 +3005,22 @@
             "description": "`20Gi`."
           }
         }
+      },
+      "RelationKindView": {
+        "type": "string",
+        "enum": [
+          "component",
+          "resource",
+          "api"
+        ]
+      },
+      "RelationTypeView": {
+        "type": "string",
+        "enum": [
+          "dependsOn",
+          "consumesApi",
+          "providesApi"
+        ]
       },
       "RenderError": {
         "type": "object",

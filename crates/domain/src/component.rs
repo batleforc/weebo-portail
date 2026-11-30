@@ -202,13 +202,14 @@ pub fn evaluate(
         );
     };
     let first_label = format!("{}:{}", first.forge, first.slug);
-    let (descriptor, first_status) = match read(first) {
+    let (descriptor, first_status, hints) = match read(first) {
         Some(LocationRead::Confirmed {
             descriptor,
             meta,
             head,
+            hints,
             ..
-        }) => (descriptor, located(first, &meta, head.as_ref())),
+        }) => (descriptor, located(first, &meta, head.as_ref()), hints),
         Some(LocationRead::NotConfirmed(m)) => {
             return refused(Some(team), reason::OWNER_NOT_CONFIRMED, m);
         }
@@ -217,26 +218,10 @@ pub fn evaluate(
         }
         Some(LocationRead::Unreachable(m)) => {
             // The last state read is kept; only Ready changes.
-            let mut kept = previous.cloned().unwrap_or_default();
-            kept.team = Some(team.to_owned());
-            kept.conditions = vec![condition(
-                READY,
-                false,
-                reason::FORGE_UNREACHABLE,
-                format!("{first_label}: {m}"),
-            )];
-            return kept;
+            return unreachable(previous, team, format!("{first_label}: {m}"));
         }
         None => {
-            let mut kept = previous.cloned().unwrap_or_default();
-            kept.team = Some(team.to_owned());
-            kept.conditions = vec![condition(
-                READY,
-                false,
-                reason::FORGE_UNREACHABLE,
-                format!("{first_label}: not read yet"),
-            )];
-            return kept;
+            return unreachable(previous, team, format!("{first_label}: not read yet"));
         }
     };
     let mut conditions = vec![condition(
@@ -294,13 +279,56 @@ pub fn evaluate(
             format!("ignored in sharedWith: {}", unknown.join(", ")),
         ));
     }
+    // RFC 0014 §4.3: dropped relations are said, never a refusal. An
+    // unreachable forge keeps the last status whole, these warnings too.
+    if !hints.relation_errors.is_empty() {
+        conditions.push(condition(
+            reason::RELATION_INVALID,
+            true,
+            reason::RELATION_INVALID,
+            hints
+                .relation_errors
+                .join("; ")
+                .chars()
+                .take(1024)
+                .collect(),
+        ));
+    }
+    if hints.relations_declared > hints.relations.len() {
+        conditions.push(condition(
+            reason::RELATIONS_TRUNCATED,
+            true,
+            reason::RELATIONS_TRUNCATED,
+            format!(
+                "{} relations declared, {} kept",
+                hints.relations_declared,
+                hints.relations.len()
+            ),
+        ));
+    }
     ComponentStatus {
         conditions,
         team: Some(team.to_owned()),
         descriptor: Some(descriptor),
         locations,
+        relations: hints.relations,
         ..ComponentStatus::default()
     }
+}
+
+/// The last state read, Ready false; the relation warnings stay with the
+/// relations they speak of (RFC 0014 §4.3), so they do not blink.
+fn unreachable(previous: Option<&ComponentStatus>, team: &str, message: String) -> ComponentStatus {
+    let mut kept = previous.cloned().unwrap_or_default();
+    kept.team = Some(team.to_owned());
+    let warnings = kept
+        .conditions
+        .into_iter()
+        .filter(|c| c.type_ == reason::RELATION_INVALID || c.type_ == reason::RELATIONS_TRUNCATED);
+    kept.conditions = std::iter::once(condition(READY, false, reason::FORGE_UNREACHABLE, message))
+        .chain(warnings)
+        .collect();
+    kept
 }
 
 /// A person, from a `WeeboSiUser` (RFC 0007 §4.2, decision Q36).

@@ -1,0 +1,60 @@
+import { expect, test } from "vitest";
+import type { Brick, ProjectRelation, ProjectSummary } from "./client";
+import { resolve, usedBy, uses } from "./relations";
+
+const p = (name: string, team: string, over: Partial<ProjectSummary> = {}): ProjectSummary => ({
+  namespace: `team-${team}`,
+  name,
+  team,
+  ready: true,
+  forges: [],
+  shared: false,
+  checks: [],
+  ...over,
+});
+const dep = (name: string, team?: string): ProjectRelation => ({ type: "dependsOn", kind: "component", name, ...(team ? { team } : {}) });
+const forgejo: Brick = { namespace: "catalog-public", name: "forgejo", title: "Forgejo", owner: "weebo_moderator" };
+
+test("a reference resolves by object name or descriptor name, without case, in the declaring team by default", () => {
+  const image = p("weebodevimage", "weebo");
+  const cli = p("dev-cli", "weebo", { descriptorName: "DevCli" });
+  const si = p("weebo-si", "weebo", { relations: [dep("WeeboDevImage"), dep("devcli"), { type: "dependsOn", kind: "resource", name: "Forgejo" }] });
+  const edges = uses(si, resolve([image, cli, si], [forgejo]));
+  expect(edges.map((e) => e.target)).toEqual([
+    { kind: "project", project: image },
+    { kind: "project", project: cli },
+    { kind: "brick", brick: forgejo },
+  ]);
+});
+
+test("an API leads to every project of its team that provides it, by providesApis or kind: API", () => {
+  const portal = p("weebo-portail", "weebo", { apis: ["portal-api"] });
+  const twin = p("portal-twin", "weebo", { relations: [{ type: "providesApi", kind: "api", name: "portal-api" }] });
+  const app = p("app-mobile", "mobile", { relations: [{ type: "consumesApi", kind: "api", team: "weebo", name: "portal-api" }] });
+  const edges = resolve([portal, twin, app], []);
+  expect(uses(app, edges).map((e) => e.target)).toEqual([
+    { kind: "project", project: portal },
+    { kind: "project", project: twin },
+  ]);
+  // providesApis is not a use.
+  expect(uses(twin, edges)).toEqual([]);
+});
+
+test("unresolved_makes_no_request: absent and unreadable are the same « non résolue », as written", () => {
+  const app = p("app-mobile", "mobile", { relations: [dep("weebodevimage", "weebo"), dep("n-existe-pas", "weebo")] });
+  const edges = resolve([app], []);
+  expect(edges.map((e) => e.target)).toEqual([
+    { kind: "unresolved", written: "weebo/weebodevimage" },
+    { kind: "unresolved", written: "weebo/n-existe-pas" },
+  ]);
+});
+
+test("used_by_names_the_declarer_by_team_and_name: only listed declarers, never itself", () => {
+  const image = p("weebodevimage", "weebo", { relations: [dep("weebodevimage")] });
+  const app = p("app-mobile", "mobile", { title: "Weebo officiel", relations: [dep("weebodevimage", "weebo")] });
+  const edges = resolve([image, app], []);
+  expect(usedBy(image, edges).map((e) => e.from)).toEqual([app]);
+  expect(uses(image, edges)).toEqual([{ from: image, relation: dep("weebodevimage"), target: { kind: "unresolved", written: "weebodevimage" } }]);
+  // The same list without the declarer: nobody uses it.
+  expect(usedBy(image, resolve([image], []))).toEqual([]);
+});

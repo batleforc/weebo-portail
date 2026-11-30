@@ -156,12 +156,17 @@ export const projects: ProjectPage = {
       description: "Image de développement des workspaces Weebo.", type: "service", lifecycle: "production", head: "3f9c2a1d5e6f70819a2b3c4d5e6f708192a3b4c5",
       checks: [{ name: "argocd", value: "todo", reason: "Degraded", message: "" }, { name: "runtime-pinned", value: "watch", reason: "Unpinned", message: "node" }],
       build: { statuses: 2, failed: 1, pending: 0 },
+      // RFC 0014: one brick, one unresolved reference.
+      descriptorName: "WeeboDevImage",
+      relations: [{ type: "dependsOn", kind: "resource", name: "forgejo" }, { type: "dependsOn", kind: "component", team: "mobile", name: "app-mobile" }],
     },
     {
       namespace: "team-weebo", name: "weebo-portail", title: "Weebo Portail", team: "weebo", forges: ["forgejo"], ready: true, reason: null, shared: false,
       description: "Portail de la plateforme.", type: "service", lifecycle: "production", head: "bde2925b4cfe203e229c1e2347fb7b795341d63c",
       checks: [ok("argocd", "SyncedHealthy"), { name: "mirror", value: "watch", reason: "NotSameCommit", message: "" }],
       build: { statuses: 3, failed: 0, pending: 0 },
+      apis: ["portal-api"],
+      relations: [{ type: "dependsOn", kind: "component", name: "weebodevimage" }],
     },
     {
       namespace: "team-weebo", name: "dev-cli", title: "dev-cli", team: "weebo", forges: [], ready: false, reason: "OwnerNotConfirmed", shared: false,

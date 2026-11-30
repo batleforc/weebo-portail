@@ -392,3 +392,27 @@ test("an empty « à faire » page says so; another team's is a 404 panel", asyn
   const other = await at("#/teams/mobile/a-faire");
   expect(other.get("[role='alert']").text()).toContain("vous n'y avez pas accès");
 });
+
+test("RFC 0014: the card says what it uses and who uses it, from the lists read; a hostile or unknown reference is text, with no request", async () => {
+  const image = summary("weebodevimage", { descriptorName: "WeeboDevImage", relations: [{ type: "dependsOn", kind: "component", team: "weebo", name: "n-existe-pas" }, { type: "dependsOn", kind: "resource", name: "forgejo" }] });
+  const app = summary("app-mobile", { namespace: "team-mobile", team: "mobile", title: "<img src=x onerror=alert(1)>", relations: [{ type: "consumesApi", kind: "api", team: "weebo", name: "image-api" }, { type: "dependsOn", kind: "component", team: "weebo", name: "weebodevimage" }] });
+  api.fetchProjects.mockResolvedValue(page([image, app]));
+  api.fetchBricks.mockResolvedValue({ ok: true, value: { items: [{ namespace: "catalog-public", name: "forgejo", title: "Forgejo", owner: "weebo_moderator" }], next: null, catalog: { stale: false, updatedAt: null } } });
+  api.fetchProject.mockResolvedValue({ ok: true, value: card });
+  const wrapper = await at("#/projets/team-weebo/weebodevimage");
+  const text = wrapper.find(".related").text();
+  expect(text).toContain("Utilise 2");
+  expect(text).toContain("weebo/n-existe-pas");
+  expect(text).toContain("non résolue");
+  expect(text).toContain("vérifiez le nom, ou demandez à l'autre team de partager le projet");
+  expect(text).toContain("Forgejo");
+  // T2: the declarer is named team/name, never by its free title.
+  expect(text).toContain("Utilisé par 1");
+  expect(text).toContain("mobile/app-mobile");
+  expect(text).not.toContain("onerror");
+  expect(wrapper.find(".related img").exists()).toBe(false);
+  // T1: the unresolved line has no link, and resolving asked nothing more.
+  const links = wrapper.findAll(".related .uses a").map((a) => a.attributes("href"));
+  expect(links).toEqual(["#/briques/catalog-public/forgejo", "#/projets/team-mobile/app-mobile"]);
+  expect(api.fetchProject.mock.calls.every(([, name]) => name === "weebodevimage")).toBe(true);
+});

@@ -82,7 +82,11 @@ l'opérateur et résolues par le portail avec la liste de la personne ;
 page Graphe et sa vue Tableau ; détection des technologies dans l'arbre
 du dépôt (profondeur 3, 16 fichiers) et `package.json`. Tracé du graphe
 maison, sans dépendance ; maquette `docs/rfc/assets/0014-graphe.html`.
-Trois phases (§16), aucune commencée. La revue finale du 2026-11-30 a
+Trois phases (§16) ; **phase 1 faite** (relations, fiche « Utilise » /
+« Utilisé par », `docs/relations.md`), à publier seule avant la phase 3.
+Reste de la phase 1 : la vérification au démarrage du CRD (§6.3) demande
+un droit de lecture sur `customresourcedefinitions` que le §13 exclut ;
+non faite, à trancher. Phase 2 (Graphe) à faire. La revue finale du 2026-11-30 a
 rouvert deux questions, tranchées le même jour (§15, décisions 8 et 9) ;
 la phase 3 part dans une version distincte de la phase 1 (§13).
 

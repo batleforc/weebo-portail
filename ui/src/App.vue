@@ -69,6 +69,10 @@ const daily = ref<Daily>();
 // then kept by the page that lists them. `undefined`: not read, shown « — ».
 const bayProjects = ref<ProjectSummary[]>();
 const bayBricks = ref<number>();
+// The bricks a page read, to resolve `resource:` relations (RFC 0014).
+// shortcut: first page only; read up to 5 pages with the Graphe page (phase 2).
+const bayBrickItems = ref<Brick[]>([]);
+const knownBricks = computed(() => [...bricks.value, ...(homeBricks.value ?? []), ...bayBrickItems.value]);
 const bayBricksMore = ref(false);
 const bayWorkspaces = ref<number>();
 const bayBlocking = ref<number>();
@@ -89,6 +93,7 @@ async function loadCollections(): Promise<void> {
       bayProjects.value = ps.value.items;
     }
     if (bs?.ok === true) {
+      bayBrickItems.value = bs.value.items;
       bayBricks.value = bs.value.items.length;
       bayBricksMore.value = bs.value.next != null;
     }
@@ -664,6 +669,8 @@ onBeforeUnmount(() => {
         <ProjectCard
           v-else-if="route.page === 'project' && project"
           :project="project"
+          :projects="bayProjects"
+          :bricks="knownBricks"
         />
         <TodoPage
           v-else-if="route.page === 'todo' && todo"

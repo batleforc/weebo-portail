@@ -5,7 +5,9 @@
 
 use std::collections::BTreeMap;
 
-use catalog_api::{Descriptor, Link, LocationRef, safe_link};
+use catalog_api::{
+    Descriptor, Link, LocationRef, MAX_RELATIONS, Relation, RelationKind, RelationType, safe_link,
+};
 use serde::Deserialize;
 
 use crate::slug::Slug;
@@ -74,6 +76,14 @@ pub struct Hints {
     /// The `kind: API` documents refused, by the field that failed
     /// (warning `InterfaceInvalid`).
     pub api_errors: Vec<String>,
+    /// `dependsOn`, `consumesApis`, `providesApis` (RFC 0014 §4.2), in
+    /// that order, 32 at most.
+    pub relations: Vec<Relation>,
+    /// Keys and elements dropped, each said (warning `RelationInvalid`).
+    pub relation_errors: Vec<String>,
+    /// Well-formed relations declared, kept or not (`RelationsTruncated`
+    /// past 32).
+    pub relations_declared: usize,
 }
 
 fn forge_id(s: &str) -> bool {
@@ -141,6 +151,124 @@ struct Spec {
     lifecycle: Option<String>,
     owner: Option<String>,
     system: Option<String>,
+    /// Any shape: a malformed one is dropped and said, never refused
+    /// (RFC 0014 §4.3).
+    #[serde(rename = "dependsOn", deserialize_with = "present")]
+    depends_on: Option<serde_json::Value>,
+    #[serde(rename = "consumesApis", deserialize_with = "present")]
+    consumes_apis: Option<serde_json::Value>,
+    #[serde(rename = "providesApis", deserialize_with = "present")]
+    provides_apis: Option<serde_json::Value>,
+}
+
+/// A key written as `null` is still present (« not a list »), unlike an
+/// absent one.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(d).map(Some)
+}
+
+/// A Backstage name part: `[A-Za-z0-9._-]`, 1 to 63 characters.
+fn backstage_word(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= MAX_WORD
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+/// `[<kind>:][<namespace>/]<name>` (Backstage). The namespace is the team;
+/// `default` or absent is the declaring team, and a `resource` has none.
+/// Kinds other than component, resource and api are refused.
+pub fn entity_ref(
+    raw: &str,
+    default_kind: RelationKind,
+) -> Option<(RelationKind, Option<String>, String)> {
+    let (kind, rest) = match raw.split_once(':') {
+        Some((k, rest)) => (
+            match k.to_ascii_lowercase().as_str() {
+                "component" => RelationKind::Component,
+                "resource" => RelationKind::Resource,
+                "api" => RelationKind::Api,
+                _ => return None,
+            },
+            rest,
+        ),
+        None => (default_kind, raw),
+    };
+    let (team, name) = match rest.split_once('/') {
+        Some((ns, name)) => (Some(ns), name),
+        None => (None, rest),
+    };
+    if !backstage_word(name) || team.is_some_and(|t| !backstage_word(t)) {
+        return None;
+    }
+    let team = team
+        .filter(|t| kind != RelationKind::Resource && !t.eq_ignore_ascii_case("default"))
+        .map(str::to_owned);
+    Some((kind, team, name.to_owned()))
+}
+
+/// The three relation keys, in order. A key that is not a list is ignored,
+/// an element that is not a reference dropped, each said.
+fn relations(spec: &Spec, hints: &mut Hints) {
+    let keys = [
+        (
+            "dependsOn",
+            &spec.depends_on,
+            RelationType::DependsOn,
+            RelationKind::Component,
+        ),
+        (
+            "consumesApis",
+            &spec.consumes_apis,
+            RelationType::ConsumesApi,
+            RelationKind::Api,
+        ),
+        (
+            "providesApis",
+            &spec.provides_apis,
+            RelationType::ProvidesApi,
+            RelationKind::Api,
+        ),
+    ];
+    for (key, value, type_, default_kind) in keys {
+        let Some(value) = value else { continue };
+        let Some(items) = value.as_array() else {
+            hints
+                .relation_errors
+                .push(format!("{key} is not a list: ignored"));
+            continue;
+        };
+        for (i, item) in items.iter().enumerate() {
+            match item
+                .as_str()
+                .and_then(|r| entity_ref(r.trim(), default_kind))
+            {
+                Some((kind, team, name)) => {
+                    hints.relations_declared = hints.relations_declared.saturating_add(1);
+                    if hints.relations.len() < MAX_RELATIONS {
+                        hints.relations.push(Relation {
+                            type_,
+                            kind,
+                            team,
+                            name,
+                        });
+                    }
+                }
+                None => {
+                    // The element as text, bounded and escaped: never markup.
+                    let shown: String = item
+                        .as_str()
+                        .map_or_else(|| item.to_string(), str::to_owned)
+                        .chars()
+                        .take(64)
+                        .collect();
+                    hints.relation_errors.push(format!(
+                        "{key}[{i}] {shown:?} is not a valid reference: dropped"
+                    ));
+                }
+            }
+        }
+    }
 }
 
 fn bounded(
@@ -211,7 +339,10 @@ pub fn parse(bytes: &[u8]) -> Result<Parsed, DescriptorError> {
     let doc: Doc =
         serde_json::from_value(doc).map_err(|_| DescriptorError::Invalid("Component shape"))?;
     let title = bounded(
-        doc.metadata.title.or(doc.metadata.name),
+        doc.metadata
+            .title
+            .clone()
+            .or_else(|| doc.metadata.name.clone()),
         MAX_TITLE,
         "metadata.name",
     )?
@@ -238,17 +369,20 @@ pub fn parse(bytes: &[u8]) -> Result<Parsed, DescriptorError> {
             });
         }
     }
-    let owner = bounded(doc.spec.owner, MAX_TITLE, "spec.owner")?;
-    let hints = Hints {
+    let mut hints = Hints {
         apis,
         api_errors,
         ..hints(&doc.metadata.annotations)
     };
+    relations(&doc.spec, &mut hints);
+    let owner = bounded(doc.spec.owner, MAX_TITLE, "spec.owner")?;
+    let name = doc.metadata.name.clone().filter(|n| backstage_word(n));
     Ok(Parsed {
         hints,
         owner,
         descriptor: Some(Descriptor {
             title,
+            name,
             description: bounded(doc.metadata.description, MAX_TEXT, "metadata.description")?,
             type_: bounded(doc.spec.type_, MAX_WORD, "spec.type")?,
             lifecycle: bounded(doc.spec.lifecycle, MAX_WORD, "spec.lifecycle")?,
@@ -393,6 +527,95 @@ mod tests {
         let deep = format!("{}1{}", "[".repeat(200), "]".repeat(200));
         assert!(parse(deep.as_bytes()).is_err());
         assert!(parse(&[0xff, 0xfe]).is_err());
+    }
+
+    /// RFC 0014 §4.2: kinds and teams by default, `default` is the
+    /// declaring team, a resource has none, kinds compare without case.
+    #[test]
+    fn references_take_their_defaults() {
+        let r = |raw, k| entity_ref(raw, k);
+        assert_eq!(
+            r("weebodevimage", RelationKind::Component),
+            Some((RelationKind::Component, None, "weebodevimage".to_owned()))
+        );
+        assert_eq!(
+            r("Component:default/DevCli", RelationKind::Api),
+            Some((RelationKind::Component, None, "DevCli".to_owned()))
+        );
+        assert_eq!(
+            r("api:mobile/app-api", RelationKind::Component),
+            Some((
+                RelationKind::Api,
+                Some("mobile".to_owned()),
+                "app-api".to_owned()
+            ))
+        );
+        assert_eq!(
+            r("resource:infra/forgejo", RelationKind::Component),
+            Some((RelationKind::Resource, None, "forgejo".to_owned()))
+        );
+        for bad in [
+            "",
+            "system:x",
+            "group:weebo",
+            "Component:Foo!",
+            "a/b/c",
+            "a b",
+            ":x",
+            "x/",
+            "<script>",
+            &"x".repeat(64),
+        ] {
+            assert_eq!(r(bad, RelationKind::Component), None, "{bad}");
+        }
+    }
+
+    /// RFC 0014 §4.3, T6: a malformed key or element is dropped and said,
+    /// never refused; 32 kept, the count said.
+    #[test]
+    fn relations_are_bounded_and_never_refuse_the_descriptor() {
+        let yaml = "kind: Component\nmetadata: {name: weebo-si}\nspec:\n  owner: weebo\n  dependsOn: [component:weebodevimage, resource:forgejo, 'Component:Foo!', 3]\n  consumesApis: portal-api\n  providesApis: null\n";
+        let p = parse(yaml.as_bytes()).unwrap();
+        assert_eq!(p.descriptor.unwrap().name.as_deref(), Some("weebo-si"));
+        let got: Vec<(RelationType, RelationKind, &str)> = p
+            .hints
+            .relations
+            .iter()
+            .map(|r| (r.type_, r.kind, r.name.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (
+                    RelationType::DependsOn,
+                    RelationKind::Component,
+                    "weebodevimage"
+                ),
+                (RelationType::DependsOn, RelationKind::Resource, "forgejo"),
+            ]
+        );
+        assert_eq!(
+            p.hints.relation_errors,
+            [
+                "dependsOn[2] \"Component:Foo!\" is not a valid reference: dropped",
+                "dependsOn[3] \"3\" is not a valid reference: dropped",
+                "consumesApis is not a list: ignored",
+                "providesApis is not a list: ignored",
+            ]
+        );
+        let many = format!(
+            "kind: Component\nspec:\n  dependsOn: [{}]\n  providesApis: [a, b]\n",
+            (0..40)
+                .map(|i| format!("c{i}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let h = parse(many.as_bytes()).unwrap().hints;
+        assert_eq!((h.relations.len(), h.relations_declared), (32, 42));
+        // A name that is not a Backstage word is no name, not a refusal.
+        let odd = "kind: Component\nmetadata: {name: 'Dev Cli'}\n";
+        let d = parse(odd.as_bytes()).unwrap().descriptor.unwrap();
+        assert_eq!((d.name, d.title.as_str()), (None, "Dev Cli"));
     }
 
     #[test]

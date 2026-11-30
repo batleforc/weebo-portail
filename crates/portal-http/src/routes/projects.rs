@@ -13,8 +13,8 @@ use axum::Json;
 use axum::extract::{Path, State};
 use catalog_api::{
     CatalogBuild, CatalogOperations, Check, CheckValue, Component, LABEL_ORIGIN, LABEL_SOURCE,
-    ORIGIN_PUBLISHED, SpecState, StatusState, Support, TargetKind, Visibility, reason, safe_link,
-    tab_object_name,
+    ORIGIN_PUBLISHED, RelationKind, RelationType, SpecState, StatusState, Support, TargetKind,
+    Visibility, reason, safe_link, tab_object_name,
 };
 
 use jiff::Timestamp;
@@ -70,6 +70,68 @@ pub struct ProjectSummary {
     /// The Build object's counts; `null`: none, or not readable by the
     /// viewer (another team's project).
     pub build: Option<BuildCounts>,
+    /// RFC 0014 §4.4: `metadata.name` of its descriptor, which a reference
+    /// may name it by (decision 8).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub descriptor_name: Option<String>,
+    /// The references its descriptor declares, as written: the browser
+    /// resolves them against what it lists (threat T1). 32 at most.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub relations: Vec<ProjectRelation>,
+    /// The names of its `kind: API` documents (16 at most).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub apis: Vec<String>,
+}
+
+/// One reference of a descriptor (RFC 0014 §4.4).
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectRelation {
+    #[serde(rename = "type")]
+    pub type_: RelationTypeView,
+    pub kind: RelationKindView,
+    /// Absent: the declaring project's team.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub team: Option<String>,
+    pub name: String,
+}
+
+#[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum RelationTypeView {
+    DependsOn,
+    ConsumesApi,
+    ProvidesApi,
+}
+
+#[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum RelationKindView {
+    Component,
+    Resource,
+    Api,
+}
+
+impl ProjectRelation {
+    /// `None` for a value this portal does not know (a newer operator's).
+    fn of(r: &catalog_api::Relation) -> Option<Self> {
+        Some(Self {
+            type_: match r.type_ {
+                RelationType::DependsOn => RelationTypeView::DependsOn,
+                RelationType::ConsumesApi => RelationTypeView::ConsumesApi,
+                RelationType::ProvidesApi => RelationTypeView::ProvidesApi,
+                RelationType::Unknown => return None,
+            },
+            kind: match r.kind {
+                RelationKind::Component => RelationKindView::Component,
+                RelationKind::Resource => RelationKindView::Resource,
+                RelationKind::Api => RelationKindView::Api,
+                RelationKind::Unknown => return None,
+            },
+            team: r.team.clone(),
+            name: r.name.clone(),
+        })
+    }
 }
 
 /// The statuses of a project's default branch, counted (RFC 0013 §4.4).
@@ -493,6 +555,13 @@ fn summary(
             })
             .unwrap_or_default(),
         shared,
+        descriptor_name: descriptor.and_then(|d| d.name.clone()),
+        relations: status
+            .map(|s| s.relations.iter().filter_map(ProjectRelation::of).collect())
+            .unwrap_or_default(),
+        apis: status
+            .map(|s| s.interfaces.iter().map(|i| i.name.clone()).collect())
+            .unwrap_or_default(),
     }
 }
 
@@ -950,6 +1019,63 @@ mod tests {
             ..ComponentStatus::default()
         });
         c
+    }
+
+    fn with_relations(ready: bool) -> Component {
+        let mut c = component(ready);
+        if let Some(s) = c.status.as_mut() {
+            s.relations = vec![catalog_api::Relation {
+                type_: RelationType::DependsOn,
+                kind: RelationKind::Component,
+                team: Some("mobile".into()),
+                name: "secret-project".into(),
+            }];
+        }
+        c
+    }
+
+    /// RFC 0014 T1: a summary carries the references as written and
+    /// nothing of their target; a project not ready carries none.
+    #[test]
+    fn list_has_nothing_of_an_unlisted_project() {
+        let s = summary(&with_relations(true), false, None, true);
+        let json = serde_json::to_value(&s).unwrap();
+        assert_eq!(
+            json["relations"],
+            serde_json::json!([{"type": "dependsOn", "kind": "component", "team": "mobile", "name": "secret-project"}])
+        );
+        // No field names a target: only the reference written by the declarer.
+        let text = json.to_string();
+        assert_eq!(text.matches("secret-project").count(), 1);
+        let s = summary(&with_relations(false), false, None, true);
+        assert!(s.relations.is_empty());
+        assert!(serde_json::to_value(&s).unwrap().get("relations").is_none());
+    }
+
+    /// RFC 0014 §13: a value written by a newer operator reads, and is
+    /// left out of the answer instead of failing the whole list.
+    #[test]
+    fn unknown_enum_values_read() {
+        let status: ComponentStatus = serde_json::from_value(serde_json::json!({
+            "technologies": [{"name": "pnpm", "version": "10", "source": "PackageJson"}],
+            "relations": [
+                {"type": "Calls", "kind": "Component", "name": "a"},
+                {"type": "DependsOn", "kind": "System", "name": "b"},
+                {"type": "DependsOn", "kind": "Resource", "name": "forgejo"}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(
+            status.technologies[0].source,
+            catalog_api::TechSource::Unknown
+        );
+        let kept: Vec<_> = status
+            .relations
+            .iter()
+            .filter_map(ProjectRelation::of)
+            .collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].name, "forgejo");
     }
 
     /// A project that is not ready shows its reason and message only, even

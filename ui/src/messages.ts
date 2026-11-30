@@ -141,6 +141,16 @@ export const messages = {
     inSync: "à jour",
     notSame: (forge: string) => `pas au même commit que ${forge}`,
     links: "Liens",
+    // RFC 0014 §4.2: each line says its nature and its relation.
+    uses: "Utilise",
+    usedBy: "Utilisé par",
+    natureProject: "projet",
+    natureBrick: "brique",
+    dependsOn: "dépend de",
+    consumesApi: (api: string) => `consomme l'API ${api}`,
+    unresolved: "non résolue",
+    // One help for every unresolved reference: absent and unreadable look the same (T1).
+    unresolvedHelp: "vérifiez le nom, ou demandez à l'autre team de partager le projet",
     linkLabel: (title: string) => `${title} (nouvel onglet)`,
     warnings: "Avertissements",
     health: "Santé",
