@@ -1,6 +1,7 @@
 # The release version (weebo-release). Flattened, prefixed `version:`.
 #
-# It is written in the Rust workspace (every crate inherits it), the lockfile,
+# It is written in the Rust workspace (every crate inherits it), the lockfile
+# (and the one of fuzz/, its own workspace),
 # the pnpm project, the checked-in OpenAPI spec and the chart (`version` and
 # `appVersion`, the image tag it deploys). `cog bump` calls `version:set` as
 # its pre-bump hook (cog.toml): the tag and the files cannot disagree.
@@ -33,7 +34,9 @@ tasks:
         sed -i 's/^version: .*/version: '"$v"'/; s/^appVersion: .*/appVersion: "'"$v"'"/' {{.CHART}}
         # Rewrites the workspace entries of Cargo.lock, nothing else.
         mise exec -- cargo metadata --format-version 1 --offline >/dev/null
-        git add Cargo.toml Cargo.lock ui/package.json ui/openapi.json {{.CHART}}
+        # fuzz/ is its own workspace: its lockfile names the crates too.
+        mise exec -- cargo metadata --format-version 1 --offline --manifest-path fuzz/Cargo.toml >/dev/null
+        git add Cargo.toml Cargo.lock fuzz/Cargo.lock ui/package.json ui/openapi.json {{.CHART}}
       - task: version:check
 
   version:check:
