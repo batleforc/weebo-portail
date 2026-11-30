@@ -152,6 +152,17 @@ impl KubeClient {
             .await
     }
 
+    /// One page (100) of the Exploitation tabs of `namespace` (RFC 0019
+    /// §6.3: their alerts, for « Ce qui bloque »).
+    pub async fn list_operations(
+        &self,
+        namespace: &str,
+    ) -> Result<ObjectList<CatalogOperations>, kube::Error> {
+        Api::<CatalogOperations>::namespaced(self.0.clone(), namespace)
+            .list(&ListParams::default().limit(PAGE))
+            .await
+    }
+
     /// One page (100) of the Build tabs of `namespace`.
     pub async fn list_builds(
         &self,

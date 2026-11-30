@@ -24,6 +24,8 @@ const props = defineProps<{
   /** `undefined`: not readable. */
   projects: readonly ProjectSummary[] | undefined;
   bricks: readonly Brick[] | undefined;
+  /** RFC 0019: the platform's alerts, for « plateforme » only (never the verdict). */
+  platformRows?: readonly QueueRow[] | undefined;
   updatedAt: string | undefined;
   memes: Meme[];
 }>();
@@ -52,6 +54,10 @@ const urgent = computed(() => {
     // Never in the default rows (RFC 0018 decision 7); typed for completeness.
     case "brick":
       return h.urgentBrick(r.b.title);
+    case "alert":
+      return h.urgentAlert(r.a.alert.name, r.a.name);
+    case "source":
+      return h.urgentSource(r.id);
   }
 });
 
@@ -127,6 +133,7 @@ const summary = computed(() =>
       :rows="rows"
       :truncated="blocksTruncated"
       :bricks="bricks"
+      :platform="platformRows"
     />
 
     <section aria-labelledby="workspaces">

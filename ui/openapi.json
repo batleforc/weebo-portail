@@ -1537,6 +1537,14 @@
           }
         }
       },
+      "AlertTargetKind": {
+        "type": "string",
+        "description": "`project` or `brick`.",
+        "enum": [
+          "project",
+          "brick"
+        ]
+      },
       "AlertView": {
         "type": "object",
         "description": "One firing alert: text; its link `https://` only (T6).",
@@ -2082,14 +2090,79 @@
           }
         }
       },
+      "HomeAlert": {
+        "type": "object",
+        "description": "One alert of a component the viewer reads the tab of.",
+        "required": [
+          "namespace",
+          "name",
+          "kind",
+          "alert"
+        ],
+        "properties": {
+          "alert": {
+            "$ref": "#/components/schemas/AlertView"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AlertTargetKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string",
+            "description": "Where the component's card is: its namespace and name."
+          },
+          "team": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The team of the object's namespace (`team-<team>`); absent for the\nplatform's (`catalog-platform`)."
+          }
+        }
+      },
+      "HomeAlerts": {
+        "type": "object",
+        "description": "The alerts block of « Ce qui bloque ».",
+        "required": [
+          "items",
+          "silent",
+          "truncated"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeAlert"
+            }
+          },
+          "silent": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of the sources a condition says silent."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Its own read budget was reached."
+          }
+        }
+      },
       "HomeBlocks": {
         "type": "object",
         "description": "Blocks 2 and 3 of the home page (RFC 0009 §4.2, §4.4); block 1 is\n`/me/workspaces`.",
         "required": [
           "todo",
-          "truncated"
+          "truncated",
+          "alerts"
         ],
         "properties": {
+          "alerts": {
+            "$ref": "#/components/schemas/HomeAlerts",
+            "description": "RFC 0019 §6.3: the firing alerts of what the viewer reads (never\n`info`), and the silent sources."
+          },
           "failing": {
             "type": [
               "array",

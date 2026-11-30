@@ -37,7 +37,7 @@ import TodoPage from "./components/TodoPage.vue";
 import WorkspaceCard from "./components/WorkspaceCard.vue";
 import WorkspacesTable from "./components/WorkspacesTable.vue";
 import { teamsOf } from "./catalogue";
-import { queueOf } from "./queue";
+import { alertRows, queueOf } from "./queue";
 import { formatDate, messages as m } from "./messages";
 import { brickHref, parseRoute, projectHref, projectsHref, signInHref, workspaceHref } from "./route";
 import { currentAddress, interceptLinks, rewriteLegacyHash } from "./navigation";
@@ -70,6 +70,7 @@ const home = ref<Blocks>();
 const homeProjects = ref<ProjectSummary[]>();
 const homeBricks = ref<Brick[]>();
 const queue = computed(() => (workspaces.value === undefined ? [] : queueOf(workspaces.value.items, home.value, m.dashboard.state.failed)));
+const platformQueue = computed(() => alertRows(home.value, true));
 const daily = ref<Daily>();
 // The bay's collections (RFC 0013): read once when the session is known,
 // then kept by the page that lists them. `undefined`: not read, shown « — ».
@@ -730,6 +731,7 @@ onBeforeUnmount(() => {
           :blocks-truncated="home?.truncated === true"
           :projects="homeProjects"
           :bricks="homeBricks"
+          :platform-rows="platformQueue"
           :updated-at="updatedAt"
           :memes="daily?.memes ?? []"
         />

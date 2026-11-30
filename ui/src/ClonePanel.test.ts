@@ -7,7 +7,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Brick, HomeBlocks, Workspace, WorkspaceList } from "./client";
 import type { CloneResult } from "./api";
-import { filterQueue, queueOf, tabOf, teamsOf } from "./queue";
+import { alertRows, filterQueue, queueOf, tabOf, teamsOf } from "./queue";
 
 const api = vi.hoisted(() => ({
   fetchCloneCheck: vi.fn<(name: string) => Promise<CloneResult>>(),
@@ -104,7 +104,7 @@ test("nothing known: the log under one line; refusals and the 429 in words", asy
 test("RFC 0018: a runbook check is read in the Exploitation tab, « à surveiller »", () => {
   const c = { name: "runbook", value: "watch" as const, reason: "RunbookMissing", message: "no runbook" };
   expect(tabOf(c)).toBe("exploitation");
-  const rows = queueOf([], { todo: [{ namespace: "team-weebo", name: "weebo-notify", checks: [c] }], truncated: false }, "En échec");
+  const rows = queueOf([], { todo: [{ namespace: "team-weebo", name: "weebo-notify", checks: [c] }], truncated: false, alerts: { items: [], silent: [], truncated: false } }, "En échec");
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ kind: "check", level: "watch", tab: "exploitation" });
   const wrapper = mount(HomeQueue, { props: { rows, truncated: false } });
@@ -122,6 +122,7 @@ const blocks: HomeBlocks = {
     { namespace: "team-mobile", name: "app", checks: [{ name: "argocd", value: "todo", reason: "Degraded", message: "" }] },
   ],
   truncated: false,
+  alerts: { items: [], silent: [], truncated: false },
 };
 
 test("bricks are absent by default, present under « plateforme », Degraded à faire", () => {
@@ -157,4 +158,59 @@ test("the table: a native select named Team, the count follows the filter, the e
   const empty = mount(HomeQueue, { props: { rows: [], truncated: false, bricks: [] } });
   await empty.get("select").setValue("platform");
   expect(empty.get("[role='status']").text()).toBe("Aucune brique ne demande d'attention.");
+});
+
+// RFC 0019 §4.5: the alert and source rows, under the filter of RFC 0018.
+const AT = "2026-11-30T09:12:00Z";
+function alert(team: string | null, name: string, severity: "critical" | "warning" | "info" | "unknown", stale = false) {
+  return {
+    namespace: team === null ? "catalog-public" : `team-${team}`,
+    name: team === null ? "dex" : "weebo-portail",
+    kind: team === null ? ("brick" as const) : ("project" as const),
+    team,
+    alert: { source: "am", name, severity, since: AT, summary: null, link: null, stale },
+  };
+}
+const withAlerts: HomeBlocks = {
+  todo: [],
+  truncated: false,
+  alerts: {
+    items: [
+      alert("weebo", "HighErrorRate", "critical"),
+      alert("weebo", "QueueLag", "warning", true),
+      alert("mobile", "DiskSlow", "unknown"),
+      alert("weebo", "JustSaying", "info"),
+      alert(null, "DexLatencyHigh", "warning"),
+    ],
+    silent: ["grafana"],
+    truncated: false,
+  },
+};
+
+test("critical à faire, warning and unknown à surveiller, info never; a silent source is a row", () => {
+  const rows = queueOf([], withAlerts, "En échec");
+  expect(rows.map((r) => [r.kind, r.level])).toEqual([
+    ["alert", "todo"],
+    ["alert", "watch"],
+    ["alert", "watch"],
+    ["source", "watch"],
+  ]);
+  const wrapper = mount(HomeQueue, { props: { rows, truncated: false } });
+  const lines = wrapper.findAll("tbody tr").map((r) => r.text());
+  expect(lines[0]).toContain("critique HighErrorRate (am)");
+  expect(lines[0]).toContain("Voir l'onglet");
+  expect(lines[1]).toContain("avertissement QueueLag (am) (pas à jour)");
+  expect(lines[3]).toContain("source d'alertes injoignable");
+  expect(wrapper.text()).not.toContain("JustSaying");
+  expect(wrapper.get("tbody tr a").attributes("href")).toBe("/projets/team-weebo/weebo-portail/exploitation");
+});
+
+test("the platform's alerts are hidden by default, shown under « plateforme »; a team filter keeps its own", () => {
+  const rows = queueOf([], withAlerts, "En échec");
+  expect(rows.some((r) => r.kind === "alert" && r.a.team === null)).toBe(false);
+  const platform = alertRows(withAlerts, true);
+  const under = filterQueue(rows, [], { kind: "platform" }, platform);
+  expect(under.flatMap((r) => (r.kind === "alert" ? [r.a.alert.name] : []))).toEqual(["DexLatencyHigh"]);
+  const mobile = filterQueue(rows, [], { kind: "team", team: "mobile" }, platform);
+  expect(mobile.map((r) => r.key)).toEqual(["a/team-mobile/weebo-portail/am/DiskSlow"]);
 });

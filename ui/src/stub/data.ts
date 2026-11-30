@@ -121,6 +121,26 @@ const todo = (name: string, checks: ProjectCheck[]): HomeBlocks["todo"][number] 
 
 export const home: HomeBlocks = {
   truncated: false,
+  alerts: {
+    items: [
+      {
+        namespace: "team-weebo",
+        name: "weebo-portail",
+        kind: "project",
+        team: "weebo",
+        alert: { source: "am", name: "HighErrorRate", severity: "critical", since: NOW, summary: null, link: null, stale: false },
+      },
+      {
+        namespace: "catalog-public",
+        name: "dex",
+        kind: "brick",
+        team: null,
+        alert: { source: "am", name: "DexLatencyHigh", severity: "warning", since: NOW, summary: null, link: null, stale: false },
+      },
+    ],
+    silent: ["grafana"],
+    truncated: false,
+  },
   todo: [
     todo("weebodevimage", [
       { name: "argocd", value: "todo", reason: "Degraded", message: "che-user-batleforc-test" },

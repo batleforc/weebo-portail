@@ -24,7 +24,9 @@ use crate::dashboard::{Dashboard, DevWorkspace, Usage, Workspace, WorkspaceDetai
 use crate::error::{ApiError, ErrorBody};
 use crate::relay::{LogError, WorkspaceClient};
 use crate::routes::api::read_index;
-use crate::routes::projects::{BuildState, ProjectBuild, dns, refused_or};
+use crate::routes::projects::{
+    AlertLevel, AlertView, BuildState, ProjectBuild, ProjectOperations, dns, refused_or,
+};
 use crate::routes::teams::{TodoProject, build_of, todo_project};
 
 #[derive(Serialize, ToSchema)]
@@ -389,7 +391,48 @@ pub struct HomeBlocks {
     pub failing: Option<Vec<FailingCi>>,
     /// The read budget was reached: not everything is shown.
     pub truncated: bool,
+    /// RFC 0019 §6.3: the firing alerts of what the viewer reads (never
+    /// `info`), and the silent sources.
+    pub alerts: HomeAlerts,
 }
+
+/// The alerts block of « Ce qui bloque ».
+#[derive(Serialize, ToSchema, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeAlerts {
+    pub items: Vec<HomeAlert>,
+    /// Ids of the sources a condition says silent.
+    pub silent: Vec<String>,
+    /// Its own read budget was reached.
+    pub truncated: bool,
+}
+
+/// `project` or `brick`.
+#[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AlertTargetKind {
+    Project,
+    Brick,
+}
+
+/// One alert of a component the viewer reads the tab of.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeAlert {
+    /// Where the component's card is: its namespace and name.
+    pub namespace: String,
+    pub name: String,
+    pub kind: AlertTargetKind,
+    /// The team of the object's namespace (`team-<team>`); absent for the
+    /// platform's (`catalog-platform`).
+    pub team: Option<String>,
+    pub alert: AlertView,
+}
+
+/// Its own budget (RFC 0019 §6.3): the existing blocks keep theirs.
+const ALERT_READS: usize = 100;
+/// Most alert lines of the block.
+const ALERT_LINES: usize = 50;
 
 /// Most apiserver reads one home page costs.
 // shortcut: tries every team namespace of the index, as /components does
@@ -514,6 +557,7 @@ pub async fn get_dashboard(
             }
         }
     }
+    let alerts = home_alerts(&catalog, &teams, &state.platform_namespace).await?;
     let first = |p: &TodoProject| p.checks.first().map(|c| c.value);
     todo.sort_by(|a, b| (first(a), &a.name).cmp(&(first(b), &b.name)));
     // A home page, not a report: the team's page has the rest.
@@ -524,5 +568,58 @@ pub async fn get_dashboard(
         todo,
         failing: builds_seen.then_some(failing),
         truncated,
+        alerts,
     }))
+}
+
+/// After the projects and the builds, with its own budget: the
+/// `CatalogOperations` of each team namespace the index lists, then of the
+/// platform's, with the viewer's token. A refusal: no alert from there (a
+/// team reading a tab by share only has a `get`, never this list).
+async fn home_alerts(
+    catalog: &crate::relay::KubeClient,
+    teams: &[String],
+    platform: &str,
+) -> Result<HomeAlerts, ApiError> {
+    let mut out = HomeAlerts::default();
+    let mut silent = BTreeSet::new();
+    let namespaces = teams.iter().map(String::as_str).chain([platform]);
+    for (read, ns) in namespaces.enumerate() {
+        if read >= ALERT_READS {
+            out.truncated = true;
+            break;
+        }
+        let list = match catalog.list_operations(ns).await {
+            Ok(l) => l.items,
+            Err(e) => {
+                refused_or(&e)?;
+                continue;
+            }
+        };
+        let team = ns.strip_prefix("team-").map(str::to_owned);
+        for o in &list {
+            let tab = ProjectOperations::from(o);
+            silent.extend(tab.alert_conditions.iter().map(|c| c.source.clone()));
+            let kind = match o.spec.target.kind {
+                catalog_api::TargetKind::Component => AlertTargetKind::Project,
+                catalog_api::TargetKind::Resource => AlertTargetKind::Brick,
+            };
+            out.items.extend(
+                tab.alerts
+                    .into_iter()
+                    .filter(|a| a.severity != AlertLevel::Info)
+                    .map(|alert| HomeAlert {
+                        namespace: o.spec.target.namespace.clone(),
+                        name: o.spec.target.name.clone(),
+                        kind,
+                        team: team.clone(),
+                        alert,
+                    }),
+            );
+        }
+    }
+    out.truncated |= out.items.len() > ALERT_LINES;
+    out.items.truncate(ALERT_LINES);
+    out.silent = silent.into_iter().collect();
+    Ok(out)
 }

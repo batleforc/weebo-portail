@@ -5,7 +5,7 @@
 // a team filter, and the bricks under « plateforme » only (decision 7):
 // the home page's verdict and « le plus urgent » read the default rows.
 import { needsAttention } from "./bricks";
-import type { Brick, FailingCi, HomeBlocks, ProjectCheck, Workspace } from "./client";
+import type { Brick, FailingCi, HomeAlert, HomeBlocks, ProjectCheck, Workspace } from "./client";
 import { BUILD_CHECKS, OPERATIONS_CHECKS, diagnosticOf, phraseOf, sortChecks } from "./health";
 import type { Tab } from "./route";
 
@@ -15,7 +15,9 @@ export type QueueRow =
   | { kind: "workspace"; key: string; level: Level; w: Workspace; headline: string; rest: string[] }
   | { kind: "ci"; key: string; level: "todo"; f: FailingCi }
   | { kind: "check"; key: string; level: Level; namespace: string; name: string; title: string; c: ProjectCheck; tab: Tab }
-  | { kind: "brick"; key: string; level: Level; b: Brick };
+  | { kind: "brick"; key: string; level: Level; b: Brick }
+  | { kind: "alert"; key: string; level: Level; a: HomeAlert }
+  | { kind: "source"; key: string; level: "watch"; id: string };
 
 /** « toutes » (the default), one team, or « plateforme » (the bricks). */
 export type TeamFilter = { kind: "all" } | { kind: "platform" } | { kind: "team"; team: string };
@@ -62,6 +64,12 @@ export function queueOf(workspaces: readonly Workspace[], blocks: HomeBlocks | u
       }
     }
   }
+  // RFC 0019 §6.3: critical à faire, warning and unknown à surveiller
+  // (`info` never comes); the platform's under « plateforme » only.
+  rows.push(...alertRows(blocks, false));
+  for (const id of blocks?.alerts.silent ?? []) {
+    rows.push({ kind: "source", key: `s/${id}`, level: "watch", id });
+  }
   // Stable: within a level, workspaces, then CI, then checks.
   return rows.sort((a, b) => Number(a.level === "watch") - Number(b.level === "watch"));
 }
@@ -71,8 +79,23 @@ export function countLevels(rows: readonly QueueRow[]): { todo: number; watch: n
   return { todo, watch: rows.length - todo };
 }
 
+/** The alert rows of the blocks: the teams' (`platform` false) or the platform's. */
+export function alertRows(blocks: HomeBlocks | undefined, platform: boolean): QueueRow[] {
+  return (blocks?.alerts.items ?? [])
+    .filter((a) => (a.team == null) === platform && a.alert.severity !== "info")
+    .map((a) => ({
+      kind: "alert",
+      key: `a/${a.namespace}/${a.name}/${a.alert.source}/${a.alert.name}`,
+      level: a.alert.severity === "critical" ? "todo" : "watch",
+      a,
+    }));
+}
+
 /** The team of a project's row: its namespace `team-<team>` (the platform's convention). */
 export function teamOf(row: QueueRow): string | undefined {
+  if (row.kind === "alert") {
+    return row.a.team ?? undefined;
+  }
   const ns = row.kind === "ci" ? row.f.namespace : row.kind === "check" ? row.namespace : undefined;
   return ns?.startsWith("team-") === true ? ns.slice("team-".length) : ns;
 }
@@ -95,14 +118,14 @@ export function brickRows(bricks: readonly Brick[]): QueueRow[] {
 }
 
 /** The rows under `filter`: the person's workspaces always; the bricks under « plateforme » only. */
-export function filterQueue(rows: readonly QueueRow[], bricks: readonly Brick[], filter: TeamFilter): QueueRow[] {
-  const workspaces = rows.filter((r) => r.kind === "workspace");
+export function filterQueue(rows: readonly QueueRow[], bricks: readonly Brick[], filter: TeamFilter, platform: readonly QueueRow[] = []): QueueRow[] {
+  const workspaces = rows.filter((r) => r.kind === "workspace" || r.kind === "source");
   switch (filter.kind) {
     case "all":
       return [...rows];
     case "team":
       return rows.filter((r) => r.kind === "workspace" || teamOf(r) === filter.team);
     case "platform":
-      return [...workspaces, ...brickRows(bricks)].sort((a, b) => Number(a.level === "watch") - Number(b.level === "watch"));
+      return [...workspaces, ...brickRows(bricks), ...platform].sort((a, b) => Number(a.level === "watch") - Number(b.level === "watch"));
   }
 }

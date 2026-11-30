@@ -133,6 +133,7 @@ test("the home page: the failing CI, then what to do on my projects, in the queu
       todo: [{ namespace: "team-weebo", name: "weebodevimage", title: null, checks: build.checks }],
       failing: [{ namespace: "team-weebo", name: "weebodevimage", status: "<b>build</b>", branch: "main", commit: "a1b2c3d4e5f6", link: RUN }],
       truncated: false,
+      alerts: { items: [], silent: [], truncated: false },
     },
   });
   api.fetchProjects.mockResolvedValue({ ok: true, value: { items: [], truncated: false, catalog: { stale: false, updatedAt: null } } });
@@ -147,7 +148,7 @@ test("the home page: the failing CI, then what to do on my projects, in the queu
   expect(wrapper.find("code b").exists()).toBe(false);
   expect(wrapper.text()).toContain("main · a1b2c3d");
   // Nothing to show: one line each; no Build source: no block 3.
-  api.fetchHome.mockResolvedValue({ ok: true, value: { todo: [], failing: null, truncated: false } });
+  api.fetchHome.mockResolvedValue({ ok: true, value: { todo: [], failing: null, truncated: false, alerts: { items: [], silent: [], truncated: false } } });
   const empty = await at("");
   expect(empty.text()).toContain("Rien ne bloque.");
   expect(empty.text()).not.toContain("La CI est en échec");

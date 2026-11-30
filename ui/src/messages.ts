@@ -365,7 +365,14 @@ export const messages = {
       deploiement: "projet · déploiement",
       exploitation: "projet · exploitation",
       brick: "brique",
+      alert: "alerte",
+      source: "source",
     },
+    // RFC 0019 §4.5: the alert and source rows.
+    alertWhat: (severity: string, name: string, source: string) => `${severity} ${name} (${source})`,
+    sourceWhat: "source d'alertes injoignable",
+    seeTab: "Voir l'onglet",
+    seeTabLabel: (name: string) => `Voir l'onglet Exploitation de ${name}`,
     // RFC 0018 phase 4: the Team filter of « Ce qui bloque ».
     filterTeam: "Team",
     filterAll: "toutes",
@@ -407,6 +414,8 @@ export const messages = {
     urgentCi: (status: string, name: string) => `Le plus urgent : la CI ${status} de ${name} est en échec.`,
     urgentCheck: (title: string) => `Le plus urgent : un contrôle de ${title}.`,
     urgentBrick: (title: string) => `Le plus urgent : la brique ${title}.`,
+    urgentAlert: (alert: string, name: string) => `Le plus urgent : l'alerte ${alert} de ${name}.`,
+    urgentSource: (id: string) => `Le plus urgent : la source d'alertes ${id} ne répond pas.`,
     clear: "Rien ne demande votre attention.",
     seeQueue: "Voir ce qui bloque",
     unknown: "—",

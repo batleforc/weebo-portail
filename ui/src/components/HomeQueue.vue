@@ -18,7 +18,13 @@ import ClonePanel from "./ClonePanel.vue";
 import DotIcon from "./DotIcon.vue";
 import StateMatrix from "./StateMatrix.vue";
 
-const props = defineProps<{ rows: readonly QueueRow[]; truncated: boolean; bricks?: readonly Brick[] | undefined }>();
+const props = defineProps<{
+  rows: readonly QueueRow[];
+  truncated: boolean;
+  bricks?: readonly Brick[] | undefined;
+  /** RFC 0019: the platform's alerts, shown under « plateforme » only. */
+  platform?: readonly QueueRow[] | undefined;
+}>();
 const d = messages.dashboard;
 const v = messages.checks.value;
 
@@ -31,7 +37,8 @@ const filter = computed((): TeamFilter => {
   }
   return choice.value.startsWith("team:") ? { kind: "team", team: choice.value.slice("team:".length) } : { kind: "all" };
 });
-const shown = computed(() => filterQueue(props.rows, props.bricks ?? [], filter.value));
+const shown = computed(() => filterQueue(props.rows, props.bricks ?? [], filter.value, props.platform));
+const sev = messages.operations.alerts.severity;
 const counts = computed(() => countLevels(shown.value));
 /** What the filter leaves, said in words when nothing (RFC 0018 §4.5). */
 const empty = computed(() => {
@@ -170,6 +177,38 @@ const empty = computed(() => {
                   :aria-label="d.failingLink(r.f.status, r.f.name)"
                 >{{ messages.build.linkText }}<DotIcon name="out" /></a>
               </td>
+            </template>
+            <template v-else-if="r.kind === 'alert'">
+              <th
+                scope="row"
+                class="name"
+              >
+                <a :href="r.a.kind === 'brick' ? brickHref(r.a.namespace, r.a.name, 'exploitation') : projectHref(r.a.namespace, r.a.name, 'exploitation')">{{ r.a.name }}</a>
+                <span class="sub">{{ d.kind.alert }}</span>
+              </th>
+              <td class="what">
+                <span class="text">{{ d.alertWhat(sev[r.a.alert.severity], r.a.alert.name, r.a.alert.source) }}{{ r.a.alert.stale ? ` ${messages.operations.alerts.stale}` : "" }}</span>
+              </td>
+              <td class="c-act">
+                <a
+                  class="ctl"
+                  :href="r.a.kind === 'brick' ? brickHref(r.a.namespace, r.a.name, 'exploitation') : projectHref(r.a.namespace, r.a.name, 'exploitation')"
+                  :aria-label="d.seeTabLabel(r.a.name)"
+                >{{ d.seeTab }}</a>
+              </td>
+            </template>
+            <template v-else-if="r.kind === 'source'">
+              <th
+                scope="row"
+                class="name"
+              >
+                {{ r.id }}
+                <span class="sub">{{ d.kind.source }}</span>
+              </th>
+              <td class="what">
+                <span class="text">{{ d.sourceWhat }}</span>
+              </td>
+              <td class="c-act" />
             </template>
             <template v-else-if="r.kind === 'brick'">
               <th
