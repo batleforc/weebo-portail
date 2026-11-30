@@ -2,8 +2,8 @@ apiVersion: v2
 name: weebo-portail
 description: Portail de plateforme Weebo et son opérateur de catalogue (RFC 0007).
 type: application
-version: 0.3.0
-appVersion: "0.3.0"
+version: 0.4.0
+appVersion: "0.4.0"
 # ValidatingAdmissionPolicy v1 (catalog-operator-grants, lot 1).
 kubeVersion: ">=1.30.0-0"
 sources:

@@ -2,6 +2,19 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.4.0](https://github.com/batleforc/weebo-portail/compare/8b361e4f0e1b3b45b8f206816ee68edade43024d..v0.4.0) - 2026-11-30
+#### Features
+- (**metrics**) pass and request metrics on a port of their own - ([85f7835](https://github.com/batleforc/weebo-portail/commit/85f78352829e24c12c069d07e26401a1816b5150)) - Max Batleforc, Claude Fable 5.2
+- (**self-service**) paths, one form and one pull request for several offers (RFC 0012 phases 1 and 2) - ([aa034ef](https://github.com/batleforc/weebo-portail/commit/aa034efea4ddc09ef47f65606a2e1800ddbc4cd6)) - Max Batleforc, Claude Fable 5.2
+#### Bug Fixes
+- the twenty findings of the whole-project review - ([56e906a](https://github.com/batleforc/weebo-portail/commit/56e906ab86a80a3601939fc2938cf3553311417c)) - Max Batleforc, Claude Fable 5.2
+#### Documentation
+- (**rfc**) RFC 0012 accepted, the operator's decisions 3 to 7 - ([a1a70d5](https://github.com/batleforc/weebo-portail/commit/a1a70d55ad93e169281387cd7735626fa8dd756c)) - Max Batleforc, Claude Fable 5.2
+- (**rfc**) draft RFC 0012, a path that chains the self-service offers - ([4b2f879](https://github.com/batleforc/weebo-portail/commit/4b2f8795455973b7eb3446bc868e211f86a0e545)) - Max Batleforc, Claude Fable 5.2
+- record RFC 0011 delivered and the faster refresh [skip ci] - ([8b361e4](https://github.com/batleforc/weebo-portail/commit/8b361e4f0e1b3b45b8f206816ee68edade43024d)) - Max Batleforc, Claude Fable 5.2
+
+- - -
+
 ## [v0.3.0](https://github.com/batleforc/weebo-portail/compare/881d3dd6ddabf2adb92544c4b2c6d0a4dcc062f6..v0.3.0) - 2026-11-30
 #### Features
 - (**self-service**) boolean fields, and a name bounded by the team or its prefix (RFC 0011 phase 1) - ([ed30440](https://github.com/batleforc/weebo-portail/commit/ed30440c9efaeff7c28542f2f2a773bcf32603c1)) - Max Batleforc, Claude Fable 5.2
