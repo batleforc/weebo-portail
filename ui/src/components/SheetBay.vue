@@ -20,6 +20,8 @@ const props = defineProps<{
 const t = messages.bay;
 
 const count = (n: number | undefined, more = false): string => (n === undefined ? t.unknown : `${String(n)}${more ? "+" : ""}`);
+/** What a screen reader says for the count: « — » is not a number (RGAA 6.1). */
+const spoken = (n: number | undefined, more = false): string => ` ${n === undefined ? t.unknownSpoken : t.spokenCount(n, more)}`;
 
 function current(target: "home" | "projects" | "bricks" | { team: string } | { todo: string }): "page" | undefined {
   const r = props.route;
@@ -44,46 +46,90 @@ function current(target: "home" | "projects" | "bricks" | { team: string } | { t
     class="bay"
     :aria-label="t.label"
   >
+    <!-- Groups are not headings: the bay precedes the page's h1 (RGAA 9.1). -->
     <template v-if="dashboard">
-      <h2>{{ t.view }}</h2>
-      <a
-        href="#/"
-        :aria-current="current('home')"
-      ><span class="n">{{ t.home }}</span></a>
+      <p
+        id="bay-view"
+        class="grp"
+      >
+        {{ t.view }}
+      </p>
+      <ul aria-labelledby="bay-view">
+        <li>
+          <a
+            href="#/"
+            :aria-current="current('home')"
+          ><span class="n">{{ t.home }}</span></a>
+        </li>
+      </ul>
     </template>
-    <h2>{{ t.catalogue }}</h2>
-    <a
-      :href="projectsHref()"
-      :aria-current="current('projects')"
-    ><span class="n">{{ t.projects }}</span><span class="ct">{{ count(projects) }}</span></a>
-    <a
-      href="#/briques"
-      :aria-current="current('bricks')"
-    ><span class="n">{{ t.bricks }}</span><span class="ct">{{ count(bricks, bricksMore) }}</span></a>
-    <a
-      v-if="dashboard"
-      href="#/"
-    ><span class="n">{{ t.workspaces }}</span><span class="ct">{{ count(workspaces) }}</span></a>
+    <p
+      id="bay-catalogue"
+      class="grp"
+    >
+      {{ t.catalogue }}
+    </p>
+    <ul aria-labelledby="bay-catalogue">
+      <li>
+        <a
+          :href="projectsHref()"
+          :aria-current="current('projects')"
+        ><span class="n">{{ t.projects }}</span><span
+          class="ct"
+          aria-hidden="true"
+        >{{ count(projects) }}</span><span class="visually-hidden">{{ spoken(projects) }}</span></a>
+      </li>
+      <li>
+        <a
+          href="#/briques"
+          :aria-current="current('bricks')"
+        ><span class="n">{{ t.bricks }}</span><span
+          class="ct"
+          aria-hidden="true"
+        >{{ count(bricks, bricksMore) }}</span><span class="visually-hidden">{{ spoken(bricks, bricksMore) }}</span></a>
+      </li>
+      <li v-if="dashboard">
+        <a href="#/"><span class="n">{{ t.workspaces }}</span><span
+          class="ct"
+          aria-hidden="true"
+        >{{ count(workspaces) }}</span><span class="visually-hidden">{{ spoken(workspaces) }}</span></a>
+      </li>
+    </ul>
     <template
       v-for="g in teams"
       :key="g.team"
     >
-      <h2>{{ t.team(g.team) }}</h2>
-      <a
-        :href="projectsHref(g.team)"
-        :aria-current="current({ team: g.team })"
-      ><span class="n">{{ t.projects }}</span><span class="ct">{{ count(g.count) }}</span></a>
-      <a
-        :href="todoHref(g.team)"
-        :aria-current="current({ todo: g.team })"
-      ><span class="n">{{ t.todo }}</span></a>
+      <p
+        :id="`bay-team-${g.team}`"
+        class="grp"
+      >
+        {{ t.team(g.team) }}
+      </p>
+      <ul :aria-labelledby="`bay-team-${g.team}`">
+        <li>
+          <a
+            :href="projectsHref(g.team)"
+            :aria-current="current({ team: g.team })"
+          ><span class="n">{{ t.projects }}<span class="visually-hidden"> · {{ t.team(g.team) }}</span></span><span
+            class="ct"
+            aria-hidden="true"
+          >{{ count(g.count) }}</span><span class="visually-hidden">{{ spoken(g.count) }}</span></a>
+        </li>
+        <li>
+          <a
+            :href="todoHref(g.team)"
+            :aria-current="current({ todo: g.team })"
+          ><span class="n">{{ t.todo }}<span class="visually-hidden"> · {{ t.team(g.team) }}</span></span></a>
+        </li>
+      </ul>
     </template>
   </nav>
 </template>
 
 <style scoped>
 .bay { flex: 1 1 232px; max-width: 100%; border-right: 1px solid var(--rule-soft); padding-bottom: var(--s5); }
-h2 {
+ul { list-style: none; margin: 0; padding: 0; }
+.grp {
   font-size: var(--t-meta);
   font-weight: 400;
   letter-spacing: 0.14em;
@@ -106,8 +152,10 @@ a:hover { color: var(--ink); }
 a[aria-current] { color: var(--ink); background: var(--ground-raised); border-left-color: var(--accent); }
 a[aria-current] .n { color: var(--accent); }
 @media (max-width: 900px) {
-  .bay { display: flex; align-items: baseline; overflow-x: auto; border-right: 0; border-bottom: 1px dashed var(--rule-soft); padding-bottom: 0; }
-  h2 { padding: var(--s2) var(--s2) var(--s2) var(--s4); white-space: nowrap; }
+  .bay { display: flex; align-items: baseline; overflow-x: auto; border-right: 0; border-bottom: 1px dashed var(--rule-soft); padding-block: 4px 0; }
+  .bay ul { display: flex; }
+  a { outline-offset: -2px; }
+  .grp { padding: var(--s2) var(--s2) var(--s2) var(--s4); white-space: nowrap; }
   a { padding: var(--s2) var(--s3); white-space: nowrap; border-left: 0; border-bottom: 2px solid transparent; }
   a[aria-current] { border-bottom-color: var(--accent); }
   .ct { margin-left: 0; }

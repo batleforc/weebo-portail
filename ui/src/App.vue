@@ -67,6 +67,7 @@ const bayProjects = ref<ProjectSummary[]>();
 const bayBricks = ref<number>();
 const bayBricksMore = ref(false);
 const bayWorkspaces = ref<number>();
+const bayTeams = computed(() => teamsOf(bayProjects.value ?? []));
 
 /** Every collection but the one the current page reads itself; a failure leaves its count unknown. */
 async function loadCollections(): Promise<void> {
@@ -106,7 +107,8 @@ async function loadDaily(): Promise<void> {
 /** « Aller à… »: everything this viewer can read, read once on first focus. */
 async function commandEntries(): Promise<Entry[]> {
   const [ps, bs, ws] = await Promise.all([
-    fetchProjects(),
+    // Already read for the bay: not read again.
+    bayProjects.value !== undefined ? Promise.resolve({ ok: true as const, value: { items: bayProjects.value } }) : fetchProjects(),
     fetchBricks(),
     // Already read by the home page: not read again.
     workspaces.value !== undefined
@@ -156,7 +158,7 @@ const pageTitle = computed(() => {
     case "brick":
       return `${brick.value?.brick.title ?? route.value.name} — ${m.tabs[route.value.tab]}`;
     case "projects":
-      return m.projects.title;
+      return route.value.team === undefined ? m.projects.title : `${m.projects.title} · ${m.bay.team(route.value.team)}`;
     case "project":
       return `${project.value?.title ?? route.value.name} — ${m.tabs[route.value.tab]}`;
     case "todo":
@@ -496,7 +498,7 @@ onBeforeUnmount(() => {
       :bricks="bayBricks"
       :bricks-more="bayBricksMore"
       :workspaces="bayWorkspaces"
-      :teams="teamsOf(bayProjects ?? [])"
+      :teams="bayTeams"
     />
     <main
       id="main"

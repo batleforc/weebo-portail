@@ -7,6 +7,9 @@
 *, *::before, *::after { box-sizing: border-box; }
 
 html { color-scheme: dark light; }
+/* A forced theme also sets the browser's own colours (placeholders, scrollbars). */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 
 body {
   margin: 0;

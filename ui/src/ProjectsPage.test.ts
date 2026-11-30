@@ -119,12 +119,15 @@ test("RFC 0013: a row says Code, Build and Déploiement; the list filters, and s
   expect(row?.text()).toContain("3f9c2a1");
   // Nothing judged, or a Build the viewer does not read: a dash with its words.
   const quiet = wrapper.findAll("tbody tr:not(.grp)").find((r) => r.text().includes("quiet"));
-  expect(quiet?.findAll("td.c-mark").map((c) => c.text())).toEqual(["—", "—", "Sain"]);
-  expect(quiet?.get(".none").attributes("aria-label")).toBe("non jugé, ou non lisible pour vous");
+  expect(quiet?.findAll("td.c-mark .none [aria-hidden='true']").map((c) => c.text())).toEqual(["—", "—"]);
+  expect(quiet?.get(".none .visually-hidden").text()).toBe("non jugé, ou non lisible pour vous");
+  expect(quiet?.findAll("td.c-mark")[2]?.text()).toBe("Sain");
 
   await wrapper.get("input[type='search']").setValue("IMAGE");
   expect(wrapper.findAll("tbody tr:not(.grp)")).toHaveLength(1);
   expect(wrapper.get("caption").text()).toContain("1 sur 3 projets");
+  // The count is said to a screen reader too, from a region always present.
+  expect(wrapper.get(".bar + p[role='status']").text()).toContain("1 sur 3 projets");
   const [all, action, ok] = wrapper.findAll(".seg button");
   await wrapper.get("input[type='search']").setValue("");
   await ok?.trigger("click");
@@ -136,8 +139,8 @@ test("RFC 0013: a row says Code, Build and Déploiement; the list filters, and s
 
   await wrapper.get("input[type='search']").setValue("xyz");
   expect(wrapper.find("table").exists()).toBe(false);
-  expect(wrapper.get("[role='status'].panel").text()).toContain("Aucun projet ne correspond à ce filtre.");
-  await wrapper.get("[role='status'].panel button").trigger("click");
+  expect(wrapper.get(".panel").text()).toContain("Aucun projet ne correspond à ce filtre.");
+  await wrapper.get(".panel button").trigger("click");
   expect(wrapper.findAll("tbody tr:not(.grp)")).toHaveLength(3);
 });
 
@@ -146,8 +149,9 @@ test("RFC 0013: the bay counts each collection, lists the viewer's teams, and a 
   api.fetchBricks.mockResolvedValue({ ok: true, value: { items: [], next: null, catalog: { stale: false, updatedAt: null } } });
   const wrapper = await at("#/projets");
   const bay = wrapper.get("nav[aria-label='Mes collections']");
-  expect(bay.findAll("a").map((a) => a.text())).toEqual(["Projets3", "Briques0", "Projets2", "À faire de la team"]);
-  expect(bay.findAll("h2").map((h) => h.text())).toEqual(["Catalogue", "Team weebo"]);
+  expect(bay.findAll("a").map((a) => a.text())).toEqual(["Projets3 3", "Briques0 0", "Projets · Team weebo2 2", "À faire de la team · Team weebo"]);
+  expect(bay.findAll("p.grp").map((h) => h.text())).toEqual(["Catalogue", "Team weebo"]);
+  expect(bay.find("h2").exists()).toBe(false);
   expect(bay.get("[aria-current='page']").attributes("href")).toBe("#/projets");
   expect(api.fetchProjects).toHaveBeenCalledTimes(1);
 
@@ -164,7 +168,17 @@ test("RFC 0013: a collection that cannot be read has no count, never a zero", as
   api.fetchProjects.mockResolvedValue(page([summary("weebodevimage")]));
   api.fetchBricks.mockResolvedValue({ ok: false, failure: "unavailable" });
   const wrapper = await at("#/projets");
-  expect(wrapper.get("nav[aria-label='Mes collections']").text()).toContain("Briques—");
+  expect(wrapper.get("nav[aria-label='Mes collections']").text()).toContain("Briques— nombre inconnu");
+});
+
+test("RFC 0013 T3: a hostile description is text in the row, never markup", async () => {
+  const evil = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
+  api.fetchProjects.mockResolvedValue(page([summary("weebodevimage", { description: evil })]));
+  const wrapper = await at("#/projets");
+  const row = wrapper.get("tbody tr:not(.grp)");
+  expect(row.text()).toContain(evil);
+  expect(row.find("img").exists()).toBe(false);
+  expect(row.find("script").exists()).toBe(false);
 });
 
 test("an empty projects page says why", async () => {

@@ -63,9 +63,18 @@ design. Les maquettes validées sont dans `docs/rfc/assets/0013-*.html`.
   bande d'état à cinq cases **toutes chargées à l'ouverture**, colonne
   « objets liés » construite avec ses cinq emplacements (team, workspaces,
   utilise, utilisé par, liens), un emplacement vide n'étant pas affiché.
-- Non fait en phase 1 : thème sombre et lecteur d'écran non vérifiés ;
-  revues accessibilité et écoconception du diff UI non lancées ; pas de
-  test dédié pour une description hostile (T3).
+- Fin de phase 1 (faite) : thème sombre vérifié en capture ; test T3 ;
+  revues accessibilité et écoconception passées, leurs constats majeurs
+  corrigés (région `status` permanente du filtre, compte inconnu et « non
+  jugé » dits au lecteur d'écran, baie en listes sans `h2`, placeholder
+  contrasté, `color-scheme` suivant le thème forcé, titre par team).
+- Reste de ces revues, pour la phase 2 : la baie lit des listes entières
+  pour n'en garder que des comptes (un `GET /api/v1/counts` à envisager,
+  c'est le seul constat qui pèse sur l'apiserver) ; la liste envoie
+  `reason`/`message` de chaque contrôle sans les afficher (à garder si
+  « Ce qui bloque » en a besoin) ; marques recalculées à chaque frappe
+  (négligeable sous 200 projets). Jamais essayé avec un vrai lecteur
+  d'écran.
 
 Un commit signé par phase ; pousser quand l'exploitant le dit.
 

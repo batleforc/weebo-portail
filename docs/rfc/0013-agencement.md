@@ -514,7 +514,7 @@ par dimension, filtre, tri, groupes, teams de la baie) ; `SheetBay.vue` ;
 | --- | --- |
 | T1, T4 | `projects.rs` `each_viewer_sees_what_the_apiserver_grants_them` (inchangé : une autre team n'est ni rendue ni comptée) ; `catalogue.test.ts` (la baie ne compte ni partages ni copies publiques comme teams) |
 | T2 | `projects.rs` (ni `ci` ni `lint` dans les contrôles d'une ligne) ; `catalogue.test.ts` (le Build ne se lit jamais dans les contrôles du projet) |
-| T3 | la description est rendue par interpolation Vue ; pas de test dédié, à écrire en phase 2 |
+| T3 | `ProjectsPage.test.ts` « a hostile description is text in the row, never markup » (ni `<img>` ni `<script>` dans la ligne) |
 
 **§4.5** : comparé au rendu réel par captures (Chrome sans tête, 1440 et
 420 px, thème clair, données factices). Le catalogue correspond à la

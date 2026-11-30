@@ -59,7 +59,7 @@ function clear(): void {
 <template>
   <div class="bar">
     <label class="find">
-      <span class="meta">{{ t.filter }}</span>
+      <span class="meta">{{ t.filter }}<span class="visually-hidden"> ({{ t.filterHint }})</span></span>
       <input
         v-model="text"
         type="search"
@@ -71,7 +71,7 @@ function clear(): void {
     <div
       class="seg"
       role="group"
-      :aria-label="t.colState"
+      :aria-label="t.stateGroup"
     >
       <button
         v-for="s in STATES"
@@ -91,10 +91,16 @@ function clear(): void {
       </select>
     </label>
   </div>
+  <!-- Always in the page, so a change of count is announced (RGAA 7.5). -->
+  <p
+    class="visually-hidden"
+    role="status"
+  >
+    {{ shown === 0 ? t.noMatch : t.caption(shown, inTeam.length, sort === "state") }}
+  </p>
   <div
     v-if="shown === 0"
     class="panel"
-    role="status"
   >
     <p>{{ t.noMatch }}</p>
     <button
@@ -211,8 +217,7 @@ function clear(): void {
             <span
               v-else
               class="none"
-              :aria-label="t.notJudged"
-            >—</span>
+            ><span aria-hidden="true">—</span><span class="visually-hidden">{{ t.notJudged }}</span></span>
           </td>
           <td class="c-drop">
             {{ p.forges.join(" ") }}
@@ -247,6 +252,7 @@ function clear(): void {
   font-size: var(--t-row);
   padding: var(--s3) 0;
 }
+.find input::placeholder { color: var(--ink-dim); opacity: 1; }
 .seg { display: flex; border: 1px solid var(--rule-strong); }
 .seg button {
   flex: 1;
