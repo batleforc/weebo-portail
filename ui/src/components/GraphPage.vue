@@ -1,20 +1,18 @@
 <script setup lang="ts">
-// The Graphe page (RFC 0014 §4.2, §5.3): the projects the viewer reads,
-// their declared relations (solid) and the links the cluster knows (dashed),
-// drawn in SVG from left to right, and the same relations as a table. The
-// table is the complete representation (RGAA): past 150 nodes it is the
-// only one. The view and the team are in the address. Every name is text,
-// never markup (T7); every href comes from a listed project or brick.
-import { computed, ref } from "vue";
+// The Graphe overview (RFC 0015 §4.2): one node per team or system, the
+// bricks they touch, and links that count the relations they sum up; its
+// size follows the number of groups, never the number of projects. A group
+// opens its Tableau view, a brick its centred view. The Tableau view is the
+// complete representation (RGAA). Names are text, never markup (T7); every
+// href comes from a listed project or brick, or from `route.ts`.
+import { computed } from "vue";
 import type { Brick, ProjectSummary } from "../client";
-import { type SortKey, type StateFilter, listOf } from "../catalogue";
-import { type GraphNode, MAX_DRAWN, type Row, type State, graphOf, projectLabel, rowAction, rowRank, rowsOf } from "../graph";
+import { type GroupNode, overview, projectLabel, relationWord, rowsOf, stateWord, touchesGroup } from "../graph";
 import { layout } from "../layout";
 import { messages } from "../messages";
-import { type Edge, declared, resolve } from "../relations";
-import { type GraphView, graphHref } from "../route";
-import ListTools from "./ListTools.vue";
-import StateMatrix from "./StateMatrix.vue";
+import { resolve } from "../relations";
+import { type GraphBy, type GraphView, graphHref } from "../route";
+import RelationsTable from "./RelationsTable.vue";
 
 const props = defineProps<{
   projects: readonly ProjectSummary[];
@@ -23,102 +21,71 @@ const props = defineProps<{
   truncated: boolean;
   bricksUnread: boolean;
   view: GraphView;
-  team?: string | undefined;
-  teams: readonly string[];
+  by: GraphBy;
+  /** The Tableau view of one group. */
+  group?: string | undefined;
 }>();
 const t = messages.graph;
 
 const edges = computed(() => resolve(props.projects, props.bricks));
-const graph = computed(() => graphOf(props.projects, edges.value, props.team));
-const tooBig = computed(() => graph.value.nodes.length > MAX_DRAWN);
-const drawn = computed(() => props.view === "graph" && !tooBig.value);
+const ov = computed(() => overview(props.projects, edges.value, props.by));
+const groups = computed(() => ov.value.nodes.filter((n) => n.nature === "group").length);
+const rows = computed(() => {
+  const g = props.group;
+  return rowsOf(edges.value, g === undefined ? undefined : (e) => touchesGroup(e, props.by, g));
+});
+const unresolved = computed(() => edges.value.filter((e) => e.target.kind === "unresolved"));
 
-const counts = computed(() => ({
-  projects: graph.value.nodes.filter((n) => n.nature === "project").length,
-  bricks: graph.value.nodes.filter((n) => n.nature !== "project").length,
-}));
-
-/** `À faire` in pattern, word and hue, as the catalogue's rows (Three Channel). */
-const KIND: Record<State, "attention" | "stale" | "ok" | undefined> = { todo: "attention", refused: "attention", watch: "stale", ok: "ok", none: undefined };
-
-function stateWord(n: GraphNode): string {
-  return (n.nature === "project" ? t.states : t.brickStates)[n.state];
+function label(n: GroupNode): string {
+  return n.nature === "group" && n.label === "" ? t.noGroup[props.by] : n.label;
 }
 
-function relationWord(e: Edge): string {
-  return e.type === "consumesApi" && e.api !== undefined ? t.consumesApi(e.api) : t.relation[e.type];
+function detail(n: GroupNode): string {
+  return n.nature === "group" ? `${t.groupDetail(n.projects, n.internal)} · ${t.groupAction(n.action)}` : `${t.nature[n.nature]} · ${stateWord(n)}`;
 }
 
-// The drawing: fixed boxes on a grid of ranks.
-const W = 200;
-const H = 44;
-const GAP_X = 96;
-const GAP_Y = 36;
+// The drawing: groups and bricks in ranks (`layout.ts`), fixed boxes.
+const W = 220;
+const H = 56;
+const GAP_X = 120;
+const GAP_Y = 32;
 const PAD = 24;
 
 const picture = computed(() => {
-  const g = graph.value;
+  const o = ov.value;
   const placed = layout(
-    g.nodes.length,
-    g.links.map((l) => ({ from: l.from, to: l.to })),
+    o.nodes.length,
+    o.links.map((l) => ({ from: l.from, to: l.to })),
   );
   const x = (i: number): number => PAD + (placed.rank[i] ?? 0) * (W + GAP_X);
   const y = (i: number): number => PAD + (placed.order[i] ?? 0) * (H + GAP_Y);
-  const rows = placed.order.reduce((m, o) => Math.max(m, o + 1), 0);
-  // Tab order follows the ranks, then the rows (§6.P.7).
-  const nodes = g.nodes
-    .map((n, i) => ({ n, i, x: x(i), y: y(i) }))
-    .sort((a, b) => (placed.rank[a.i] ?? 0) - (placed.rank[b.i] ?? 0) || (placed.order[a.i] ?? 0) - (placed.order[b.i] ?? 0));
-  // `layout` drops self-loops only; the others keep their input order.
-  const kept = g.links.filter((l) => l.from !== l.to);
-  const links = placed.edges.map((e, k) => {
-    const link = kept[k];
-    const [a, b] = e.reversed ? [e.to, e.from] : [e.from, e.to];
-    const x1 = x(a) + W;
-    const y1 = y(a) + H / 2;
-    const x2 = x(b);
-    const y2 = y(b) + H / 2;
-    return {
-      d: `M${String(x1)},${String(y1)} L${String(x2)},${String(y2)}`,
-      known: link === undefined || !declared(link.edge) || e.reversed,
-      reversed: e.reversed,
-      label: link === undefined ? "" : relationWord(link.edge),
-      lx: (x1 + x2) / 2,
-      ly: (y1 + y2) / 2 - 6,
-    };
-  });
+  const rowCount = placed.order.reduce((m, r) => Math.max(m, r + 1), 0);
+  const kept = o.links.filter((l) => l.from !== l.to);
   return {
     width: PAD * 2 + placed.ranks * W + Math.max(0, placed.ranks - 1) * GAP_X,
-    height: PAD * 2 + rows * H + Math.max(0, rows - 1) * GAP_Y,
-    nodes,
-    links,
+    height: PAD * 2 + rowCount * H + Math.max(0, rowCount - 1) * GAP_Y,
+    // Tab order follows the ranks, then the rows.
+    nodes: o.nodes
+      .map((n, i) => ({ n, x: x(i), y: y(i), rank: placed.rank[i] ?? 0, order: placed.order[i] ?? 0 }))
+      .sort((a, b) => a.rank - b.rank || a.order - b.order),
+    links: placed.edges.map((e, k) => {
+      const link = kept[k];
+      const [a, b] = e.reversed ? [e.to, e.from] : [e.from, e.to];
+      const x1 = x(a) + W;
+      const y1 = y(a) + H / 2;
+      const x2 = x(b);
+      const y2 = y(b) + H / 2;
+      return { d: `M${String(x1)},${String(y1)} L${String(x2)},${String(y2)}`, known: link?.declared !== true, reversed: e.reversed, count: link?.count ?? 0, lx: (x1 + x2) / 2, ly: (y1 + y2) / 2 - 6 };
+    }),
   };
 });
 
-// The Tableau view: the same edges, with the catalogue's tools.
-const text = ref("");
-const state = ref<StateFilter>("all");
-const sort = ref<SortKey>("state");
-const rows = computed(() => rowsOf(edges.value, props.team));
-const target = (r: Row): string => r.to?.label ?? (r.edge.target.kind === "unresolved" ? r.edge.target.written : "");
-const shown = computed(() =>
-  listOf(rows.value, { text: text.value, state: state.value, sort: sort.value }, {
-    words: (r) => [r.from.label, relationWord(r.edge), target(r)],
-    action: rowAction,
-    name: (r) => r.from.label,
-    rank: rowRank,
-  }),
-);
-const unresolvedCount = computed(() => rows.value.filter((r) => r.to === undefined).length);
-const caption = computed(() => t.caption(shown.value.length, rows.value.length, unresolvedCount.value, sort.value === "state"));
-
-function go(view: GraphView, team?: string): void {
-  window.location.hash = graphHref(view, team);
+function go(view: GraphView, by: GraphBy = props.by): void {
+  window.location.hash = graphHref(view, by, view === "table" ? props.group : undefined);
 }
 
-function pickTeam(event: Event): void {
-  const v = event.target instanceof HTMLSelectElement ? event.target.value : "";
-  go(props.view, v === "" ? undefined : v);
+function pickBy(event: Event): void {
+  go(props.view, event.target instanceof HTMLSelectElement && event.target.value === "system" ? "system" : "team");
 }
 </script>
 
@@ -134,35 +101,32 @@ function pickTeam(event: Event): void {
         :key="v"
         type="button"
         :aria-pressed="view === v"
-        @click="go(v, team)"
+        @click="go(v)"
       >
         {{ t.views[v] }}
       </button>
     </div>
-    <label class="team">
-      <span class="meta">{{ t.team }}</span>
+    <label class="pick">
+      <span class="meta">{{ t.by }}</span>
       <select
-        :value="team ?? ''"
-        @change="pickTeam"
+        :value="by"
+        @change="pickBy"
       >
-        <option value="">{{ t.allTeams }}</option>
         <option
-          v-for="x in teams"
-          :key="x"
-          :value="x"
-        >{{ x }}</option>
+          v-for="b in (['team', 'system'] as const)"
+          :key="b"
+          :value="b"
+        >{{ t.byOptions[b] }}</option>
       </select>
     </label>
   </div>
 
-  <!-- Said again on a change of team, the drawing being silent (RGAA 7.5). -->
+  <!-- Said again on a change of grouping, the drawing being silent (RGAA 7.5). -->
   <p
     class="meta"
     role="status"
   >
-    {{ t.summary(counts.projects, counts.bricks, graph.links.length + graph.unresolved.length, graph.unresolved.length) }}<template v-if="graph.alone > 0">
-      · {{ t.alone(graph.alone) }}
-    </template>
+    {{ t.overviewSummary(groups, ov.nodes.length - groups, ov.relations, ov.unresolved) }}
   </p>
   <p
     v-if="truncated"
@@ -178,14 +142,14 @@ function pickTeam(event: Event): void {
   </p>
 
   <div
-    v-if="rows.length === 0"
+    v-if="edges.length === 0"
     class="panel"
   >
     <p>{{ t.empty }}</p>
     <p>{{ t.emptyHint }}</p>
   </div>
 
-  <template v-else-if="drawn">
+  <template v-else-if="view === 'graph'">
     <div class="graph">
       <svg
         :viewBox="`0 0 ${picture.width} ${picture.height}`"
@@ -211,7 +175,7 @@ function pickTeam(event: Event): void {
             />
           </marker>
         </defs>
-        <!-- The table says every edge in words: the strokes are decoration to a screen reader. -->
+        <!-- The table says every relation in words: the strokes are decoration to a screen reader. -->
         <g aria-hidden="true">
           <template
             v-for="(l, k) in picture.links"
@@ -225,11 +189,11 @@ function pickTeam(event: Event): void {
               :marker-start="l.reversed ? 'url(#arrow)' : undefined"
             />
             <text
-              class="lbl"
+              class="lbl count"
               :x="l.lx"
               :y="l.ly"
               text-anchor="middle"
-            >{{ l.label }}</text>
+            >{{ l.count }}</text>
           </template>
         </g>
         <a
@@ -239,7 +203,7 @@ function pickTeam(event: Event): void {
           :class="[p.n.nature, p.n.state]"
           :href="p.n.href"
           :role="p.n.href ? undefined : 'img'"
-          :aria-label="t.nodeLabel(p.n.label, t.nature[p.n.nature], stateWord(p.n))"
+          :aria-label="t.nodeLabel(label(p.n), t.nature[p.n.nature], detail(p.n), p.n.href ? (p.n.nature === 'group' ? t.openTable : t.recentre) : undefined)"
         >
           <rect
             :x="p.x"
@@ -249,23 +213,23 @@ function pickTeam(event: Event): void {
           />
           <text
             :x="p.x + 12"
-            :y="p.y + 19"
-          >{{ p.n.label.length > 24 ? `${p.n.label.slice(0, 23)}…` : p.n.label }}</text>
+            :y="p.y + 20"
+          >{{ label(p.n).length > 26 ? `${label(p.n).slice(0, 25)}…` : label(p.n) }}</text>
           <text
             class="lbl"
             :x="p.x + 12"
-            :y="p.y + 35"
-          >{{ t.nature[p.n.nature] }} · {{ stateWord(p.n) }}</text>
+            :y="p.y + 40"
+          >{{ detail(p.n) }}</text>
         </a>
       </svg>
     </div>
-    <template v-if="graph.unresolved.length > 0">
+    <template v-if="unresolved.length > 0">
       <p class="meta">
-        {{ t.unresolvedTitle(graph.unresolved.length) }}
+        {{ t.unresolvedTitle(unresolved.length) }}
       </p>
       <ul class="unres">
         <li
-          v-for="(e, k) in graph.unresolved"
+          v-for="(e, k) in unresolved"
           :key="k"
         >
           {{ projectLabel(e.from) }} → <code>{{ e.target.kind === 'unresolved' ? e.target.written : '' }}</code> · {{ relationWord(e) }} · <span class="off">{{ t.unresolved }}</span>
@@ -274,84 +238,18 @@ function pickTeam(event: Event): void {
       </ul>
     </template>
     <p class="note">
-      {{ t.legend }}
+      {{ t.overviewLegend }} {{ t.legend }}
     </p>
   </template>
 
   <template v-else>
     <p
-      v-if="view === 'graph' && tooBig"
-      class="panel"
+      v-if="group !== undefined"
+      class="meta"
     >
-      {{ t.tooBig(graph.nodes.length) }}
+      {{ t.groupFilter(group) }} · <a :href="graphHref('table', by)">{{ t.toOverview }}</a>
     </p>
-    <ListTools
-      v-model:text="text"
-      v-model:state="state"
-      v-model:sort="sort"
-      :hint="t.filterHint"
-      :said="caption"
-      :shown="shown.length"
-      :no-match="t.noMatch"
-    />
-    <div
-      v-if="shown.length > 0"
-      class="table-wrap"
-    >
-      <table>
-        <caption>{{ caption }}</caption>
-        <thead>
-          <tr>
-            <th scope="col">
-              {{ t.cols.from }}
-            </th>
-            <th scope="col">
-              {{ t.cols.relation }}
-            </th>
-            <th scope="col">
-              {{ t.cols.to }}
-            </th>
-            <th scope="col">
-              {{ t.cols.state }}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="(r, k) in shown"
-            :key="k"
-          >
-            <th scope="row">
-              <a :href="r.from.href">{{ r.from.label }}</a>
-            </th>
-            <td>{{ relationWord(r.edge) }}</td>
-            <td>
-              <a
-                v-if="r.to?.href"
-                :href="r.to.href"
-              >{{ r.to.label }}</a>
-              <template v-else>
-                {{ target(r) }}
-              </template>
-            </td>
-            <td>
-              <span
-                v-if="r.to === undefined"
-                class="off"
-              >{{ t.unresolved }}</span>
-              <StateMatrix
-                v-else-if="KIND[r.to.state]"
-                :kind="KIND[r.to.state] ?? 'ok'"
-                :word="stateWord(r.to)"
-              />
-              <template v-else>
-                {{ stateWord(r.to) }}
-              </template>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <RelationsTable :rows="rows" />
   </template>
 </template>
 
@@ -372,8 +270,8 @@ function pickTeam(event: Event): void {
 }
 .seg button:last-child { border-right: 0; }
 .seg button[aria-pressed="true"] { background: var(--ink); color: var(--ground); font-weight: 700; }
-.team { display: flex; align-items: center; gap: var(--s3); }
-.team select {
+.pick { display: flex; align-items: center; gap: var(--s3); }
+.pick select {
   background: var(--ground);
   color: var(--ink);
   font-family: var(--face-text);
@@ -387,6 +285,7 @@ function pickTeam(event: Event): void {
 .graph svg { display: block; }
 .graph text { font-family: var(--face-text); font-size: 13px; fill: var(--ink); }
 .graph .lbl { font-size: 12px; fill: var(--ink-dim); letter-spacing: 0.04em; }
+.graph .count { fill: var(--ink); font-weight: 700; }
 .graph .n rect { fill: var(--ground); stroke: var(--rule-strong); }
 .graph a:focus-visible rect, .graph a:hover rect { stroke: var(--accent); stroke-width: 2; }
 .graph .n.todo rect, .graph .n.refused rect { stroke: var(--accent); }
@@ -400,24 +299,4 @@ function pickTeam(event: Event): void {
 .unres .help { display: block; font-size: var(--t-meta); color: var(--ink-dim); }
 .off { color: var(--copper); }
 .note { max-width: 72ch; color: var(--ink-dim); font-size: var(--t-meta); margin: var(--s5) 0 0; padding-top: var(--s3); border-top: 1px dashed var(--rule-soft); }
-.table-wrap { overflow-x: auto; overscroll-behavior-x: contain; max-width: 100%; }
-table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: var(--t-row); }
-caption { text-align: left; color: var(--ink-dim); font-size: var(--t-body); padding-bottom: var(--s3); }
-thead th {
-  font-size: var(--t-meta);
-  font-weight: 400;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--ink-dim);
-  text-align: left;
-  padding: 0 var(--s3) var(--s2) 0;
-  border-bottom: 1px solid var(--rule-strong);
-}
-tbody th, tbody td {
-  text-align: left;
-  font-weight: 400;
-  padding: var(--s3) var(--s3) var(--s3) 0;
-  border-bottom: 1px dashed var(--rule-soft);
-  overflow-wrap: anywhere;
-}
 </style>

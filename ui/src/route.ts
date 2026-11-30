@@ -8,7 +8,9 @@
 //   #/projets[?team=<team>]                   → the projects, those of one team (RFC 0013)
 //   #/projets/<namespace>/<name>[/<tab>]      → one project, its tab
 //   #/briques/<namespace>/<name>[/build|/exploitation] → one brick, its tab
-//   #/graphe[?vue=tableau][&team=<team>]       → the relations, drawn or as a table (RFC 0014)
+//   #/graphe[?par=system][&groupe=<g>][&vue=tableau] → the overview, one node per team or system (RFC 0015)
+//   #/graphe/<namespace>/<name>[?profondeur=2][&vue=tableau] → centred on a project
+//   #/graphe/briques/<namespace>/<name>[…]     → centred on a brick
 //   #/teams/<team>/a-faire                    → what a team has to do
 //   #/self-service[/<offer>]                  → the offers, one offer's form (RFC 0010)
 //   #/me                                      → my account: the token and the apiserver's view of it
@@ -17,6 +19,7 @@
 export type Tab = "code" | "build" | "interfaces" | "deploiement" | "exploitation";
 export type BrickTab = "deploiement" | "build" | "exploitation";
 export type GraphView = "graph" | "table";
+export type GraphBy = "team" | "system";
 
 const TABS: readonly string[] = ["code", "build", "interfaces", "deploiement", "exploitation"];
 
@@ -29,7 +32,8 @@ export type Route =
   | { page: "projects"; team?: string | undefined }
   | { page: "project"; namespace: string; name: string; tab: Tab }
   | { page: "todo"; team: string }
-  | { page: "graph"; view: GraphView; team?: string | undefined }
+  | { page: "graph"; view: GraphView; by: GraphBy; group?: string | undefined }
+  | { page: "egoGraph"; kind: "project" | "brick"; namespace: string; name: string; depth: 1 | 2; view: GraphView }
   | { page: "selfService"; offer?: string | undefined }
   | { page: "me" };
 
@@ -59,10 +63,20 @@ export function parseRoute(hash: string): Route {
       return { page: "selfService", offer };
     }
   }
-  if (parts[0] === "graphe" && parts.length === 1) {
+  if (parts[0] === "graphe") {
     const q = new URLSearchParams(query);
-    const team = q.get("team");
-    return { page: "graph", view: q.get("vue") === "tableau" ? "table" : "graph", ...(team !== null && TEAM.test(team) ? { team } : {}) };
+    const view: GraphView = q.get("vue") === "tableau" ? "table" : "graph";
+    if (parts.length === 1) {
+      const by: GraphBy = q.get("par") === "system" ? "system" : "team";
+      // `team=` is RFC 0014's filter: a group of the overview by team.
+      const group = q.get("groupe") ?? (by === "team" ? q.get("team") : null);
+      return { page: "graph", view, by, ...(group !== null && group !== "" && group.length <= 253 ? { group } : {}) };
+    }
+    const brick = parts[1] === "briques";
+    const [namespace, name] = brick ? [parts[2], parts[3]] : [parts[1], parts[2]];
+    if (parts.length === (brick ? 4 : 3) && namespace !== undefined && name !== undefined && DNS.test(namespace) && DNS.test(name)) {
+      return { page: "egoGraph", kind: brick ? "brick" : "project", namespace, name, depth: q.get("profondeur") === "2" ? 2 : 1, view };
+    }
   }
   if (parts[0] === "ce-qui-bloque" && parts.length === 1) {
     return { page: "home", at: "bloque" };
@@ -137,14 +151,31 @@ export function blockingHref(): string {
   return "#/ce-qui-bloque";
 }
 
-export function graphHref(view: GraphView = "graph", team?: string): string {
+export function graphHref(view: GraphView = "graph", by: GraphBy = "team", group?: string): string {
   const q = new URLSearchParams();
+  if (by === "system") {
+    q.set("par", "system");
+  }
+  if (group !== undefined && group !== "") {
+    q.set("groupe", group);
+  }
   if (view === "table") {
     q.set("vue", "tableau");
   }
-  if (team !== undefined) {
-    q.set("team", team);
-  }
   const query = q.toString();
   return query === "" ? "#/graphe" : `#/graphe?${query}`;
+}
+
+/** The view centred on a project or a brick (RFC 0015 §4.2). */
+export function egoHref(kind: "project" | "brick", namespace: string, name: string, depth: 1 | 2 = 1, view: GraphView = "graph"): string {
+  const q = new URLSearchParams();
+  if (depth === 2) {
+    q.set("profondeur", "2");
+  }
+  if (view === "table") {
+    q.set("vue", "tableau");
+  }
+  const base = `#/graphe/${kind === "brick" ? "briques/" : ""}${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
+  const query = q.toString();
+  return query === "" ? base : `${base}?${query}`;
 }

@@ -45,20 +45,26 @@ si elle est lisible, sinon vers un nœud au nom de la source. Elles
 apparaissent aussi sous « Utilise » (« déployé par », « a des objets
 dans »).
 
-## Page Graphe (`#/graphe[?vue=tableau][&team=<team>]`)
+## Pages Graphe (RFC 0015)
 
-- `ui/src/graph.ts` choisit les nœuds (projets qui touchent quelque chose,
-  briques et sources touchées), compte les projets sans relation et
-  donne les lignes de la vue Tableau ; le filtre Team garde les nœuds de
-  la team et leurs voisins directs.
-- `ui/src/layout.ts` range (§5.3) : boucles retirées, cycles cassés par un
-  parcours itératif (arête dessinée à l'envers, en pointillé), rangs de
-  Kahn (12 au plus), un passage de barycentre. Testé à 200 nœuds en moins
-  de 100 ms (T10).
-- `GraphPage.vue` dessine en SVG (nœuds = liens nommés, au clavier par
-  rang) et liste les références non résolues ; la vue Tableau est la
-  représentation complète, et la seule au-delà de 150 nœuds. Changer de
-  vue ou de team ne relit rien.
+- **Vue d'ensemble** `#/graphe[?par=system][&groupe=<g>][&vue=tableau]` :
+  un nœud par team (ou par `system`, `ProjectSummary.system`), plus les
+  briques touchées ; une arête par paire et par nature, étiquetée par le
+  nombre de relations résumées ; les relations internes à un groupe sont
+  écrites sur le nœud. Un groupe ouvre son tableau, une brique sa vue
+  centrée. Les projets sans `system` forment le groupe « Sans système ».
+  `?team=` (RFC 0014) reste lu comme un groupe par team.
+- **Vue centrée** `#/graphe/<ns>/<nom>` ou `#/graphe/briques/<ns>/<nom>`,
+  `?profondeur=2` : qui l'utilise à gauche, ce qu'il utilise à droite,
+  `MAX_SIDE = 24` nœuds par colonne puis « et N autres » vers le tableau.
+  Un voisin recentre, le centre ouvre sa fiche ; la fiche mène ici
+  (« Voir le graphe »). Un centre absent ou illisible donne le même panneau,
+  sans requête (T3).
+- `ui/src/graph.ts` (`overview`, `ego`, `rowsOf`) est pur ;
+  `GraphPage.vue`, `EgoGraph.vue` et `RelationsTable.vue` (la vue Tableau,
+  complète) dessinent. `layout.ts` range encore la vue d'ensemble.
+- Passer d'une vue à l'autre ne relit rien ; le focus va au contenu quand
+  le centre change ou que le lien cliqué disparaît.
 
 ## Compatibilité
 

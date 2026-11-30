@@ -18,7 +18,7 @@ import { CODE_CHECKS, INTERFACE_CHECKS, countChecks, phraseOf, sortChecks } from
 import { messages } from "../messages";
 import { mirrorNote, shortCommit, supportNote, versionNote } from "../projects";
 import { type Edge, resolve, usedBy, uses } from "../relations";
-import { brickHref, projectHref, projectsHref, todoHref, type Tab } from "../route";
+import { brickHref, egoHref, projectHref, projectsHref, todoHref, type Tab } from "../route";
 import BuildTab from "./BuildTab.vue";
 import CheckList from "./CheckList.vue";
 import InterfacesTab from "./InterfacesTab.vue";
@@ -612,6 +612,13 @@ function kindLine(p: Project): string {
             :href="todoHref(project.team)"
           >{{ messages.todo.link(project.team) }}</a>
         </div>
+        <!-- RFC 0015 §4.2: the graph centred on this project. -->
+        <p
+          v-if="project.ready === true"
+          class="see-graph"
+        >
+          <a :href="egoHref('project', project.namespace, project.name)">{{ messages.graph.seeGraph }}</a>
+        </p>
         <div
           v-for="slot in slots"
           :key="slot.id"
@@ -750,6 +757,7 @@ h3, h4 {
 .related h4 { margin: 0 0 var(--s2); color: var(--ink); }
 .related .count { color: var(--ink-dim); }
 .uses { list-style: none; margin: 0; padding: 0; }
+.see-graph { margin: 0 0 var(--s3); font-size: var(--t-meta); }
 .uses li { padding: var(--s1) 0; overflow-wrap: anywhere; }
 .uses .nature, .uses .help { display: block; font-size: var(--t-meta); color: var(--ink-dim); }
 @media (max-width: 1024px) {

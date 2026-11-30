@@ -32,13 +32,13 @@ function again(): void {
   }
 }
 
-function current(target: "home" | "blocking" | "graph" | "workspaces" | "projects" | "bricks" | { team: string } | { todo: string }): "page" | undefined {
+function current(target: "home" | "blocking" | "graph" | "workspaces" | "projects" | "bricks" | { team: string } | { todo: string }): "page" | "true" | undefined {
   const r = props.route;
   if (target === "home" || target === "blocking") {
     return r.page === "home" && props.dashboard && (r.at === "bloque") === (target === "blocking") ? "page" : undefined;
   }
   if (target === "graph") {
-    return r.page === "graph" ? "page" : undefined;
+    return r.page === "graph" ? "page" : r.page === "egoGraph" ? "true" : undefined;
   }
   if (target === "workspaces") {
     return r.page === "workspaces" ? "page" : undefined;

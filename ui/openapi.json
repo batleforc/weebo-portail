@@ -2899,6 +2899,13 @@
             "type": "boolean",
             "description": "Read through a share by name, not as a member of the team."
           },
+          "system": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 0015 §4.4: `spec.system` of its descriptor, which the graph's\noverview groups by."
+          },
           "team": {
             "type": [
               "string",

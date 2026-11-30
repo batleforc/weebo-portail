@@ -434,75 +434,81 @@ function graphLists(): void {
   api.fetchBricks.mockResolvedValue({ ok: true, value: { items: [], next: null, catalog: { stale: false, updatedAt: null } } });
 }
 
-test("RFC 0014: the graph draws linked nodes in rank order, as named links, and lists what does not resolve", async () => {
+test("RFC 0015: the overview is one node per team, its relations counted, a group opening its table", async () => {
   graphLists();
   const wrapper = await at("#/graphe");
   expect(wrapper.get("h1").text()).toBe("Graphe");
   expect(wrapper.get("nav[aria-label='Mes collections'] [aria-current='page']").attributes("href")).toBe("#/graphe");
-  expect(wrapper.text()).toContain("3 projets · 1 brique · 4 relations · 1 non résolue · 1 projet sans relation");
-  const svg = wrapper.get("svg[role='group']");
-  expect(svg.get("title").text()).toContain("Graphe des relations");
-  const nodes = svg.findAll("a.n").map((a) => [a.attributes("aria-label"), a.attributes("href")]);
-  // Rank 0 first (the declarers), then what they lead to, ordered by their predecessors.
+  expect(wrapper.findAll("main p[role='status']").some((x) => x.text().includes("2 groupes · 1 brique · 4 relations · 1 non résolue"))).toBe(true);
+  const nodes = wrapper.findAll("svg[role='group'] a.n").map((a) => [a.attributes("aria-label"), a.attributes("href")]);
   expect(nodes).toEqual([
-    ["weebo-si, projet, Non jugé", "#/projets/team-weebo/weebo-si"],
-    ["mobile/app-mobile, projet, Non jugé", "#/projets/team-mobile/app-mobile"],
-    ["Forgejo, brique, À jour", "#/briques/catalog-public/forgejo"],
-    ["weebodevimage, projet, À faire", "#/projets/team-weebo/weebodevimage"],
+    ["mobile, groupe, 1 projet · rien à traiter, ouvrir le tableau", "#/graphe?groupe=mobile&vue=tableau"],
+    ["weebo, groupe, 3 projets · 1 interne · 1 à traiter, ouvrir le tableau", "#/graphe?groupe=weebo&vue=tableau"],
+    ["Forgejo, brique, brique · À jour, recentrer", "#/graphe/briques/catalog-public/forgejo"],
   ]);
-  const unres = wrapper.get("ul.unres").text();
-  expect(unres).toContain("mobile/app-mobile → mobile/app-api · consomme l'API app-api · non résolue");
-  expect(wrapper.find("ul.unres a").exists()).toBe(false);
-  expect(wrapper.findAll("main p[role='status']").some((x) => x.text().includes("4 relations"))).toBe(true);
-  expect(api.fetchBrickPages).toHaveBeenCalled();
+  expect(wrapper.findAll("svg text.count").map((x) => x.text())).toEqual(["1", "1"]);
+  expect(wrapper.get("ul.unres").text()).toContain("mobile/app-mobile → mobile/app-api · consomme l'API app-api · non résolue");
 });
 
-test("hostile_names_are_text_in_the_graph (T7): a name is never markup, in the drawing or the table", async () => {
-  api.fetchProjects.mockResolvedValue(page([summary("a", { relations: [{ type: "dependsOn", kind: "component", team: "x", name: "img.src" }] }), summary("b", { team: evilName, namespace: "team-b", relations: [{ type: "dependsOn", kind: "component", team: "weebo", name: "a" }] })]));
-  api.fetchBrickPages.mockResolvedValue({ ok: true, value: { items: [], more: false } });
-  for (const hash of ["#/graphe", "#/graphe?vue=tableau"]) {
-    const wrapper = await at(hash);
-    expect(wrapper.find("main img").exists()).toBe(false);
-    expect(wrapper.findAll("[onerror]")).toHaveLength(0);
-    expect(wrapper.text()).toContain(evilName);
-  }
-});
-
-test("RFC 0014: the Tableau view is one row per relation with the list tools, the unresolved said in words", async () => {
+test("RFC 0015: a group's table lists its relations only, with the way back", async () => {
   graphLists();
-  const wrapper = await at("#/graphe?vue=tableau");
+  const wrapper = await at("#/graphe?groupe=mobile&vue=tableau");
   expect(wrapper.find("svg[role='group']").exists()).toBe(false);
-  expect(wrapper.get("[aria-label='Vue du graphe'] [aria-pressed='true']").text()).toBe("Tableau");
-  expect(wrapper.get("caption").text()).toBe("4 relations · 1 non résolue · triées par état de la cible, les plus urgentes d'abord");
+  expect(wrapper.text()).toContain("Relations du groupe mobile");
   const rows = wrapper.findAll("tbody tr").map((r) => r.findAll("th, td").map((c) => c.text()));
   expect(rows).toEqual([
     ["mobile/app-mobile", "dépend de", "weebodevimage", "À faire"],
-    ["weebo-si", "dépend de", "weebodevimage", "À faire"],
     ["mobile/app-mobile", "consomme l'API app-api", "mobile/app-api", "non résolue"],
-    ["weebo-si", "dépend de", "Forgejo", "À jour"],
   ]);
-  await wrapper.get("input[type='search']").setValue("forgejo");
-  expect(wrapper.findAll("tbody tr")).toHaveLength(1);
 });
 
-test("RFC 0014: with a team, its nodes and their neighbours; nothing to show says so; unreadable bricks are said", async () => {
+test("RFC 0015: centred on a project, its users left, its uses right; a neighbour recentres, the centre opens the card", async () => {
   graphLists();
-  let wrapper = await at("#/graphe?team=mobile");
-  expect(wrapper.findAll("svg a.n").map((a) => a.attributes("aria-label"))).toEqual(["mobile/app-mobile, projet, Non jugé", "weebodevimage, projet, À faire"]);
-  expect(wrapper.get<HTMLSelectElement>("select").element.value).toBe("mobile");
+  const wrapper = await at("#/graphe/team-weebo/weebodevimage");
+  expect(wrapper.get("h1").text()).toBe("Graphe · weebodevimage");
+  expect(wrapper.findAll("main p[role='status']").some((x) => x.text().includes("weebodevimage · utilisé par 2 · utilise 0"))).toBe(true);
+  const nodes = wrapper.findAll("svg[role='group'] a.n").map((a) => [a.attributes("aria-label"), a.attributes("href")]);
+  expect(nodes).toEqual([
+    ["mobile/app-mobile, projet, Non jugé, recentrer, utilisé par", "#/graphe/team-mobile/app-mobile"],
+    ["weebo-si, projet, Non jugé, recentrer, utilisé par", "#/graphe/team-weebo/weebo-si"],
+    ["weebodevimage, projet, À faire, ouvrir la fiche", "#/projets/team-weebo/weebodevimage"],
+  ]);
+  expect(wrapper.get<HTMLSelectElement>("select").element.value).toBe("1");
+  // The card leads here.
+  api.fetchProject.mockResolvedValue({ ok: true, value: card });
+  const cardPage = await at("#/projets/team-weebo/weebodevimage");
+  expect(cardPage.get(".see-graph a").attributes("href")).toBe("#/graphe/team-weebo/weebodevimage");
+});
+
+test("ego_of_an_unlisted_project_says_nothing_of_it (T3): absent and unreadable give the same page, and no request", async () => {
+  graphLists();
+  const absent = await at("#/graphe/team-weebo/n-existe-pas");
+  graphLists();
+  const hidden = await at("#/graphe/team-mobile/secret");
+  expect(absent.get("main .panel").text()).toBe(hidden.get("main .panel").text());
+  expect(absent.get("main .panel").text()).toContain("pas dans votre catalogue");
+  expect(api.fetchProject).not.toHaveBeenCalled();
+});
+
+test("hostile_names_are_text_in_both_views (T7): a name is never markup, drawn or in a table", async () => {
+  api.fetchProjects.mockResolvedValue(page([summary("a", { system: evilName, relations: [{ type: "dependsOn", kind: "component", team: "x", name: "img.src" }] }), summary("b", { team: evilName, namespace: "team-b", relations: [{ type: "dependsOn", kind: "component", team: "weebo", name: "a" }] })]));
+  api.fetchBrickPages.mockResolvedValue({ ok: true, value: { items: [], more: false } });
+  for (const hash of ["#/graphe", "#/graphe?par=system", "#/graphe?vue=tableau", "#/graphe/team-weebo/a", "#/graphe/team-weebo/a?vue=tableau"]) {
+    const wrapper = await at(hash);
+    expect(wrapper.find("main img").exists()).toBe(false);
+    expect(wrapper.findAll("[onerror]")).toHaveLength(0);
+    // As text, or whole in a node's accessible name when the drawing shortens it.
+    const named = wrapper.findAll("[aria-label]").some((x) => (x.attributes("aria-label") ?? "").includes(evilName));
+    expect(wrapper.text().includes(evilName) || named, hash).toBe(true);
+  }
+});
+
+test("RFC 0015: nothing to show says so; unreadable bricks are said", async () => {
   api.fetchProjects.mockResolvedValue(page([summary("lonely")]));
   api.fetchBrickPages.mockResolvedValue({ ok: false, failure: "unavailable" });
-  wrapper = await at("#/graphe");
+  let wrapper = await at("#/graphe");
   expect(wrapper.text()).toContain("Aucune relation");
   expect(wrapper.text()).toContain("Briques illisibles");
-});
-
-test("RFC 0014: past 150 nodes the drawing gives way to the table, and says why", async () => {
-  const many = Array.from({ length: 151 }, (_, i) => summary(`p${String(i)}`, { relations: [{ type: "dependsOn", kind: "component", name: `p${String(i + 1)}` }] }));
-  api.fetchProjects.mockResolvedValue(page(many));
-  api.fetchBrickPages.mockResolvedValue({ ok: true, value: { items: [], more: false } });
-  const wrapper = await at("#/graphe");
-  expect(wrapper.find("svg[role='group']").exists()).toBe(false);
-  expect(wrapper.text()).toContain("151 nœuds : trop pour un tracé lisible");
-  expect(wrapper.find("table").exists()).toBe(true);
+  wrapper = await at("#/graphe/team-weebo/lonely");
+  expect(wrapper.text()).toContain("lonely n'utilise rien et n'est utilisé par aucun projet que vous lisez.");
 });

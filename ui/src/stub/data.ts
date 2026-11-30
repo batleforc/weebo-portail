@@ -158,6 +158,7 @@ export const projects: ProjectPage = {
       build: { statuses: 2, failed: 1, pending: 0 },
       // RFC 0014: one brick, one unresolved reference.
       descriptorName: "WeeboDevImage",
+      system: "weebo-dev",
       facets: [{ source: "argocd", name: "weebodevimage" }],
       relations: [{ type: "dependsOn", kind: "resource", name: "forgejo" }, { type: "dependsOn", kind: "component", team: "mobile", name: "app-mobile" }],
     },
@@ -167,6 +168,7 @@ export const projects: ProjectPage = {
       checks: [ok("argocd", "SyncedHealthy"), { name: "mirror", value: "watch", reason: "NotSameCommit", message: "" }],
       build: { statuses: 3, failed: 0, pending: 0 },
       apis: ["portal-api"],
+      system: "portail",
       relations: [{ type: "dependsOn", kind: "component", name: "weebodevimage" }],
     },
     {

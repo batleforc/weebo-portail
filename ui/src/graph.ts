@@ -1,33 +1,26 @@
-// The Graphe page's model (RFC 0014 §4.2): which nodes are drawn, what each
-// says of its state, the team filter, and the rows of the Tableau view.
-// Pure, from the edges of `relations.ts`: the drawing and the table always
-// say the same thing.
+// The Graphe pages' model (RFC 0015 §4.2): the overview, one node per team
+// or system with its relations counted, and the view centred on a project
+// or a brick, bounded per column; both from the edges of `relations.ts`,
+// and the rows of their Tableau view. Pure: the drawings and the tables
+// always say the same thing, and none of it asks anything of the network.
 import { needsAttention } from "./bricks";
 import { buildMark, codeMark, deployMark, isMine, type Mark } from "./catalogue";
-import type { ProjectSummary } from "./client";
-import type { Edge } from "./relations";
-import { brickHref, projectHref } from "./route";
+import type { Brick, ProjectSummary } from "./client";
+import { messages } from "./messages";
+import { type Edge, declared } from "./relations";
+import { brickHref, egoHref, graphHref, projectHref, type GraphBy } from "./route";
 
-/** Past this, the drawing is not readable: the table only (§4.2). */
-export const MAX_DRAWN = 150;
+/** Most nodes per column of the centred view (RFC 0015 decision 4). */
+export const MAX_SIDE = 24;
 
-export type Nature = "project" | "brick" | "source";
+export type Nature = "project" | "brick" | "source" | "group";
 /** A node's state: `todo` and `watch` ask for something, `none` was not judged. */
 export type State = "todo" | "watch" | "ok" | "none" | "refused";
 
-export type GraphNode = { key: string; label: string; nature: Nature; state: State; href?: string };
-export type Link = { from: number; to: number; edge: Edge };
-
-export type Graph = {
-  nodes: GraphNode[];
-  links: Link[];
-  /** References with no target among what the viewer lists, listed under the drawing. */
-  unresolved: Edge[];
-  /** Projects listed that touch nothing: not drawn, counted. */
-  alone: number;
-};
+export type GraphNode = { key: string; label: string; nature: Nature; state: State; href?: string | undefined };
 
 const WORST: readonly Mark[] = ["todo", "watch", "ok"];
+const RANK: Record<State | "unresolved", number> = { refused: 0, todo: 1, watch: 2, unresolved: 3, none: 4, ok: 5 };
 
 /** A project's state in one word: refused or pending first, else the worst of its dimensions. */
 export function projectState(p: ProjectSummary): State {
@@ -38,18 +31,27 @@ export function projectState(p: ProjectSummary): State {
   return WORST.find((m) => marks.includes(m)) ?? "none";
 }
 
-/** Another team's project is `team/name`: a bounded alphabet, never its free title (T2). */
+/** Another team's project is `team/name`: a bounded alphabet, never its free title (T2 of RFC 0014). */
 export function projectLabel(p: ProjectSummary): string {
   return isMine(p) || p.team == null ? p.name : `${p.team}/${p.name}`;
 }
 
-function nodeOfTarget(e: Edge): GraphNode | undefined {
+function projectNode(p: ProjectSummary): GraphNode {
+  return { key: `p:${p.namespace}/${p.name}`, label: projectLabel(p), nature: "project", state: projectState(p), href: projectHref(p.namespace, p.name) };
+}
+
+function brickNode(b: Brick): GraphNode {
+  return { key: `b:${b.namespace}/${b.name}`, label: b.title, nature: "brick", state: needsAttention(b) ? "watch" : "ok", href: brickHref(b.namespace, b.name) };
+}
+
+/** Where an edge leads, as a node; `undefined` for a reference that does not resolve. */
+function targetNode(e: Edge): GraphNode | undefined {
   const t = e.target;
   switch (t.kind) {
     case "project":
       return projectNode(t.project);
     case "brick":
-      return { key: `b:${t.brick.namespace}/${t.brick.name}`, label: t.brick.title, nature: "brick", state: needsAttention(t.brick) ? "watch" : "ok", href: brickHref(t.brick.namespace, t.brick.name) };
+      return brickNode(t.brick);
     case "source":
       return { key: `s:${t.name}`, label: t.name, nature: "source", state: "none" };
     case "unresolved":
@@ -57,24 +59,34 @@ function nodeOfTarget(e: Edge): GraphNode | undefined {
   }
 }
 
-function projectNode(p: ProjectSummary): GraphNode {
-  return { key: `p:${p.namespace}/${p.name}`, label: projectLabel(p), nature: "project", state: projectState(p), href: projectHref(p.namespace, p.name) };
+const worst = (states: readonly State[]): State => [...states].sort((a, b) => RANK[a] - RANK[b])[0] ?? "none";
+
+// --- The overview -----------------------------------------------------------
+
+/** The group a project belongs to: its team, or its `system`; a named group when it has none. */
+export function groupOf(p: ProjectSummary, by: GraphBy): string {
+  return (by === "team" ? p.team : p.system) ?? "";
 }
 
-/** Whether an edge touches `team`: its declarer, or a project it leads to. */
-function touches(e: Edge, team: string): boolean {
-  return e.from.team === team || (e.target.kind === "project" && e.target.project.team === team);
-}
+export type GroupNode = GraphNode & {
+  /** Projects in the group; relations between two of them; those asking for something. */
+  projects: number;
+  internal: number;
+  action: number;
+};
 
-/**
- * The graph of `edges` among `projects`: with a team, its nodes and their
- * direct neighbours, so links between teams stay visible.
- */
-export function graphOf(projects: readonly ProjectSummary[], edges: readonly Edge[], team?: string): Graph {
-  const kept = team === undefined ? edges : edges.filter((e) => touches(e, team));
-  const nodes: GraphNode[] = [];
+export type Overview = {
+  nodes: GroupNode[];
+  /** One link per (group, target, declared or not), with the relations it sums up. */
+  links: { from: number; to: number; count: number; declared: boolean }[];
+  relations: number;
+  unresolved: number;
+};
+
+export function overview(projects: readonly ProjectSummary[], edges: readonly Edge[], by: GraphBy): Overview {
+  const nodes: GroupNode[] = [];
   const index = new Map<string, number>();
-  const add = (n: GraphNode): number => {
+  const add = (n: GroupNode): number => {
     const at = index.get(n.key);
     if (at !== undefined) {
       return at;
@@ -83,33 +95,187 @@ export function graphOf(projects: readonly ProjectSummary[], edges: readonly Edg
     index.set(n.key, nodes.length - 1);
     return nodes.length - 1;
   };
-  const links: Link[] = [];
-  const unresolved: Edge[] = [];
-  const touched = new Set<ProjectSummary>();
-  for (const e of kept) {
-    touched.add(e.from);
-    const to = nodeOfTarget(e);
-    if (to === undefined) {
-      unresolved.push(e);
+  const groupNode = (g: string): GroupNode => ({
+    key: `g:${g}`,
+    label: g,
+    nature: "group",
+    state: "none",
+    projects: 0,
+    internal: 0,
+    action: 0,
+    // The group without a team or system has no address of its own to filter on.
+    ...(g === "" ? {} : { href: graphHref("table", by, g) }),
+  });
+  // Every group, related or not: there are few, and a quiet one is worth seeing.
+  const members = new Map<string, State[]>();
+  for (const p of projects) {
+    const g = groupOf(p, by);
+    members.set(g, [...(members.get(g) ?? []), projectState(p)]);
+  }
+  // By name, the group without one last.
+  const groups = [...members].sort(([a], [b]) => Number(a === "") - Number(b === "") || a.localeCompare(b));
+  for (const [g, states] of groups) {
+    const n = nodes[add(groupNode(g))];
+    if (n !== undefined) {
+      n.projects = states.length;
+      n.action = states.filter((s) => RANK[s] < RANK.unresolved).length;
+      n.state = worst(states);
+    }
+  }
+  const counted = new Map<string, { from: number; to: number; count: number; declared: boolean }>();
+  let unresolved = 0;
+  for (const e of edges) {
+    const from = add(groupNode(groupOf(e.from, by)));
+    const t = targetNode(e);
+    if (t === undefined) {
+      unresolved += 1;
       continue;
     }
-    if (e.target.kind === "project") {
-      touched.add(e.target.project);
+    if (e.target.kind === "project" && groupOf(e.target.project, by) === groupOf(e.from, by)) {
+      const n = nodes[from];
+      if (n !== undefined) {
+        n.internal += 1;
+      }
+      continue;
     }
-    links.push({ from: add(projectNode(e.from)), to: add(to), edge: e });
+    const to =
+      e.target.kind === "project"
+        ? add(groupNode(groupOf(e.target.project, by)))
+        : add({ ...t, ...(e.target.kind === "brick" ? { href: egoHref("brick", e.target.brick.namespace, e.target.brick.name) } : {}), projects: 0, internal: 0, action: 0 });
+    const key = `${String(from)}>${String(to)}>${String(declared(e))}`;
+    const link = counted.get(key) ?? { from, to, count: 0, declared: declared(e) };
+    link.count += 1;
+    counted.set(key, link);
   }
-  const listed = team === undefined ? projects : projects.filter((p) => p.team === team);
-  return { nodes, links, unresolved, alone: listed.filter((p) => !touched.has(p)).length };
+  return { nodes, links: [...counted.values()], relations: edges.length, unresolved };
 }
 
-/** One row of the Tableau view: the same edges, unresolved ones included. */
+// --- The centred view -------------------------------------------------------
+
+export type Column = { side: "left" | "right"; level: 1 | 2; nodes: GraphNode[]; more: number };
+
+export type Ego = {
+  centre: GraphNode;
+  /** In drawing order: left level 2, left level 1, right level 1, right level 2. */
+  columns: Column[];
+  /** Lines between drawn nodes, by key. */
+  links: { from: string; to: string; declared: boolean; edge: Edge }[];
+  /** The centre's references that do not resolve, listed under the drawing. */
+  unresolved: Edge[];
+};
+
+/** What a centred view is about: a listed project, or a read brick. */
+export type Centre = { kind: "project"; project: ProjectSummary } | { kind: "brick"; brick: Brick };
+
+/** The first `MAX_SIDE` by state then name, and how many are left out. */
+function bounded(found: Map<string, GraphNode>): { nodes: GraphNode[]; more: number } {
+  const all = [...found.values()].sort((a, b) => RANK[a.state] - RANK[b.state] || a.label.localeCompare(b.label));
+  return { nodes: all.slice(0, MAX_SIDE), more: Math.max(0, all.length - MAX_SIDE) };
+}
+
+/**
+ * The view centred on `centre` (RFC 0015 §4.2): who uses it on the left,
+ * what it uses on the right, `depth` levels (1 or 2), each column bounded.
+ * A breadth-first walk over the edges already resolved: linear, no request.
+ */
+export function ego(centre: Centre, edges: readonly Edge[], depth: 1 | 2): Ego {
+  const c = centre.kind === "project" ? projectNode(centre.project) : brickNode(centre.brick);
+  const centreNode: GraphNode = { ...c, href: centre.kind === "project" ? projectHref(centre.project.namespace, centre.project.name) : c.href };
+  const placed = new Set<string>([centreNode.key]);
+  const links: Ego["links"] = [];
+  const columns: Column[] = [];
+  let left = new Set<string>([centreNode.key]);
+  let right = new Set<string>([centreNode.key]);
+  for (const level of depth === 2 ? ([1, 2] as const) : ([1] as const)) {
+    const users = new Map<string, GraphNode>();
+    const used = new Map<string, GraphNode>();
+    const pending: Ego["links"] = [];
+    for (const e of edges) {
+      const t = targetNode(e);
+      if (t === undefined) {
+        continue;
+      }
+      const from = projectNode(e.from);
+      if (left.has(t.key) && !placed.has(from.key)) {
+        users.set(from.key, { ...from, href: egoOf(from, e.from) });
+        pending.push({ from: from.key, to: t.key, declared: declared(e), edge: e });
+      }
+      if (right.has(from.key) && !placed.has(t.key)) {
+        used.set(t.key, { ...t, href: egoOfTarget(e) });
+        pending.push({ from: from.key, to: t.key, declared: declared(e), edge: e });
+      }
+    }
+    // A project that both uses the centre and is used by it is drawn once, among its users.
+    for (const k of users.keys()) {
+      used.delete(k);
+    }
+    const l = bounded(users);
+    const r = bounded(used);
+    const drawn = new Set([...l.nodes, ...r.nodes].map((n) => n.key));
+    for (const n of drawn) {
+      placed.add(n);
+    }
+    links.push(...pending.filter((k) => (drawn.has(k.from) || placed.has(k.from)) && (drawn.has(k.to) || placed.has(k.to))));
+    columns.push({ side: "left", level, ...l }, { side: "right", level, ...r });
+    left = new Set(l.nodes.map((n) => n.key));
+    right = new Set(r.nodes.filter((n) => n.nature === "project").map((n) => n.key));
+  }
+  const order = (x: Column): number => (x.side === "left" ? -x.level : x.level);
+  return {
+    centre: centreNode,
+    columns: columns.sort((a, b) => order(a) - order(b)),
+    links,
+    unresolved: centre.kind === "project" ? edges.filter((e) => e.from === centre.project && e.target.kind === "unresolved") : [],
+  };
+}
+
+/** A neighbour's link recentres on it. */
+function egoOf(n: GraphNode, p: ProjectSummary): string | undefined {
+  return n.nature === "project" ? egoHref("project", p.namespace, p.name) : undefined;
+}
+
+function egoOfTarget(e: Edge): string | undefined {
+  const t = e.target;
+  if (t.kind === "project") {
+    return egoHref("project", t.project.namespace, t.project.name);
+  }
+  return t.kind === "brick" ? egoHref("brick", t.brick.namespace, t.brick.name) : undefined;
+}
+
+/** Whether an edge touches the centre: the table of a centred view. */
+export function touchesCentre(e: Edge, centre: Centre): boolean {
+  return centre.kind === "project"
+    ? e.from === centre.project || (e.target.kind === "project" && e.target.project === centre.project)
+    : e.target.kind === "brick" && e.target.brick.namespace === centre.brick.namespace && e.target.brick.name === centre.brick.name;
+}
+
+/** Whether an edge touches a group of the overview: its declarer, or a project it leads to. */
+export function touchesGroup(e: Edge, by: GraphBy, group: string): boolean {
+  return groupOf(e.from, by) === group || (e.target.kind === "project" && groupOf(e.target.project, by) === group);
+}
+
+// --- Words ------------------------------------------------------------------
+
+/** A node's state in words: a project's, or a brick's. */
+export function stateWord(n: GraphNode): string {
+  return (n.nature === "brick" || n.nature === "source" ? messages.graph.brickStates : messages.graph.states)[n.state];
+}
+
+export function relationWord(e: Edge): string {
+  return e.type === "consumesApi" && e.api !== undefined ? messages.graph.consumesApi(e.api) : messages.graph.relation[e.type];
+}
+
+/** `À faire` in pattern, word and hue, as the catalogue's rows (Three Channel). */
+export const KIND: Record<State, "attention" | "stale" | "ok" | undefined> = { todo: "attention", refused: "attention", watch: "stale", ok: "ok", none: undefined };
+
+// --- The Tableau view -------------------------------------------------------
+
+/** One row of a Tableau view: the edges, unresolved ones included. */
 export type Row = { edge: Edge; from: GraphNode; to: GraphNode | undefined };
 
-export function rowsOf(edges: readonly Edge[], team?: string): Row[] {
-  return (team === undefined ? edges : edges.filter((e) => touches(e, team))).map((edge) => ({ edge, from: projectNode(edge.from), to: nodeOfTarget(edge) }));
+export function rowsOf(edges: readonly Edge[], keep: (e: Edge) => boolean = () => true): Row[] {
+  return edges.filter(keep).map((edge) => ({ edge, from: projectNode(edge.from), to: targetNode(edge) }));
 }
-
-const RANK: Record<State | "unresolved", number> = { refused: 0, todo: 1, watch: 2, unresolved: 3, none: 4, ok: 5 };
 
 /** The order of « État, urgents d'abord »: the target's state; an unresolved reference after what to watch. */
 export function rowRank(r: Row): number {

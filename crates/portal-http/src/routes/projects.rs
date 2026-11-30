@@ -63,6 +63,10 @@ pub struct ProjectSummary {
     #[serde(rename = "type")]
     pub type_: Option<String>,
     pub lifecycle: Option<String>,
+    /// RFC 0015 §4.4: `spec.system` of its descriptor, which the graph's
+    /// overview groups by.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub system: Option<String>,
     /// The head commit of the first confirmed location.
     pub head: Option<String>,
     /// Code, Interfaces and Déploiement; never Build's (RFC 0008 T1).
@@ -532,6 +536,7 @@ fn summary(
         description: descriptor.and_then(|d| d.description.clone()),
         type_: descriptor.and_then(|d| d.type_.clone()),
         lifecycle: descriptor.and_then(|d| d.lifecycle.clone()),
+        system: descriptor.and_then(|d| d.system.clone()),
         head: status.and_then(|s| {
             s.locations
                 .iter()
@@ -1076,6 +1081,25 @@ mod tests {
         // No field names a target: only the reference written by the declarer.
         let text = json.to_string();
         assert_eq!(text.matches("secret-project").count(), 1);
+        // RFC 0015: its system, from the same filtered descriptor.
+        assert!(json.get("system").is_none());
+        let mut with_system = with_relations(true);
+        if let Some(d) = with_system
+            .status
+            .as_mut()
+            .and_then(|s| s.descriptor.as_mut())
+        {
+            d.system = Some("infra".into());
+        }
+        assert_eq!(
+            summary(&with_system, false, None, true).system.as_deref(),
+            Some("infra")
+        );
+        let mut hidden = with_system.clone();
+        if let Some(s) = hidden.status.as_mut() {
+            s.conditions[0].status = "False".into();
+        }
+        assert_eq!(summary(&hidden, false, None, true).system, None);
         // Phase 2: the facets of a ready project, never of another.
         assert_eq!(
             json["facets"],

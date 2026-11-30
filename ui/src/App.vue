@@ -25,6 +25,7 @@ import BrickCard from "./components/BrickCard.vue";
 import BricksTable from "./components/BricksTable.vue";
 import CommandBar, { type Entry } from "./components/CommandBar.vue";
 import DailyBand from "./components/DailyBand.vue";
+import EgoGraph from "./components/EgoGraph.vue";
 import GraphPage from "./components/GraphPage.vue";
 import HomePage from "./components/HomePage.vue";
 import ProjectCard from "./components/ProjectCard.vue";
@@ -78,8 +79,6 @@ const bayBrickItems = ref<Brick[]>([]);
 // The Graphe page's: up to 5 pages (§4.2); `undefined`: unreadable.
 const graphBricks = ref<Brick[]>();
 const knownBricks = computed(() => [...bricks.value, ...(homeBricks.value ?? []), ...bayBrickItems.value, ...(graphBricks.value ?? [])]);
-/** Every team a listed project belongs to: the Graphe page's filter. */
-const allTeams = computed(() => [...new Set((bayProjects.value ?? []).map((p) => p.team).filter((x): x is string => x != null))].sort());
 const bayBricksMore = ref(false);
 const bayWorkspaces = ref<number>();
 const bayBlocking = ref<number>();
@@ -160,7 +159,7 @@ const onDashboard = computed(
 );
 /** The catalogue (RFC 0013): projects, bricks, workspaces, a team's to-do, and their sheets. */
 const onCatalogue = computed(
-  () => route.value.page === "projects" || route.value.page === "graph" || route.value.page === "project" || route.value.page === "todo" || route.value.page === "workspaces" || onBricks.value,
+  () => route.value.page === "projects" || route.value.page === "graph" || route.value.page === "egoGraph" || route.value.page === "project" || route.value.page === "todo" || route.value.page === "workspaces" || onBricks.value,
 );
 /** The bricks: their page, or the home page when the dashboard is off. */
 const onBricks = computed(
@@ -186,7 +185,9 @@ const pageTitle = computed(() => {
     case "todo":
       return m.todo.title(route.value.team);
     case "graph":
-      return route.value.team === undefined ? m.graph.title : `${m.graph.title} · ${m.bay.team(route.value.team)}`;
+      return route.value.group === undefined ? m.graph.title : `${m.graph.title} · ${route.value.group}`;
+    case "egoGraph":
+      return `${m.graph.title} · ${route.value.name}`;
     case "selfService":
       return m.selfService.title;
     case "me":
@@ -299,7 +300,7 @@ async function fetchAll(): Promise<void> {
       bayProjects.value = page.value.items;
       truncated.value = page.value.truncated;
       freshness.value = page.value.catalog;
-    } else if (r.page === "graph") {
+    } else if (r.page === "graph" || r.page === "egoGraph") {
       // RFC 0014 §4.2: the projects and up to 5 pages of bricks; unreadable bricks never stop the page.
       const [page, bs] = await Promise.all([fetchProjects(), fetchBrickPages()]);
       if (!current()) {
@@ -452,8 +453,23 @@ function onHash(): void {
     void focusMain();
     return;
   }
-  // The same graph, another view or team: nothing to read again, the focus stays on the control.
-  if (r.page === "graph" && was.page === "graph" && phase.value === "ready") {
+  // Between graph views: nothing to read again (RFC 0015 §6.1). Another view or
+  // grouping of the same page keeps the focus on its control; another centre
+  // replaced the node that had it, so the focus goes to the content.
+  const graphs = ["graph", "egoGraph"];
+  if (graphs.includes(r.page) && graphs.includes(was.page) && phase.value === "ready") {
+    const recentred = r.page === "egoGraph" && (was.page !== "egoGraph" || r.kind !== was.kind || r.namespace !== was.namespace || r.name !== was.name);
+    if (recentred || r.page !== was.page) {
+      void focusMain();
+    } else {
+      // A link of the drawing or of the filter that went with the view: its focus goes to the content.
+      void nextTick(() => {
+        const at = document.activeElement;
+        if (at === null || at === document.body || !at.isConnected) {
+          void focusMain();
+        }
+      });
+    }
     return;
   }
   // The same list, another team of it: nothing to read again.
@@ -719,8 +735,20 @@ onBeforeUnmount(() => {
           :truncated="truncated"
           :bricks-unread="graphBricks === undefined"
           :view="route.view"
-          :team="route.team"
-          :teams="allTeams"
+          :by="route.by"
+          :group="route.group"
+        />
+        <EgoGraph
+          v-else-if="route.page === 'egoGraph'"
+          :projects="projects"
+          :bricks="graphBricks ?? []"
+          :truncated="truncated"
+          :bricks-unread="graphBricks === undefined"
+          :kind="route.kind"
+          :namespace="route.namespace"
+          :name="route.name"
+          :depth="route.depth"
+          :view="route.view"
         />
         <template v-else-if="route.page === 'projects'">
           <div
