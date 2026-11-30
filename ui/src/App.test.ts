@@ -96,7 +96,7 @@ test("T9: hostile text stays text, a non-https link is not a link", async () => 
   expect(wrapper.find("tbody script").exists()).toBe(false);
   expect(wrapper.get("tbody th").text()).toBe("<script>alert(1)</script>");
   // The only link of the row is the brick's own card, in the portal.
-  expect(wrapper.findAll("tbody a").map((a) => a.attributes("href"))).toEqual(["#/briques/catalog-public/x"]);
+  expect(wrapper.findAll("tbody a").map((a) => a.attributes("href"))).toEqual(["/briques/catalog-public/x"]);
 });
 
 test("signing out returns to the sign-in panel", async () => {

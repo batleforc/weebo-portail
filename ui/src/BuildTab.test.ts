@@ -65,7 +65,7 @@ beforeEach(() => {
 });
 
 async function at(hash: string): Promise<ReturnType<typeof mount>> {
-  window.history.replaceState(null, "", `/${hash}`);
+  window.history.replaceState(null, "", hash.startsWith("/") ? hash : `/${hash}`);
   const wrapper = mount(App);
   await flushPromises();
   return wrapper;
@@ -73,7 +73,7 @@ async function at(hash: string): Promise<ReturnType<typeof mount>> {
 
 test("the Build tab lists the statuses, its link goes to the forge, and its checks count", async () => {
   api.fetchProject.mockResolvedValue({ ok: true, value: card });
-  const wrapper = await at("#/projets/team-weebo/weebodevimage/build");
+  const wrapper = await at("/projets/team-weebo/weebodevimage/build");
   const build = wrapper.findAll(".band li")[1];
   expect(build?.get(".dim").text()).toBe("Build (accès restreint)");
   expect(build?.text()).toContain("À faire");
@@ -90,7 +90,7 @@ test("the Build tab lists the statuses, its link goes to the forge, and its chec
 
 test("without the right to read it, Build says « Réservé » and its checks are not counted", async () => {
   api.fetchProject.mockResolvedValue({ ok: true, value: { ...card, build: null } });
-  const wrapper = await at("#/projets/team-weebo/weebodevimage");
+  const wrapper = await at("/projets/team-weebo/weebodevimage");
   expect(wrapper.findAll(".band li")[1]?.text()).toContain("Réservé");
   expect(wrapper.text()).toContain("0 à faire · 0 à surveiller · 1 bon");
   expect(wrapper.get("#sec-build").text()).toContain("n'est lisible que par l'équipe propriétaire");
@@ -99,10 +99,10 @@ test("without the right to read it, Build says « Réservé » and its checks ar
 
 test("a refusal of the forge does not look like a project without CI", async () => {
   api.fetchProject.mockResolvedValue({ ok: true, value: { ...card, build: { ...build, statuses: [], checks: [], permissionMissing: true } } });
-  const refused = await at("#/projets/team-weebo/weebodevimage/build");
+  const refused = await at("/projets/team-weebo/weebodevimage/build");
   expect(refused.text()).toContain("ForgePermissionMissing");
   api.fetchProject.mockResolvedValue({ ok: true, value: { ...card, build: { ...build, statuses: [], checks: [] } } });
-  const none = await at("#/projets/team-weebo/weebodevimage/build");
+  const none = await at("/projets/team-weebo/weebodevimage/build");
   expect(none.text()).toContain("Aucun statut sur le dernier commit de la branche principale.");
 });
 
@@ -116,11 +116,11 @@ const brick: BrickDetail = {
 
 test("a brick's card: Déploiement, and Build for its owner only", async () => {
   api.fetchBrick.mockResolvedValue({ ok: true, value: brick });
-  const other = await at("#/briques/catalog-public/angos");
+  const other = await at("/briques/catalog-public/angos");
   expect(other.text()).toContain("weebo_moderator (brique globale)");
   expect(other.findAll(".band li").map((c) => c.text())).toEqual(["DéploiementÀ jour", "Build (accès restreint)Réservélisible par la team seulement", "Exploitation (accès restreint)Réservélisible par la team seulement"]);
   api.fetchBrick.mockResolvedValue({ ok: true, value: { ...brick, build } });
-  const owner = await at("#/briques/catalog-public/angos/build");
+  const owner = await at("/briques/catalog-public/angos/build");
   expect(owner.findAll(".band li")[1]?.text()).toBe("Build (accès restreint)À faire");
   expect(owner.find(`a[href="${RUN}"]`).exists()).toBe(true);
 });
@@ -142,7 +142,7 @@ test("the home page: the failing CI, then what to do on my projects, in the queu
   // The failing CI is listed once, as a CI row, not again as a `ci` check.
   expect(wrapper.findAll(".queue tbody tr").filter((r) => r.text().includes("projet · build"))).toHaveLength(1);
   expect(wrapper.text()).toContain("1 à faire · 0 à surveiller");
-  expect(wrapper.find("a[href='#/projets/team-weebo/weebodevimage/build']").exists()).toBe(true);
+  expect(wrapper.find("a[href='/projets/team-weebo/weebodevimage/build']").exists()).toBe(true);
   expect(wrapper.text()).toContain("<b>build</b>");
   expect(wrapper.find("code b").exists()).toBe(false);
   expect(wrapper.text()).toContain("main · a1b2c3d");

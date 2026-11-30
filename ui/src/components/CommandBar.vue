@@ -6,6 +6,7 @@
 // viewer's own session like every other read.
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { messages } from "../messages";
+import { navigate } from "../navigation";
 
 export interface Entry {
   kind: "project" | "workspace" | "brick";
@@ -64,7 +65,7 @@ function go(entry: Entry | undefined): void {
   if (entry === undefined) {
     return;
   }
-  window.location.hash = entry.href.replace(/^#/, "");
+  navigate(entry.href);
   query.value = "";
   open.value = false;
   input.value?.blur();

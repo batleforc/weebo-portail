@@ -66,9 +66,9 @@ flowchart LR
   /api/v1/components/{namespace}/{name}` vérifie les deux noms (DNS), lit
   l'objet, puis la copie publique `catalog-public/<namespace>.<name>`, sinon
   `404`. Un projet `Ready=False` ne rend que sa raison et son message.
-- **Pages** : `#/projets` (liste : état en motif + mot + teinte, projet,
+- **Pages** : `/projets` (liste : état en motif + mot + teinte, projet,
   team, forges ou raison, « partagé avec vous ») et
-  `#/projets/<namespace>/<nom>` (fiche : type, team, visibilité, partages,
+  `/projets/<namespace>/<nom>` (fiche : type, team, visibilité, partages,
   emplacements, avertissements, liens `https://`). Routes par fragment :
   le serveur ne sert que des fichiers.
 

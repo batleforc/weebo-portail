@@ -367,5 +367,5 @@ export function forgejoBack(query: string): string {
   const outcome = q.get("outcome") ?? "error";
   const offer = q.get("offer") ?? "";
   const pr = outcome === "ok" ? "&pr=12" : "";
-  return `/?selfservice=${encodeURIComponent(outcome)}${pr}#/self-service/${encodeURIComponent(offer)}`;
+  return `/self-service/${encodeURIComponent(offer)}?selfservice=${encodeURIComponent(outcome)}${pr}`;
 }

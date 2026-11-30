@@ -56,7 +56,7 @@ beforeEach(() => {
 });
 
 async function at(hash: string): Promise<ReturnType<typeof mount>> {
-  window.history.replaceState(null, "", `/${hash}`);
+  window.history.replaceState(null, "", hash.startsWith("/") ? hash : `/${hash}`);
   const wrapper = mount(App);
   await flushPromises();
   return wrapper;
@@ -64,7 +64,7 @@ async function at(hash: string): Promise<ReturnType<typeof mount>> {
 
 test("the Interfaces tab: each interface, its definition's state in words, the exposed hosts, its checks", async () => {
   api.fetchProject.mockResolvedValue({ ok: true, value: card });
-  const wrapper = await at("#/projets/team-weebo/weebodevimage/interfaces");
+  const wrapper = await at("/projets/team-weebo/weebodevimage/interfaces");
   expect(wrapper.findAll(".band .dim").map((a) => a.text())).toEqual([
     "Code",
     "Build (accès restreint)",
@@ -91,23 +91,23 @@ test("the Interfaces tab: each interface, its definition's state in words, the e
 
 test("nothing declared, nothing exposed: said in words", async () => {
   api.fetchProject.mockResolvedValue({ ok: true, value: { ...card, interfaces: [], exposedHosts: [], checks: [] } });
-  const wrapper = await at("#/projets/team-weebo/weebodevimage/interfaces");
+  const wrapper = await at("/projets/team-weebo/weebodevimage/interfaces");
   expect(wrapper.text()).toContain("Aucune interface déclarée.");
   expect(wrapper.text()).toContain("aucun hôte exposé");
 });
 
 test("the Exploitation tab: a link to ClickStack, absent without the right to read it", async () => {
   api.fetchProject.mockResolvedValue({ ok: true, value: card });
-  const wrapper = await at("#/projets/team-weebo/weebodevimage/exploitation");
+  const wrapper = await at("/projets/team-weebo/weebodevimage/exploitation");
   const link = wrapper.get(`a[href='${CLICKSTACK}']`);
   expect(link.attributes("target")).toBe("_blank");
   expect(link.attributes("aria-label")).toContain("weebodevimage");
   api.fetchProject.mockResolvedValue({ ok: true, value: { ...card, operations: null } });
-  const other = await at("#/projets/team-weebo/weebodevimage/exploitation");
+  const other = await at("/projets/team-weebo/weebodevimage/exploitation");
   expect(other.findAll(".band li")[4]?.text()).toContain("Réservé");
   expect(other.find(`a[href='${CLICKSTACK}']`).exists()).toBe(false);
   api.fetchProject.mockResolvedValue({ ok: true, value: { ...card, operations: { dashboardUrl: "javascript:alert(1)" } } });
-  const evil = await at("#/projets/team-weebo/weebodevimage/exploitation");
+  const evil = await at("/projets/team-weebo/weebodevimage/exploitation");
   expect(evil.find("a[href^='javascript']").exists()).toBe(false);
   expect(evil.text()).toContain("Aucun lien de supervision pour ce projet.");
 });
@@ -122,11 +122,11 @@ test("a brick's Exploitation, for its owner only", async () => {
     operations: { dashboardUrl: "https://clickstack.weebo.poc/search?service=angos" },
   };
   api.fetchBrick.mockResolvedValue({ ok: true, value: brick });
-  const owner = await at("#/briques/catalog-public/angos/exploitation");
+  const owner = await at("/briques/catalog-public/angos/exploitation");
   expect(owner.findAll(".band li")[2]?.text()).toBe("Exploitation (accès restreint)Supervisé");
   expect(owner.find("a[href='https://clickstack.weebo.poc/search?service=angos']").exists()).toBe(true);
   api.fetchBrick.mockResolvedValue({ ok: true, value: { ...brick, operations: null } });
-  const other = await at("#/briques/catalog-public/angos/exploitation");
+  const other = await at("/briques/catalog-public/angos/exploitation");
   expect(other.findAll(".band li")[2]?.text()).toBe("Exploitation (accès restreint)Réservélisible par la team seulement");
   expect(other.find("a[href='https://clickstack.weebo.poc/search?service=angos']").exists()).toBe(false);
 });

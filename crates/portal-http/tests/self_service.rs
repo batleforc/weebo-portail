@@ -1094,7 +1094,7 @@ mod phase2 {
                 &format!("code={code}&state={state}"),
             )
             .await;
-        assert_eq!(to, "/?selfservice=ok&pr=12#/self-service/component");
+        assert_eq!(to, "/self-service/component?selfservice=ok&pr=12");
         let name = s.cookie.as_deref().unwrap().split('=').next().unwrap();
         assert!(
             cookies.iter().any(|c| c.starts_with(&format!("{name}=;"))),
@@ -1150,7 +1150,7 @@ mod phase2 {
         ] {
             let s = w.start(&w.max, &weebo_image()).await;
             let to = w.back(&w.max, &s, account).await;
-            assert_eq!(to, format!("/?selfservice={want}#/self-service/component"));
+            assert_eq!(to, format!("/self-service/component?selfservice={want}"));
         }
         assert!(w.writes().is_empty(), "{:?}", w.writes());
     }
@@ -1244,7 +1244,7 @@ mod phase2 {
                 &format!("code={code}&state={tampered}"),
             )
             .await;
-        assert_eq!(to, "/?selfservice=state_mismatch#/self-service/component");
+        assert_eq!(to, "/self-service/component?selfservice=state_mismatch");
         let (to, _, _) = w
             .callback(
                 &w.mobile,
@@ -1252,7 +1252,7 @@ mod phase2 {
                 &format!("code={code}&state={state}"),
             )
             .await;
-        assert_eq!(to, "/?selfservice=state_mismatch#/self-service/component");
+        assert_eq!(to, "/self-service/component?selfservice=state_mismatch");
         assert!(!w.exchanged(), "no code exchange: {:?}", w.forge.seen());
 
         // A code authorized for flow A, brought back with flow B's state.
@@ -1268,7 +1268,7 @@ mod phase2 {
                 &format!("code={code}&state={b_state}"),
             )
             .await;
-        assert_eq!(to, "/?selfservice=error#/self-service/component");
+        assert_eq!(to, "/self-service/component?selfservice=error");
         let long = "a".repeat(600);
         let (to, _, _) = w
             .callback(
@@ -1277,7 +1277,7 @@ mod phase2 {
                 &format!("code={long}&state={state}"),
             )
             .await;
-        assert_eq!(to, "/?selfservice=error#/self-service/component");
+        assert_eq!(to, "/self-service/component?selfservice=error");
         assert!(w.writes().is_empty());
     }
 
@@ -1298,15 +1298,15 @@ mod phase2 {
                 &format!("error=access_denied&state={state}"),
             )
             .await;
-        assert_eq!(to, "/?selfservice=denied#/self-service/component");
+        assert_eq!(to, "/self-service/component?selfservice=denied");
         let (to, _, _) = w
             .callback(&w.max, None, &format!("code=x&state={state}"))
             .await;
-        assert_eq!(to, "/?selfservice=expired#/self-service");
+        assert_eq!(to, "/self-service?selfservice=expired");
         let (to, _, _) = w
             .callback("", s.cookie.as_deref(), &format!("code=x&state={state}"))
             .await;
-        assert_eq!(to, "/?selfservice=session#/self-service/component");
+        assert_eq!(to, "/self-service/component?selfservice=session");
         assert!(!w.exchanged() && w.writes().is_empty());
     }
 
@@ -1331,7 +1331,7 @@ mod phase2 {
         );
         assert_eq!(
             w.back(&w.max, &s, max()).await,
-            "/?selfservice=conflict#/self-service/component"
+            "/self-service/component?selfservice=conflict"
         );
         assert!(w.writes().is_empty(), "{:?}", w.writes());
     }
@@ -1345,7 +1345,7 @@ mod phase2 {
         let s = w.start(&w.max, &weebo_image()).await;
         assert_eq!(
             w.back(&w.max, &s, max()).await,
-            "/?selfservice=ok#/self-service/component"
+            "/self-service/component?selfservice=ok"
         );
     }
 
@@ -1367,7 +1367,7 @@ mod phase2 {
                 &format!("code={code}&state={state}"),
             )
             .await;
-        assert_eq!(to, "/?selfservice=forge_down#/self-service/component");
+        assert_eq!(to, "/self-service/component?selfservice=forge_down");
         assert!(
             cookies.iter().all(|c| !c.starts_with(PREFIX)),
             "the flow cookie is kept"
@@ -1380,7 +1380,7 @@ mod phase2 {
                 &format!("code={code}&state={state}"),
             )
             .await;
-        assert_eq!(to, "/?selfservice=ok&pr=12#/self-service/component");
+        assert_eq!(to, "/self-service/component?selfservice=ok&pr=12");
         let contents = w
             .writes()
             .iter()
@@ -1407,7 +1407,7 @@ mod phase2 {
         w.forge.repos().pulls.push((branch, 30, html));
         assert_eq!(
             w.back(&w.max, &s, max()).await,
-            "/?selfservice=ok&pr=30#/self-service/component"
+            "/self-service/component?selfservice=ok&pr=30"
         );
         assert!(w.writes().is_empty(), "{:?}", w.writes());
     }
@@ -1421,7 +1421,7 @@ mod phase2 {
         let s = w.start(&w.max, &weebo_image()).await;
         assert_eq!(
             w.back(&w.max, &s, max()).await,
-            "/?selfservice=already#/self-service/component"
+            "/self-service/component?selfservice=already"
         );
         assert!(w.writes().is_empty());
     }
@@ -1451,7 +1451,7 @@ mod phase2 {
         );
         assert_eq!(
             w.back(&w.max, &s, max()).await,
-            "/?selfservice=ok&pr=12#/self-service/nouveau-projet"
+            "/self-service/nouveau-projet?selfservice=ok&pr=12"
         );
         let writes = w.writes();
         assert_eq!(writes.len(), 2, "one commit, one pull request: {writes:?}");
@@ -1485,7 +1485,7 @@ mod phase2 {
         let s = w.start(&w.max, &body).await;
         assert_eq!(
             w.back(&w.max, &s, max()).await,
-            "/?selfservice=exists#/self-service/nouveau-projet"
+            "/self-service/nouveau-projet?selfservice=exists"
         );
         w.forge.seed_branch(
             "main",
@@ -1497,7 +1497,7 @@ mod phase2 {
         let s = w.start(&w.max, &body).await;
         assert_eq!(
             w.back(&w.max, &s, max()).await,
-            "/?selfservice=already#/self-service/nouveau-projet"
+            "/self-service/nouveau-projet?selfservice=already"
         );
         let s = w.start(&w.max, &super::essai("ferme", "weebo")).await;
         assert_eq!((s.code, s.body["step"].as_str()), (409, Some("org")));
@@ -1526,7 +1526,7 @@ mod phase2 {
                 .await;
             assert_eq!(
                 to,
-                format!("/?selfservice={want}#/self-service/nouveau-projet")
+                format!("/self-service/nouveau-projet?selfservice={want}")
             );
         }
         let commits = w
@@ -1545,7 +1545,7 @@ mod phase2 {
         let s = w.start(&w.max, &weebo_image()).await;
         assert_eq!(
             w.back(&w.max, &s, max()).await,
-            "/?selfservice=forbidden#/self-service/component"
+            "/self-service/component?selfservice=forbidden"
         );
         assert!(w.forge.repos().branches.is_empty());
     }
@@ -1568,7 +1568,7 @@ mod phase2 {
                 &format!("code=abc&state={state}"),
             )
             .await;
-        assert_eq!(to, "/?selfservice=forge_down#/self-service/component");
+        assert_eq!(to, "/self-service/component?selfservice=forge_down");
         assert!(cookies.iter().all(|c| !c.starts_with(PREFIX)));
         assert!(w.forge.seen().is_empty());
     }
@@ -1604,7 +1604,7 @@ mod phase2 {
         std::fs::remove_file(w.dir.join("FORGEJO_CLIENT_SECRET")).unwrap();
         assert_eq!(
             w.back(&w.max, &s, max()).await,
-            "/?selfservice=invalid_client#/self-service/component"
+            "/self-service/component?selfservice=invalid_client"
         );
         assert!(w.writes().is_empty());
     }
@@ -1643,11 +1643,11 @@ mod phase2 {
         assert_ne!(fa["suffix"], fb["suffix"]);
         assert_eq!(
             w.back(&w.max, &a, max()).await,
-            "/?selfservice=ok&pr=12#/self-service/component"
+            "/self-service/component?selfservice=ok&pr=12"
         );
         assert_eq!(
             w.back(&w.max, &b, max()).await,
-            "/?selfservice=ok&pr=13#/self-service/component"
+            "/self-service/component?selfservice=ok&pr=13"
         );
         assert_eq!(w.forge.repos().branches.len(), 2);
     }

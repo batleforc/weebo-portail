@@ -45,7 +45,7 @@ const quotaText = computed(() => {
 
 <template>
   <p class="back">
-    <a href="#/">{{ t.back }}</a>
+    <a href="/">{{ t.back }}</a>
   </p>
   <h2 class="pixel name">
     {{ detail.workspace.name }}

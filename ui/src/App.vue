@@ -40,6 +40,7 @@ import { teamsOf } from "./catalogue";
 import { queueOf } from "./queue";
 import { formatDate, messages as m } from "./messages";
 import { brickHref, parseRoute, projectHref, projectsHref, workspaceHref } from "./route";
+import { currentAddress, interceptLinks, rewriteLegacyHash } from "./navigation";
 
 // Reached by self-service users only: kept out of the main bundle.
 const SelfServicePage = defineAsyncComponent(() => import("./components/SelfServicePage.vue"));
@@ -53,7 +54,9 @@ const freshness = ref<Freshness>();
 const next = ref<string>();
 const loadingMore = ref(false);
 const announce = ref("");
-const route = ref(parseRoute(window.location.hash));
+// RFC 0015 §4.2: an old `#/…` link becomes its path before anything is read.
+rewriteLegacyHash();
+const route = ref(parseRoute(currentAddress()));
 const projects = ref<ProjectSummary[]>([]);
 const truncated = ref(false);
 const project = ref<Project>();
@@ -192,6 +195,8 @@ const pageTitle = computed(() => {
       return m.selfService.title;
     case "me":
       return m.account.title;
+    case "notFound":
+      return m.notFound.title;
   }
 });
 
@@ -397,6 +402,10 @@ async function fetchAll(): Promise<void> {
       identity.value = who.value;
     } else if (r.page === "selfService") {
       // The page reads its offers itself: nothing to read here.
+    } else if (r.page === "notFound") {
+      // RFC 0015 §4.2: an address out of the grammar says so, it never opens another page.
+      phase.value = "notFound";
+      return;
     } else if (r.page === "todo") {
       const page = await fetchTeamTodo(r.team);
       if (!current()) {
@@ -429,9 +438,9 @@ async function fetchAll(): Promise<void> {
   }
 }
 
-function onHash(): void {
+function onRoute(): void {
   const was = route.value;
-  route.value = parseRoute(window.location.hash);
+  route.value = parseRoute(currentAddress());
   // Another section of the same card: nothing to read again, the focus goes there (its first one included).
   const r = route.value;
   const section =
@@ -532,12 +541,29 @@ async function leave(): Promise<void> {
   }
 }
 
+/**
+ * An old `#/…` link followed inside the page: rewritten, then read like any
+ * move, unless the `popstate` a browser sends with it already did (read once,
+ * announced once).
+ */
+function onHashChange(): void {
+  rewriteLegacyHash();
+  if (JSON.stringify(parseRoute(currentAddress())) !== JSON.stringify(route.value)) {
+    onRoute();
+  }
+}
+
+let stopLinks: (() => void) | undefined;
 onMounted(() => {
-  window.addEventListener("hashchange", onHash);
+  window.addEventListener("popstate", onRoute);
+  window.addEventListener("hashchange", onHashChange);
+  stopLinks = interceptLinks();
   void load();
 });
 onBeforeUnmount(() => {
-  window.removeEventListener("hashchange", onHash);
+  window.removeEventListener("popstate", onRoute);
+  window.removeEventListener("hashchange", onHashChange);
+  stopLinks?.();
 });
 </script>
 
@@ -556,7 +582,7 @@ onBeforeUnmount(() => {
         v-if="me?.dashboard"
         class="nav-cell"
         :class="{ current: onDashboard }"
-        href="#/"
+        href="/"
         :aria-current="route.page === 'home' ? 'page' : route.page === 'workspace' ? 'true' : undefined"
       >{{ m.navHome }}</a>
       <a
@@ -569,7 +595,7 @@ onBeforeUnmount(() => {
         v-if="me?.selfService"
         class="nav-cell"
         :class="{ current: route.page === 'selfService' }"
-        href="#/self-service"
+        href="/self-service"
         :aria-current="route.page === 'selfService' ? (route.offer === undefined ? 'page' : 'true') : undefined"
       >{{ m.navSelfService }}</a>
     </nav>
@@ -583,7 +609,7 @@ onBeforeUnmount(() => {
     >
       <a
         class="meta"
-        href="#/me"
+        href="/me"
         :aria-current="route.page === 'me' ? 'page' : undefined"
       ><span class="visually-hidden">{{ m.signedInAs }} </span>{{ me.email }}<span class="visually-hidden"> — {{ m.account.link }}</span></a>
       <button

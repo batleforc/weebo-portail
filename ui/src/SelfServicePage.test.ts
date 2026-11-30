@@ -27,10 +27,10 @@ beforeEach(() => {
 });
 
 test("routes", () => {
-  expect(parseRoute("#/self-service")).toEqual({ page: "selfService" });
-  expect(parseRoute("#/self-service/component")).toEqual({ page: "selfService", offer: "component" });
-  expect(parseRoute("#/self-service/<x>").page).toBe("bricks");
-  expect(selfServiceHref("component")).toBe("#/self-service/component");
+  expect(parseRoute("/self-service")).toEqual({ page: "selfService" });
+  expect(parseRoute("/self-service/component")).toEqual({ page: "selfService", offer: "component" });
+  expect(parseRoute("/self-service/<x>").page).toBe("notFound");
+  expect(selfServiceHref("component")).toBe("/self-service/component");
 });
 
 test("§6.P.1: no team chosen, « Demander » disabled and says why", async () => {
@@ -54,7 +54,7 @@ test("team chosen: open and closed, each closure with its reason, the protection
   expect(w.text()).toContain("Ouvertes");
   expect(w.text()).toContain("Fermée : l'AppProject team-weebo n'autorise pas ce type.");
   expect(w.text()).toContain("main de weebo/platform n'est pas protégée. Demandez à un propriétaire de l'organisation weebo de la protéger.");
-  expect(w.get(".rows a").attributes("href")).toBe("#/self-service/component");
+  expect(w.get(".rows a").attributes("href")).toBe("/self-service/component");
   await w.get('input[value="portail"]').setValue(true);
   expect(w.text()).toContain("Fermée : l'opérateur de ce type n'est pas installé.");
   expect(w.text()).not.toContain("n'est pas protégée");
@@ -389,7 +389,7 @@ test("RFC 0012: a path lists its steps, and a closed one names the step that clo
   await flushPromises();
   await w.get('input[value="portail"]').setValue(true);
   expect(w.text()).toContain("Créer une organisation Forgejo, puis Déclarer un projet");
-  expect(w.get(".rows a").attributes("href")).toBe("#/self-service/nouveau-projet");
+  expect(w.get(".rows a").attributes("href")).toBe("/self-service/nouveau-projet");
   await w.get('input[value="mobile"]').setValue(true);
   expect(w.text()).toContain("Fermé : Déclarer un projet — l'AppProject team-mobile n'autorise pas ce type.");
   await w.get('input[value="weebo"]').setValue(true);

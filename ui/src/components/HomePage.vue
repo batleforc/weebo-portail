@@ -52,9 +52,9 @@ const urgent = computed(() => {
   }
 });
 
-/** Already at `#/ce-qui-bloque`: no hashchange comes, the focus moves here. */
+/** Already at `/ce-qui-bloque`: the focus moves here. */
 function again(): void {
-  if (window.location.hash === blockingHref()) {
+  if (window.location.pathname === blockingHref()) {
     document.getElementById("bloque")?.focus();
   }
 }

@@ -11,6 +11,7 @@ import { type GroupNode, overview, projectLabel, relationWord, rowsOf, stateWord
 import { layout } from "../layout";
 import { messages } from "../messages";
 import { resolve } from "../relations";
+import { navigate } from "../navigation";
 import { type GraphBy, type GraphView, graphHref } from "../route";
 import RelationsTable from "./RelationsTable.vue";
 
@@ -81,7 +82,7 @@ const picture = computed(() => {
 });
 
 function go(view: GraphView, by: GraphBy = props.by): void {
-  window.location.hash = graphHref(view, by, view === "table" ? props.group : undefined);
+  navigate(graphHref(view, by, view === "table" ? props.group : undefined));
 }
 
 function pickBy(event: Event): void {

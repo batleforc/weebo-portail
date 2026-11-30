@@ -97,9 +97,9 @@ flowchart LR
     que l'appelant peut lister, et des projets publics dont un emplacement
     est le dépôt d'un de ses workspaces ; bloc 3, les statuts en échec de
     ses `CatalogBuild`, absent si aucun n'a pu être lu. 200 lectures au plus.
-- **Pages** : onglet Build de la fiche (`#/projets/<ns>/<nom>/build`,
+- **Pages** : onglet Build de la fiche (`/projets/<ns>/<nom>/build`,
   cadenas avec son texte « accès restreint »), fiche d'une brique
-  (`#/briques/<ns>/<nom>[/build]`, liée depuis la page Briques), blocs 2 et
+  (`/briques/<ns>/<nom>[/build]`, liée depuis la page Briques), blocs 2 et
   3 sous « Mes workspaces ».
 
 ## Droits (rendus par le chart)

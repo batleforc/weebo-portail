@@ -55,13 +55,13 @@ flowchart LR
 - **Pages.**
   - Fiche : une ligne « Santé » (`1 à faire · 0 à surveiller · 0 bon`,
     les inconnus à part, « sans réponse »), des onglets en liens
-    (`#/projets/<ns>/<nom>` pour Code, `…/deploiement` pour Déploiement ;
+    (`/projets/<ns>/<nom>` pour Code, `…/deploiement` pour Déploiement ;
     changer d'onglet ne relit pas l'API), le lien vers la page « à faire »
     de la team.
   - Déploiement : le tableau des Applications et les contrôles (motif, mot
     et teinte ; « Inconnu » en mot seul ; la phrase et le geste viennent du
     portail, d'après le nom et la raison).
-  - `#/teams/<team>/a-faire` : les projets et leurs contrôles, un lien vers
+  - `/teams/<team>/a-faire` : les projets et leurs contrôles, un lien vers
     l'onglet Déploiement de chacun ; « Rien à faire pour la team « x ». »
     quand c'est vide.
 
@@ -102,6 +102,6 @@ flowchart LR
    Applications qui déploient un projet sans pointer son dépôt Forgejo
    (le `repoURL` GitHub d'un miroir ne correspond pas à l'emplacement
    Forgejo confirmé), ou déclarer l'emplacement GitHub (lot 5).
-2. Ouvrir `#/teams/weebo/a-faire` dans le portail et y voir l'Application
+2. Ouvrir `/teams/weebo/a-faire` dans le portail et y voir l'Application
    dégradée, puis `kubectl get component -n team-weebo` (colonnes `Todo`,
    `Watch`, `Ok`).

@@ -8,9 +8,9 @@ import DailyBand from "./components/DailyBand.vue";
 import MemeWidget from "./components/MemeWidget.vue";
 
 const entries: Entry[] = [
-  { kind: "project", label: "Weebo Dev Image", detail: "team-weebo/weebodevimage", href: "#/projets/team-weebo/weebodevimage" },
-  { kind: "workspace", label: "weebo-portail", detail: "En marche", href: "#/workspaces/weebo-portail" },
-  { kind: "brick", label: "Forgejo", detail: "platform", href: "#/briques/catalog-public/forgejo" },
+  { kind: "project", label: "Weebo Dev Image", detail: "team-weebo/weebodevimage", href: "/projets/team-weebo/weebodevimage" },
+  { kind: "workspace", label: "weebo-portail", detail: "En marche", href: "/workspaces/weebo-portail" },
+  { kind: "brick", label: "Forgejo", detail: "platform", href: "/briques/catalog-public/forgejo" },
 ];
 
 test("« Aller à… » reads once on focus, filters, and Enter goes to the active entry", async () => {
@@ -30,7 +30,7 @@ test("« Aller à… » reads once on focus, filters, and Enter goes to the acti
   await input.trigger("keydown", { key: "ArrowDown" });
   expect(wrapper.findAll("[role='option']")[1]?.attributes("aria-selected")).toBe("true");
   await input.trigger("keydown", { key: "Enter" });
-  expect(window.location.hash).toBe("#/workspaces/weebo-portail");
+  expect(window.location.pathname).toBe("/workspaces/weebo-portail");
   expect(wrapper.get<HTMLInputElement>("input").element.value).toBe("");
   wrapper.unmount();
 });

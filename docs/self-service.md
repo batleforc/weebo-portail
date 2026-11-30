@@ -167,7 +167,7 @@ dernier jugement.
 
 ## Page
 
-`#/self-service[/<offre>]`, onglet « Self-service » quand la feature est
+`/self-service[/<offre>]`, onglet « Self-service » quand la feature est
 allumée. La team d'abord : une seule, prise et affichée ; plusieurs, un
 groupe de boutons radio sans présélection (filtre au-delà de six), et
 « Demander » désactivé, nommé « … — choisissez une team ». Puis « Ouvertes »
@@ -207,7 +207,7 @@ la première fois). Les comptes administrateurs de Forgejo sont refusés. »
    `new_branch: selfservice/<nom>-<suffixe>` (branche et fichiers en un
    commit), puis `POST /repos/{o}/{r}/pulls`. Le jeton est jeté ; le jeton de
    rafraîchissement n'est jamais lu.
-4. Toujours une redirection : `/?selfservice=<issue>[&pr=<n>]#/self-service/<offre>`.
+4. Toujours une redirection : `/self-service/<offre>?selfservice=<issue>[&pr=<n>]`.
    La page restaure le formulaire, le revérifie (le YAML et « Copier »
    restent là), met le focus sur le titre de l'issue ; les refus sont en
    `role="alert"`.

@@ -47,14 +47,14 @@ dans »).
 
 ## Pages Graphe (RFC 0015)
 
-- **Vue d'ensemble** `#/graphe[?par=system][&groupe=<g>][&vue=tableau]` :
+- **Vue d'ensemble** `/graphe[?par=system][&groupe=<g>][&vue=tableau]` :
   un nœud par team (ou par `system`, `ProjectSummary.system`), plus les
   briques touchées ; une arête par paire et par nature, étiquetée par le
   nombre de relations résumées ; les relations internes à un groupe sont
   écrites sur le nœud. Un groupe ouvre son tableau, une brique sa vue
   centrée. Les projets sans `system` forment le groupe « Sans système ».
   `?team=` (RFC 0014) reste lu comme un groupe par team.
-- **Vue centrée** `#/graphe/<ns>/<nom>` ou `#/graphe/briques/<ns>/<nom>`,
+- **Vue centrée** `/graphe/<ns>/<nom>` ou `/graphe/briques/<ns>/<nom>`,
   `?profondeur=2` : qui l'utilise à gauche, ce qu'il utilise à droite,
   `MAX_SIDE = 24` nœuds par colonne puis « et N autres » vers le tableau.
   Un voisin recentre, le centre ouvre sa fiche ; la fiche mène ici
@@ -63,6 +63,10 @@ dans »).
 - `ui/src/graph.ts` (`overview`, `ego`, `rowsOf`) est pur ;
   `GraphPage.vue`, `EgoGraph.vue` et `RelationsTable.vue` (la vue Tableau,
   complète) dessinent. `layout.ts` range encore la vue d'ensemble.
+- Les adresses sont réelles (RFC 0015 phase 2) : `portal-http` sert
+  `index.html` pour toute adresse hors `/api`, `/auth`, `/scalar` et
+  `/assets` (404 là-dessous), `ui/src/navigation.ts` déplace sans recharger
+  et réécrit les anciens liens `#/…`.
 - Passer d'une vue à l'autre ne relit rien ; le focus va au contenu quand
   le centre change ou que le lien cliqué disparaît.
 

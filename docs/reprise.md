@@ -101,8 +101,11 @@ par team ou `system`, vue centrée sur un projet (24 voisins par côté,
 profondeur 1 ou 2), adresses réelles servies par un repli vers
 `index.html`, anciens liens `#/…` réécrits, retour à la page demandée après
 connexion (phase 3). Décisions 2 à 4 du 2026-11-30. **Phase 1 faite**
-(les deux vues, encore sous `#/`, `docs/relations.md`) ; phases 2
-(adresses réelles) et 3 (retour après connexion) à faire.
+(les deux vues) et **phase 2 faite** (adresses réelles, repli de
+`portal-http`, `navigation.ts`, anciens liens réécrits) ; phase 3 (retour
+après connexion) à faire. Ingress (§13) : weebo-si ne déploie pas encore le portail
+(`51f3c2b`) ; sa future IngressRoute doit être une règle `Host` seule, sans
+`PathPrefix`, pour que les liens profonds arrivent à `portal-http`.
 
 Hors de la 0014, à écrire dans la **RFC 0016** (annoncée d'abord comme 0015) : corrélation
 déploiement et révision (révision déployée contre dernier commit),

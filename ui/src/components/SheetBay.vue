@@ -25,9 +25,9 @@ const count = (n: number | undefined, more = false): string => (n === undefined 
 /** What a screen reader says for the count: « — » is not a number (RGAA 6.1). */
 const spoken = (n: number | undefined, more = false): string => ` ${n === undefined ? t.unknownSpoken : t.spokenCount(n, more)}`;
 
-/** Already at `#/ce-qui-bloque`: no hashchange comes, the focus moves to the queue. */
+/** Already at `/ce-qui-bloque`: the focus moves to the queue. */
 function again(): void {
-  if (window.location.hash === blockingHref()) {
+  if (window.location.pathname === blockingHref()) {
     document.getElementById("bloque")?.focus();
   }
 }
@@ -73,7 +73,7 @@ function current(target: "home" | "blocking" | "graph" | "workspaces" | "project
       <template v-if="dashboard">
         <li>
           <a
-            href="#/"
+            href="/"
             :aria-current="current('home')"
           ><span class="n">{{ t.home }}</span></a>
         </li>
@@ -113,7 +113,7 @@ function current(target: "home" | "blocking" | "graph" | "workspaces" | "project
       </li>
       <li>
         <a
-          href="#/briques"
+          href="/briques"
           :aria-current="current('bricks')"
         ><span class="n">{{ t.bricks }}</span><span
           class="ct"

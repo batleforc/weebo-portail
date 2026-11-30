@@ -1,19 +1,21 @@
-// Hash routes: the server serves files only, so the page reads its place
-// from `location.hash` (no history fallback to configure).
-//   (none)                                    → home: « Mon périmètre » if the dashboard is on, else the bricks
-//   #/ce-qui-bloque                           → home, at « Ce qui bloque » (RFC 0013)
-//   #/briques                                 → the bricks
-//   #/workspaces                              → my workspaces, a facet of the catalogue (RFC 0013)
-//   #/workspaces/<name>                       → one of my workspaces
-//   #/projets[?team=<team>]                   → the projects, those of one team (RFC 0013)
-//   #/projets/<namespace>/<name>[/<tab>]      → one project, its tab
-//   #/briques/<namespace>/<name>[/build|/exploitation] → one brick, its tab
-//   #/graphe[?par=system][&groupe=<g>][&vue=tableau] → the overview, one node per team or system (RFC 0015)
-//   #/graphe/<namespace>/<name>[?profondeur=2][&vue=tableau] → centred on a project
-//   #/graphe/briques/<namespace>/<name>[…]     → centred on a brick
-//   #/teams/<team>/a-faire                    → what a team has to do
-//   #/self-service[/<offer>]                  → the offers, one offer's form (RFC 0010)
-//   #/me                                      → my account: the token and the apiserver's view of it
+// Real addresses (RFC 0015 §4.2): `portal-http` serves `index.html` for any
+// path outside /api, /auth, /scalar and /assets, and the page reads its place
+// from `location.pathname` and `location.search`. The old `/…` addresses are
+// read the same way once, then rewritten (`navigation.ts`).
+//   /                                          → home: « Mon périmètre » if the dashboard is on, else the bricks
+//   /ce-qui-bloque                           → home, at « Ce qui bloque » (RFC 0013)
+//   /briques                                 → the bricks
+//   /workspaces                              → my workspaces, a facet of the catalogue (RFC 0013)
+//   /workspaces/<name>                       → one of my workspaces
+//   /projets[?team=<team>]                   → the projects, those of one team (RFC 0013)
+//   /projets/<namespace>/<name>[/<tab>]      → one project, its tab
+//   /briques/<namespace>/<name>[/build|/exploitation] → one brick, its tab
+//   /graphe[?par=system][&groupe=<g>][&vue=tableau] → the overview, one node per team or system (RFC 0015)
+//   /graphe/<namespace>/<name>[?profondeur=2][&vue=tableau] → centred on a project
+//   /graphe/briques/<namespace>/<name>[…]     → centred on a brick
+//   /teams/<team>/a-faire                    → what a team has to do
+//   /self-service[/<offer>]                  → the offers, one offer's form (RFC 0010)
+//   /me                                      → my account: the token and the apiserver's view of it
 
 /** In the order of RFC 0008 §4.5: Code, Build, Interfaces, Déploiement, Exploitation. */
 export type Tab = "code" | "build" | "interfaces" | "deploiement" | "exploitation";
@@ -35,15 +37,18 @@ export type Route =
   | { page: "graph"; view: GraphView; by: GraphBy; group?: string | undefined }
   | { page: "egoGraph"; kind: "project" | "brick"; namespace: string; name: string; depth: 1 | 2; view: GraphView }
   | { page: "selfService"; offer?: string | undefined }
-  | { page: "me" };
+  | { page: "me" }
+  /** Out of the grammar (RFC 0015 §4.2): the « introuvable » panel. */
+  | { page: "notFound" };
 
 /** A DNS name, as the API checks it; anything else is not a project path. */
 const DNS = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
 /** A team name: a DNS label that fits in `team-<name>`. */
 const TEAM = /^[a-z0-9]([a-z0-9-]{0,56}[a-z0-9])?$/;
 
-export function parseRoute(hash: string): Route {
-  const [path = "", query = ""] = hash.replace(/^#\/?/, "").split("?");
+/** `"/projets/x?team=y"`, or an old `"/projets/x?team=y"`. */
+export function parseRoute(address: string): Route {
+  const [path = "", query = ""] = address.replace(/^#/, "").replace(/^\//, "").split("?");
   const parts = path.split("/");
   if (parts[0] === "teams" && parts.length === 3 && parts[2] === "a-faire") {
     const team = parts[1];
@@ -77,6 +82,7 @@ export function parseRoute(hash: string): Route {
     if (parts.length === (brick ? 4 : 3) && namespace !== undefined && name !== undefined && DNS.test(namespace) && DNS.test(name)) {
       return { page: "egoGraph", kind: brick ? "brick" : "project", namespace, name, depth: q.get("profondeur") === "2" ? 2 : 1, view };
     }
+    return { page: "notFound" };
   }
   if (parts[0] === "ce-qui-bloque" && parts.length === 1) {
     return { page: "home", at: "bloque" };
@@ -99,8 +105,11 @@ export function parseRoute(hash: string): Route {
       return { page: "brick", namespace, name, tab: tab ?? "deploiement" };
     }
   }
-  if (parts[0] !== "projets") {
+  if (parts[0] === "briques") {
     return { page: "bricks" };
+  }
+  if (parts[0] !== "projets") {
+    return { page: "notFound" };
   }
   const [, namespace, name, tab] = parts;
   if (namespace !== undefined && name !== undefined && parts.length <= 4) {
@@ -118,37 +127,37 @@ function isTab(t: string): t is Tab {
 }
 
 export function projectHref(namespace: string, name: string, tab: Tab = "code"): string {
-  const base = `#/projets/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
+  const base = `/projets/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
   return tab === "code" ? base : `${base}/${tab}`;
 }
 
 export function projectsHref(team?: string): string {
-  return team === undefined ? "#/projets" : `#/projets?team=${encodeURIComponent(team)}`;
+  return team === undefined ? "/projets" : `/projets?team=${encodeURIComponent(team)}`;
 }
 
 export function brickHref(namespace: string, name: string, tab: BrickTab = "deploiement"): string {
-  const base = `#/briques/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
+  const base = `/briques/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
   return tab === "deploiement" ? base : `${base}/${tab}`;
 }
 
 export function todoHref(team: string): string {
-  return `#/teams/${encodeURIComponent(team)}/a-faire`;
+  return `/teams/${encodeURIComponent(team)}/a-faire`;
 }
 
 export function workspaceHref(name: string): string {
-  return `#/workspaces/${encodeURIComponent(name)}`;
+  return `/workspaces/${encodeURIComponent(name)}`;
 }
 
 export function selfServiceHref(offer?: string): string {
-  return offer === undefined ? "#/self-service" : `#/self-service/${encodeURIComponent(offer)}`;
+  return offer === undefined ? "/self-service" : `/self-service/${encodeURIComponent(offer)}`;
 }
 
 export function workspacesHref(): string {
-  return "#/workspaces";
+  return "/workspaces";
 }
 
 export function blockingHref(): string {
-  return "#/ce-qui-bloque";
+  return "/ce-qui-bloque";
 }
 
 export function graphHref(view: GraphView = "graph", by: GraphBy = "team", group?: string): string {
@@ -163,7 +172,7 @@ export function graphHref(view: GraphView = "graph", by: GraphBy = "team", group
     q.set("vue", "tableau");
   }
   const query = q.toString();
-  return query === "" ? "#/graphe" : `#/graphe?${query}`;
+  return query === "" ? "/graphe" : `/graphe?${query}`;
 }
 
 /** The view centred on a project or a brick (RFC 0015 §4.2). */
@@ -175,7 +184,43 @@ export function egoHref(kind: "project" | "brick", namespace: string, name: stri
   if (view === "table") {
     q.set("vue", "tableau");
   }
-  const base = `#/graphe/${kind === "brick" ? "briques/" : ""}${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
+  const base = `/graphe/${kind === "brick" ? "briques/" : ""}${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
   const query = q.toString();
   return query === "" ? base : `${base}?${query}`;
+}
+
+/**
+ * The address of a route, from the builders above: what `navigation.ts`
+ * pushes, so nothing out of the grammar or of another origin ever enters the
+ * history (RFC 0015 T2). `undefined` for the « introuvable » panel.
+ */
+export function hrefOf(r: Route): string | undefined {
+  switch (r.page) {
+    case "home":
+      return r.at === "bloque" ? blockingHref() : "/";
+    case "workspaces":
+      return workspacesHref();
+    case "workspace":
+      return workspaceHref(r.name);
+    case "bricks":
+      return "/briques";
+    case "brick":
+      return brickHref(r.namespace, r.name, r.tab);
+    case "projects":
+      return projectsHref(r.team);
+    case "project":
+      return projectHref(r.namespace, r.name, r.tab);
+    case "todo":
+      return todoHref(r.team);
+    case "graph":
+      return graphHref(r.view, r.by, r.group);
+    case "egoGraph":
+      return egoHref(r.kind, r.namespace, r.name, r.depth, r.view);
+    case "selfService":
+      return selfServiceHref(r.offer);
+    case "me":
+      return "/me";
+    case "notFound":
+      return undefined;
+  }
 }

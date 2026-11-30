@@ -66,7 +66,7 @@ beforeEach(() => {
 });
 
 async function at(hash: string): Promise<ReturnType<typeof mount>> {
-  window.history.replaceState(null, "", `/${hash}`);
+  window.history.replaceState(null, "", hash.startsWith("/") ? hash : `/${hash}`);
   const wrapper = mount(App);
   await flushPromises();
   return wrapper;
@@ -80,7 +80,7 @@ test("the projects page lists one's team, shares in words, refused ones with the
       summary("dev-cli", { ready: false, reason: "OwnerNotConfirmed", forges: [] }),
     ]),
   );
-  const wrapper = await at("#/projets");
+  const wrapper = await at("/projets");
   // RFC 0013: three entries; projects and bricks are the catalogue's.
   expect(wrapper.get(".masthead nav [aria-current='page']").text()).toBe("Catalogue");
   const rows = wrapper.findAll("tbody tr:not(.grp)");
@@ -92,7 +92,7 @@ test("the projects page lists one's team, shares in words, refused ones with the
   expect(rows[1]?.text()).toContain("Refusé");
   expect(rows[0]?.text()).toContain("app-mobile");
   expect(rows[0]?.text()).toContain("partagé avec vous");
-  expect(rows[2]?.get("a").attributes("href")).toBe("#/projets/team-weebo/weebodevimage");
+  expect(rows[2]?.get("a").attributes("href")).toBe("/projets/team-weebo/weebodevimage");
   expect(wrapper.get("caption").text()).toBe("3 projets · regroupés par team · triés par état, les plus urgents d'abord");
 });
 
@@ -113,7 +113,7 @@ test("RFC 0013: a row says Code, Build and Déploiement; the list filters, and s
       summary("app-mobile", { namespace: "team-mobile", team: "mobile", shared: true }),
     ]),
   );
-  const wrapper = await at("#/projets");
+  const wrapper = await at("/projets");
   const row = wrapper.findAll("tbody tr:not(.grp)").find((r) => r.text().includes("weebodevimage"));
   expect(row?.text()).toContain("Image de développement · service");
   expect(row?.findAll("td.c-mark").map((c) => c.text())).toEqual(["À surveiller", "En échec", "À faire"]);
@@ -148,34 +148,34 @@ test("RFC 0013: a row says Code, Build and Déploiement; the list filters, and s
 test("RFC 0013: the bay counts each collection, lists the viewer's teams, and a team narrows the list without a new read", async () => {
   api.fetchProjects.mockResolvedValue(page([summary("weebodevimage"), summary("dev-cli"), summary("app-mobile", { namespace: "team-mobile", team: "mobile", shared: true })]));
   api.fetchBricks.mockResolvedValue({ ok: true, value: { items: [], next: null, catalog: { stale: false, updatedAt: null } } });
-  const wrapper = await at("#/projets");
+  const wrapper = await at("/projets");
   const bay = wrapper.get("nav[aria-label='Mes collections']");
   expect(bay.findAll("a").map((a) => a.text())).toEqual(["Graphe", "Projets3 3", "Briques0 0", "Projets · Team weebo2 2", "À faire de la team · Team weebo"]);
   expect(bay.findAll("p.grp").map((h) => h.text())).toEqual(["Vue", "Catalogue", "Team weebo"]);
   expect(bay.find("h2").exists()).toBe(false);
-  expect(bay.get("[aria-current='page']").attributes("href")).toBe("#/projets");
+  expect(bay.get("[aria-current='page']").attributes("href")).toBe("/projets");
   expect(api.fetchProjects).toHaveBeenCalledTimes(1);
 
-  window.location.hash = "#/projets?team=weebo";
+  window.location.hash = "/projets?team=weebo";
   window.dispatchEvent(new HashChangeEvent("hashchange"));
   await flushPromises();
   expect(api.fetchProjects).toHaveBeenCalledTimes(1);
   expect(wrapper.findAll("tbody tr:not(.grp)")).toHaveLength(2);
   expect(wrapper.get("caption").text()).toContain("2 projets");
-  expect(bay.get("[aria-current='page']").attributes("href")).toBe("#/projets?team=weebo");
+  expect(bay.get("[aria-current='page']").attributes("href")).toBe("/projets?team=weebo");
 });
 
 test("RFC 0013: a collection that cannot be read has no count, never a zero", async () => {
   api.fetchProjects.mockResolvedValue(page([summary("weebodevimage")]));
   api.fetchBricks.mockResolvedValue({ ok: false, failure: "unavailable" });
-  const wrapper = await at("#/projets");
+  const wrapper = await at("/projets");
   expect(wrapper.get("nav[aria-label='Mes collections']").text()).toContain("Briques— nombre inconnu");
 });
 
 test("RFC 0013 T3: a hostile description is text in the row, never markup", async () => {
   const evil = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
   api.fetchProjects.mockResolvedValue(page([summary("weebodevimage", { description: evil })]));
-  const wrapper = await at("#/projets");
+  const wrapper = await at("/projets");
   const row = wrapper.get("tbody tr:not(.grp)");
   expect(row.text()).toContain(evil);
   expect(row.find("img").exists()).toBe(false);
@@ -184,13 +184,13 @@ test("RFC 0013 T3: a hostile description is text in the row, never markup", asyn
 
 test("an empty projects page says why", async () => {
   api.fetchProjects.mockResolvedValue(page([]));
-  const wrapper = await at("#/projets");
+  const wrapper = await at("/projets");
   expect(wrapper.text()).toContain("Aucun projet lisible pour vous");
 });
 
 test("a project card shows its locations, an unconfirmed one empty, and https links only", async () => {
   api.fetchProject.mockResolvedValue({ ok: true, value: card });
-  const wrapper = await at("#/projets/team-weebo/weebodevimage");
+  const wrapper = await at("/projets/team-weebo/weebodevimage");
   expect(api.fetchProject).toHaveBeenCalledWith("team-weebo", "weebodevimage");
   expect(wrapper.text()).toContain("Component · service · production");
   expect(wrapper.text()).toContain("mobile");
@@ -215,7 +215,7 @@ test("RFC 0008 §6.P.1/§6.P.2: the Code tab lists each technology with its sour
     checks: [{ name: "runtime-pinned", value: "watch", reason: "Unpinned", message: "rust latest (Containerfile)" }],
   };
   api.fetchProject.mockResolvedValue({ ok: true, value: techs });
-  let wrapper = await at("#/projets/team-weebo/weebodevimage");
+  let wrapper = await at("/projets/team-weebo/weebodevimage");
   const table = wrapper.findAll("table")[1];
   const rows = table?.findAll("tbody tr") ?? [];
   expect(rows).toHaveLength(3);
@@ -228,7 +228,7 @@ test("RFC 0008 §6.P.1/§6.P.2: the Code tab lists each technology with its sour
   expect(wrapper.text()).toContain("demandé en « latest »");
   wrapper.unmount();
   api.fetchProject.mockResolvedValue({ ok: true, value: { ...techs, eolShown: true } });
-  wrapper = await at("#/projets/team-weebo/weebodevimage");
+  wrapper = await at("/projets/team-weebo/weebodevimage");
   const shown = wrapper.findAll("table")[1];
   expect(shown?.text()).toContain("Fin de vie");
   expect(shown?.findAll("tbody tr")[0]?.text()).toContain("fin de vie depuis le 2026-11-12");
@@ -236,7 +236,7 @@ test("RFC 0008 §6.P.1/§6.P.2: the Code tab lists each technology with its sour
   expect(wrapper.get("a[href='https://endoflife.date']").attributes("rel")).toContain("noopener");
   wrapper.unmount();
   api.fetchProject.mockResolvedValue({ ok: true, value: { ...card, technologies: [] } });
-  wrapper = await at("#/projets/team-weebo/weebodevimage");
+  wrapper = await at("/projets/team-weebo/weebodevimage");
   expect(wrapper.text()).toContain("Technologies inconnues");
 });
 
@@ -253,7 +253,7 @@ test("§6.P.4: a mirror behind GitHub says so on the card, with the mirror check
     ],
   };
   api.fetchProject.mockResolvedValue({ ok: true, value: behind });
-  let wrapper = await at("#/projets/team-weebo/weebodevimage");
+  let wrapper = await at("/projets/team-weebo/weebodevimage");
   let rows = wrapper.findAll("tbody tr");
   expect(rows[1]?.text()).toContain("miroir · en retard sur github");
   expect(rows[0]?.text()).not.toContain("miroir");
@@ -266,7 +266,7 @@ test("§6.P.4: a mirror behind GitHub says so on the card, with the mirror check
     ok: true,
     value: { ...behind, locations: [github, mirror], checks: [{ name: "mirror", value: "ok", reason: "SameCommit", message: "every location is at the same commit" }] },
   });
-  wrapper = await at("#/projets/team-weebo/weebodevimage");
+  wrapper = await at("/projets/team-weebo/weebodevimage");
   rows = wrapper.findAll("tbody tr");
   expect(rows[1]?.text()).toContain("miroir · à jour");
   expect(wrapper.text()).toContain("tous les emplacements sont au même commit");
@@ -277,7 +277,7 @@ test("a refused project's card shows its reason and message, nothing else", asyn
     ok: true,
     value: { ...card, ready: false, reason: "OwnerNotConfirmed", message: "catalog-info.yaml of forgejo:a/b names \"weebo\" as owner, not \"mobile\".", title: null, visibility: null, sharedWith: [], warnings: [], links: [], locations: [] },
   });
-  const wrapper = await at("#/projets/team-mobile/stolen");
+  const wrapper = await at("/projets/team-mobile/stolen");
   const refusal = wrapper.get(".refusal");
   expect(refusal.text()).toContain("Déclaration refusée");
   expect(refusal.text()).toContain("OwnerNotConfirmed");
@@ -287,16 +287,16 @@ test("a refused project's card shows its reason and message, nothing else", asyn
 
 test("a project refused by the apiserver is a 404 panel", async () => {
   api.fetchProject.mockResolvedValue({ ok: false, failure: "notFound" });
-  const wrapper = await at("#/projets/team-weebo/weebodevimage");
+  const wrapper = await at("/projets/team-weebo/weebodevimage");
   expect(wrapper.get("[role='alert']").text()).toContain("Cette page n'existe pas, ou vous n'y avez pas accès.");
 });
 
 test("following the hash changes page without reloading", async () => {
   api.fetchBricks.mockResolvedValue({ ok: true, value: { items: [], next: null, catalog: { stale: false, updatedAt: null } } });
   api.fetchProjects.mockResolvedValue(page([summary("weebodevimage")]));
-  const wrapper = await at("#/briques");
+  const wrapper = await at("/briques");
   expect(api.fetchBricks).toHaveBeenCalled();
-  window.location.hash = "#/projets";
+  window.location.hash = "/projets";
   window.dispatchEvent(new HashChangeEvent("hashchange"));
   await flushPromises();
   expect(api.fetchProjects).toHaveBeenCalled();
@@ -306,14 +306,14 @@ test("following the hash changes page without reloading", async () => {
 test("RFC 0013 phase 3: a card's breadcrumb keeps its state, its band says each dimension, a cell leads to its section", async () => {
   api.fetchProject.mockResolvedValue({ ok: true, value: card });
   const wrapper = mount(App, { attachTo: document.body });
-  window.history.replaceState(null, "", "/#/projets/team-weebo/weebodevimage");
+  window.history.replaceState(null, "", "/projets/team-weebo/weebodevimage");
   window.dispatchEvent(new HashChangeEvent("hashchange"));
   await flushPromises();
   const crumbs = wrapper.get("nav[aria-label=\"Fil d'Ariane\"]");
   expect(crumbs.findAll("a").map((a) => [a.text(), a.attributes("href")])).toEqual([
-    ["Catalogue", "#/projets"],
-    ["Team weebo", "#/projets?team=weebo"],
-    ["weebodevimage", "#/projets/team-weebo/weebodevimage"],
+    ["Catalogue", "/projets"],
+    ["Team weebo", "/projets?team=weebo"],
+    ["weebodevimage", "/projets/team-weebo/weebodevimage"],
   ]);
   expect(crumbs.text()).toContain("À faire");
   expect(crumbs.text()).toContain("2 à faire · 0 à surveiller · 0 bon");
@@ -323,20 +323,20 @@ test("RFC 0013 phase 3: a card's breadcrumb keeps its state, its band says each 
   expect(cells[1]?.text()).toContain("Réservé");
   expect(cells[3]?.text()).toContain("À faire");
   expect(cells[3]?.text()).toContain("une Application Argo CD est dégradée");
-  expect(cells[3]?.get("a").attributes("href")).toBe("#/projets/team-weebo/weebodevimage/deploiement");
+  expect(cells[3]?.get("a").attributes("href")).toBe("/projets/team-weebo/weebodevimage/deploiement");
   // Every section is on the page; the address points at one, which takes the focus.
-  window.location.hash = "#/projets/team-weebo/weebodevimage/deploiement";
+  window.location.hash = "/projets/team-weebo/weebodevimage/deploiement";
   window.dispatchEvent(new HashChangeEvent("hashchange"));
   await flushPromises();
   expect(document.activeElement?.id).toBe("sec-deploiement");
   // Back to the bare address: its first section, not the top of the page.
-  window.location.hash = "#/projets/team-weebo/weebodevimage";
+  window.location.hash = "/projets/team-weebo/weebodevimage";
   window.dispatchEvent(new HashChangeEvent("hashchange"));
   await flushPromises();
   expect(document.activeElement?.id).toBe("sec-code");
   // Objets liés: the team; no slot without data.
   const related = wrapper.get("aside");
-  expect(related.get("a[href='#/teams/weebo/a-faire']").text()).toBe("Ce que la team weebo a à faire");
+  expect(related.get("a[href='/teams/weebo/a-faire']").text()).toBe("Ce que la team weebo a à faire");
   expect(related.text()).not.toContain("Workspaces");
   expect(related.text()).toContain("Liens");
   wrapper.unmount();
@@ -344,7 +344,7 @@ test("RFC 0013 phase 3: a card's breadcrumb keeps its state, its band says each 
 
 test("a project card counts its checks; Déploiement lists its Applications", async () => {
   api.fetchProject.mockResolvedValue({ ok: true, value: card });
-  const wrapper = await at("#/projets/team-weebo/weebodevimage/deploiement");
+  const wrapper = await at("/projets/team-weebo/weebodevimage/deploiement");
   expect(wrapper.text()).toContain("2 à faire · 0 à surveiller · 0 bon");
   const rows = wrapper.get("#sec-deploiement").findAll("tbody tr");
   expect(rows).toHaveLength(3);
@@ -375,22 +375,22 @@ const todo: TeamTodo = {
 
 test("the « à faire » page of weebo shows the degraded Application, with the way to fix it", async () => {
   api.fetchTeamTodo.mockResolvedValue({ ok: true, value: todo });
-  const wrapper = await at("#/teams/weebo/a-faire");
+  const wrapper = await at("/teams/weebo/a-faire");
   expect(api.fetchTeamTodo).toHaveBeenCalledWith("weebo");
   expect(wrapper.text()).toContain("À faire — team weebo");
   expect(wrapper.text()).toContain("À faire");
   expect(wrapper.text()).toContain("che-user-batleforc-test is OutOfSync/Degraded");
   expect(wrapper.text()).toContain("ouvrir l'Application dans Argo CD");
-  expect(wrapper.get("a[href='#/projets/team-weebo/weebodevimage/deploiement']").text()).toBe("Voir le déploiement de weebodevimage");
+  expect(wrapper.get("a[href='/projets/team-weebo/weebodevimage/deploiement']").text()).toBe("Voir le déploiement de weebodevimage");
   expect(document.title).toBe("À faire — team weebo · Weebo-SI");
 });
 
 test("an empty « à faire » page says so; another team's is a 404 panel", async () => {
   api.fetchTeamTodo.mockResolvedValue({ ok: true, value: { ...todo, items: [] } });
-  const wrapper = await at("#/teams/weebo/a-faire");
+  const wrapper = await at("/teams/weebo/a-faire");
   expect(wrapper.text()).toContain("Rien à faire pour la team « weebo ».");
   api.fetchTeamTodo.mockResolvedValue({ ok: false, failure: "notFound" });
-  const other = await at("#/teams/mobile/a-faire");
+  const other = await at("/teams/mobile/a-faire");
   expect(other.get("[role='alert']").text()).toContain("vous n'y avez pas accès");
 });
 
@@ -400,7 +400,7 @@ test("RFC 0014: the card says what it uses and who uses it, from the lists read;
   api.fetchProjects.mockResolvedValue(page([image, app]));
   api.fetchBricks.mockResolvedValue({ ok: true, value: { items: [{ namespace: "catalog-public", name: "forgejo", title: "Forgejo", owner: "weebo_moderator" }], next: null, catalog: { stale: false, updatedAt: null } } });
   api.fetchProject.mockResolvedValue({ ok: true, value: card });
-  const wrapper = await at("#/projets/team-weebo/weebodevimage");
+  const wrapper = await at("/projets/team-weebo/weebodevimage");
   const text = wrapper.find(".related").text();
   expect(text).toContain("Utilise 2");
   expect(text).toContain("weebo/n-existe-pas");
@@ -414,7 +414,7 @@ test("RFC 0014: the card says what it uses and who uses it, from the lists read;
   expect(wrapper.find(".related img").exists()).toBe(false);
   // T1: the unresolved line has no link, and resolving asked nothing more.
   const links = wrapper.findAll(".related .uses a").map((a) => a.attributes("href"));
-  expect(links).toEqual(["#/briques/catalog-public/forgejo", "#/projets/team-mobile/app-mobile"]);
+  expect(links).toEqual(["/briques/catalog-public/forgejo", "/projets/team-mobile/app-mobile"]);
   expect(api.fetchProject.mock.calls.every(([, name]) => name === "weebodevimage")).toBe(true);
 });
 
@@ -436,15 +436,15 @@ function graphLists(): void {
 
 test("RFC 0015: the overview is one node per team, its relations counted, a group opening its table", async () => {
   graphLists();
-  const wrapper = await at("#/graphe");
+  const wrapper = await at("/graphe");
   expect(wrapper.get("h1").text()).toBe("Graphe");
-  expect(wrapper.get("nav[aria-label='Mes collections'] [aria-current='page']").attributes("href")).toBe("#/graphe");
+  expect(wrapper.get("nav[aria-label='Mes collections'] [aria-current='page']").attributes("href")).toBe("/graphe");
   expect(wrapper.findAll("main p[role='status']").some((x) => x.text().includes("2 groupes · 1 brique · 4 relations · 1 non résolue"))).toBe(true);
   const nodes = wrapper.findAll("svg[role='group'] a.n").map((a) => [a.attributes("aria-label"), a.attributes("href")]);
   expect(nodes).toEqual([
-    ["mobile, groupe, 1 projet · rien à traiter, ouvrir le tableau", "#/graphe?groupe=mobile&vue=tableau"],
-    ["weebo, groupe, 3 projets · 1 interne · 1 à traiter, ouvrir le tableau", "#/graphe?groupe=weebo&vue=tableau"],
-    ["Forgejo, brique, brique · À jour, recentrer", "#/graphe/briques/catalog-public/forgejo"],
+    ["mobile, groupe, 1 projet · rien à traiter, ouvrir le tableau", "/graphe?groupe=mobile&vue=tableau"],
+    ["weebo, groupe, 3 projets · 1 interne · 1 à traiter, ouvrir le tableau", "/graphe?groupe=weebo&vue=tableau"],
+    ["Forgejo, brique, brique · À jour, recentrer", "/graphe/briques/catalog-public/forgejo"],
   ]);
   expect(wrapper.findAll("svg text.count").map((x) => x.text())).toEqual(["1", "1"]);
   expect(wrapper.get("ul.unres").text()).toContain("mobile/app-mobile → mobile/app-api · consomme l'API app-api · non résolue");
@@ -452,7 +452,7 @@ test("RFC 0015: the overview is one node per team, its relations counted, a grou
 
 test("RFC 0015: a group's table lists its relations only, with the way back", async () => {
   graphLists();
-  const wrapper = await at("#/graphe?groupe=mobile&vue=tableau");
+  const wrapper = await at("/graphe?groupe=mobile&vue=tableau");
   expect(wrapper.find("svg[role='group']").exists()).toBe(false);
   expect(wrapper.text()).toContain("Relations du groupe mobile");
   const rows = wrapper.findAll("tbody tr").map((r) => r.findAll("th, td").map((c) => c.text()));
@@ -464,27 +464,27 @@ test("RFC 0015: a group's table lists its relations only, with the way back", as
 
 test("RFC 0015: centred on a project, its users left, its uses right; a neighbour recentres, the centre opens the card", async () => {
   graphLists();
-  const wrapper = await at("#/graphe/team-weebo/weebodevimage");
+  const wrapper = await at("/graphe/team-weebo/weebodevimage");
   expect(wrapper.get("h1").text()).toBe("Graphe · weebodevimage");
   expect(wrapper.findAll("main p[role='status']").some((x) => x.text().includes("weebodevimage · utilisé par 2 · utilise 0"))).toBe(true);
   const nodes = wrapper.findAll("svg[role='group'] a.n").map((a) => [a.attributes("aria-label"), a.attributes("href")]);
   expect(nodes).toEqual([
-    ["mobile/app-mobile, projet, Non jugé, recentrer, utilisé par", "#/graphe/team-mobile/app-mobile"],
-    ["weebo-si, projet, Non jugé, recentrer, utilisé par", "#/graphe/team-weebo/weebo-si"],
-    ["weebodevimage, projet, À faire, ouvrir la fiche", "#/projets/team-weebo/weebodevimage"],
+    ["mobile/app-mobile, projet, Non jugé, recentrer, utilisé par", "/graphe/team-mobile/app-mobile"],
+    ["weebo-si, projet, Non jugé, recentrer, utilisé par", "/graphe/team-weebo/weebo-si"],
+    ["weebodevimage, projet, À faire, ouvrir la fiche", "/projets/team-weebo/weebodevimage"],
   ]);
   expect(wrapper.get<HTMLSelectElement>("select").element.value).toBe("1");
   // The card leads here.
   api.fetchProject.mockResolvedValue({ ok: true, value: card });
-  const cardPage = await at("#/projets/team-weebo/weebodevimage");
-  expect(cardPage.get(".see-graph a").attributes("href")).toBe("#/graphe/team-weebo/weebodevimage");
+  const cardPage = await at("/projets/team-weebo/weebodevimage");
+  expect(cardPage.get(".see-graph a").attributes("href")).toBe("/graphe/team-weebo/weebodevimage");
 });
 
 test("ego_of_an_unlisted_project_says_nothing_of_it (T3): absent and unreadable give the same page, and no request", async () => {
   graphLists();
-  const absent = await at("#/graphe/team-weebo/n-existe-pas");
+  const absent = await at("/graphe/team-weebo/n-existe-pas");
   graphLists();
-  const hidden = await at("#/graphe/team-mobile/secret");
+  const hidden = await at("/graphe/team-mobile/secret");
   expect(absent.get("main .panel").text()).toBe(hidden.get("main .panel").text());
   expect(absent.get("main .panel").text()).toContain("pas dans votre catalogue");
   expect(api.fetchProject).not.toHaveBeenCalled();
@@ -493,7 +493,7 @@ test("ego_of_an_unlisted_project_says_nothing_of_it (T3): absent and unreadable 
 test("hostile_names_are_text_in_both_views (T7): a name is never markup, drawn or in a table", async () => {
   api.fetchProjects.mockResolvedValue(page([summary("a", { system: evilName, relations: [{ type: "dependsOn", kind: "component", team: "x", name: "img.src" }] }), summary("b", { team: evilName, namespace: "team-b", relations: [{ type: "dependsOn", kind: "component", team: "weebo", name: "a" }] })]));
   api.fetchBrickPages.mockResolvedValue({ ok: true, value: { items: [], more: false } });
-  for (const hash of ["#/graphe", "#/graphe?par=system", "#/graphe?vue=tableau", "#/graphe/team-weebo/a", "#/graphe/team-weebo/a?vue=tableau"]) {
+  for (const hash of ["/graphe", "/graphe?par=system", "/graphe?vue=tableau", "/graphe/team-weebo/a", "/graphe/team-weebo/a?vue=tableau"]) {
     const wrapper = await at(hash);
     expect(wrapper.find("main img").exists()).toBe(false);
     expect(wrapper.findAll("[onerror]")).toHaveLength(0);
@@ -506,9 +506,9 @@ test("hostile_names_are_text_in_both_views (T7): a name is never markup, drawn o
 test("RFC 0015: nothing to show says so; unreadable bricks are said", async () => {
   api.fetchProjects.mockResolvedValue(page([summary("lonely")]));
   api.fetchBrickPages.mockResolvedValue({ ok: false, failure: "unavailable" });
-  let wrapper = await at("#/graphe");
+  let wrapper = await at("/graphe");
   expect(wrapper.text()).toContain("Aucune relation");
   expect(wrapper.text()).toContain("Briques illisibles");
-  wrapper = await at("#/graphe/team-weebo/lonely");
+  wrapper = await at("/graphe/team-weebo/lonely");
   expect(wrapper.text()).toContain("lonely n'utilise rien et n'est utilisé par aucun projet que vous lisez.");
 });

@@ -22,7 +22,7 @@ const p = messages.project;
 
 type Cell = { tab: BrickTab; restricted: boolean; kind?: "ok" | "stale" | "attention"; word: string; detail?: string };
 
-/** A band cell already at its address: no hashchange comes, the focus moves to its section. */
+/** A band cell already at its address: the focus moves to its section. */
 function again(tab: string): void {
   void nextTick(() => document.getElementById(`sec-${tab}`)?.focus());
 }
@@ -52,7 +52,7 @@ const band = computed((): Cell[] => {
     :aria-label="p.crumbs"
   >
     <ol>
-      <li><a href="#/briques">{{ messages.bricks.title }}</a></li>
+      <li><a href="/briques">{{ messages.bricks.title }}</a></li>
       <li>
         <a
           :href="brickHref(detail.namespace, detail.brick.name)"

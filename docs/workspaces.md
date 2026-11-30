@@ -54,12 +54,12 @@ flowchart LR
   `GET /api/v1/me/workspaces/{name}` (nom DNS sinon `400`, absent ou d'un
   autre `404`). `404` aussi quand le flag est éteint. `GET /api/v1/me`
   gagne `dashboard: bool`.
-- **Pages.** L'accueil (`#/`) devient « Mes workspaces » quand le flag est
-  allumé (sinon il reste les Briques, `#/briques` aussi) : une ligne par
+- **Pages.** L'accueil (`/`) devient « Mes workspaces » quand le flag est
+  allumé (sinon il reste les Briques, `/briques` aussi) : une ligne par
   workspace, état en motif + mot + teinte, depuis quand, bouton « Ouvrir » /
   « Démarrer » (libellé complet : « Démarrer weebo-si dans Che (nouvel
   onglet) »), la phrase du diagnostic et ce qui est à faire ou à surveiller.
-  La fiche (`#/workspaces/<nom>`) : la phrase et le geste du diagnostic
+  La fiche (`/workspaces/<nom>`) : la phrase et le geste du diagnostic
   **au-dessus** du message brut (bloc `pre` atteignable au clavier), les
   notes de la plateforme, ce que le devfile demande, les contrôles, les
   événements récents de ses pods. Les phrases sont dans `ui/src/messages.ts`.

@@ -41,15 +41,15 @@ test("the overview is one node per team, every team, its relations counted and t
   expect(o.relations).toBe(5);
   expect(o.unresolved).toBe(1);
   // A group opens its table; a brick its centred view; a project never appears.
-  expect(o.nodes[2]?.href).toBe("#/graphe?groupe=weebo&vue=tableau");
-  expect(o.nodes[3]?.href).toBe("#/graphe/briques/catalog-public/argocd");
+  expect(o.nodes[2]?.href).toBe("/graphe?groupe=weebo&vue=tableau");
+  expect(o.nodes[3]?.href).toBe("/graphe/briques/catalog-public/argocd");
 });
 
 test("by system, projects without one form a named group, last", () => {
   const o = overview(all, edges, "system");
   expect(o.nodes.filter((n) => n.nature === "group").map((n) => [n.label, n.projects, n.href])).toEqual([
-    ["infra", 1, "#/graphe?par=system&groupe=infra&vue=tableau"],
-    ["weebo-dev", 1, "#/graphe?par=system&groupe=weebo-dev&vue=tableau"],
+    ["infra", 1, "/graphe?par=system&groupe=infra&vue=tableau"],
+    ["weebo-dev", 1, "/graphe?par=system&groupe=weebo-dev&vue=tableau"],
     ["", 2, undefined],
   ]);
   expect(rowsOf(edges, (e) => touchesGroup(e, "system", "infra")).map((r) => r.to?.label)).toEqual(["weebodevimage", "Forgejo"]);
@@ -57,18 +57,18 @@ test("by system, projects without one form a named group, last", () => {
 
 test("the centred view: users on the left, uses on the right, neighbours recentre, the centre opens its card", () => {
   const v = ego({ kind: "project", project: image }, edges, 1);
-  expect(v.centre.href).toBe("#/projets/team-weebo/weebodevimage");
+  expect(v.centre.href).toBe("/projets/team-weebo/weebodevimage");
   expect(v.columns.map((c) => [c.side, c.level, c.nodes.map((n) => [n.label, n.href]), c.more])).toEqual([
     [
       "left",
       1,
       [
-        ["mobile/app-mobile", "#/graphe/team-mobile/app-mobile"],
-        ["weebo-si", "#/graphe/team-weebo/weebo-si"],
+        ["mobile/app-mobile", "/graphe/team-mobile/app-mobile"],
+        ["weebo-si", "/graphe/team-weebo/weebo-si"],
       ],
       0,
     ],
-    ["right", 1, [["Argo CD", "#/graphe/briques/catalog-public/argocd"]], 0],
+    ["right", 1, [["Argo CD", "/graphe/briques/catalog-public/argocd"]], 0],
   ]);
   expect(v.links).toHaveLength(3);
   // Depth 2: what its users use, beyond the centre.

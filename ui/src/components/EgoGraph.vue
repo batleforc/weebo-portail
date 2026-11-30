@@ -9,6 +9,7 @@ import type { Brick, ProjectSummary } from "../client";
 import { type Centre, type GraphNode, ego, projectLabel, relationWord, rowsOf, stateWord, touchesCentre } from "../graph";
 import { messages } from "../messages";
 import { resolve } from "../relations";
+import { navigate } from "../navigation";
 import { type GraphView, egoHref, graphHref } from "../route";
 import RelationsTable from "./RelationsTable.vue";
 
@@ -98,7 +99,7 @@ function action(n: GraphNode, isCentre: boolean): string | undefined {
 const tableHref = computed(() => egoHref(props.kind, props.namespace, props.name, props.depth, "table"));
 
 function go(v: GraphView, depth: 1 | 2 = props.depth): void {
-  window.location.hash = egoHref(props.kind, props.namespace, props.name, depth, v);
+  navigate(egoHref(props.kind, props.namespace, props.name, depth, v));
 }
 
 function pickDepth(event: Event): void {

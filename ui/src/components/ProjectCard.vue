@@ -115,7 +115,7 @@ const band = computed((): Cell[] => {
   ];
 });
 
-/** A band cell already at its address: no hashchange comes, the focus moves to its section. */
+/** A band cell already at its address: the focus moves to its section. */
 function again(tab: string): void {
   void nextTick(() => document.getElementById(`sec-${tab}`)?.focus());
 }

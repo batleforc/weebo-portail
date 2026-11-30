@@ -1277,7 +1277,7 @@ const fn outcome(word: &'static str) -> Outcome {
     path = "/forgejo/callback",
     tag = "self-service",
     params(ForgeCallbackQuery),
-    responses((status = 303, description = "Always: to `/?selfservice=<outcome>[&pr=<n>]#/self-service/<offer>`; outcomes `ok`, `already`, `exists`, `admin`, `login_mismatch`, `denied`, `expired`, `session`, `state_mismatch`, `not_member`, `offer_closed`, `unprotected`, `invalid`, `forbidden`, `conflict`, `forge_down`, `invalid_client`, `error`"))
+    responses((status = 303, description = "Always: to `/self-service/<offer>?selfservice=<outcome>[&pr=<n>]`; outcomes `ok`, `already`, `exists`, `admin`, `login_mismatch`, `denied`, `expired`, `session`, `state_mismatch`, `not_member`, `offer_closed`, `unprotected`, `invalid`, `forbidden`, `conflict`, `forge_down`, `invalid_client`, `error`"))
 )]
 pub async fn forgejo_callback(
     State(state): State<AppState>,
@@ -1334,14 +1334,15 @@ pub async fn forgejo_callback(
         Some(n) if !end.keep => jar.remove(forge_removal(n)),
         _ => jar,
     };
-    let mut to = format!("/?selfservice={}", end.word);
-    if let Some(n) = end.pr {
-        to.push_str(&format!("&pr={n}"));
-    }
-    to.push_str("#/self-service");
+    // RFC 0015 §4.4: the page's own address, the outcome in its query.
+    let mut to = "/self-service".to_owned();
     if let Some(o) = offer.filter(|o| dns_label(o)) {
         to.push('/');
         to.push_str(&o);
+    }
+    to.push_str(&format!("?selfservice={}", end.word));
+    if let Some(n) = end.pr {
+        to.push_str(&format!("&pr={n}"));
     }
     (jar, Redirect::to(&to)).into_response()
 }

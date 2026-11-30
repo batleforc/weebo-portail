@@ -1425,7 +1425,7 @@
         ],
         "responses": {
           "303": {
-            "description": "Always: to `/?selfservice=<outcome>[&pr=<n>]#/self-service/<offer>`; outcomes `ok`, `already`, `exists`, `admin`, `login_mismatch`, `denied`, `expired`, `session`, `state_mismatch`, `not_member`, `offer_closed`, `unprotected`, `invalid`, `forbidden`, `conflict`, `forge_down`, `invalid_client`, `error`"
+            "description": "Always: to `/self-service/<offer>?selfservice=<outcome>[&pr=<n>]`; outcomes `ok`, `already`, `exists`, `admin`, `login_mismatch`, `denied`, `expired`, `session`, `state_mismatch`, `not_member`, `offer_closed`, `unprotected`, `invalid`, `forbidden`, `conflict`, `forge_down`, `invalid_client`, `error`"
           }
         }
       }

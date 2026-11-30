@@ -98,7 +98,7 @@ const project = (name: string, over: Partial<ProjectSummary> = {}): ProjectSumma
 });
 
 async function at(hash: string): Promise<ReturnType<typeof mount>> {
-  window.history.replaceState(null, "", `/${hash}`);
+  window.history.replaceState(null, "", hash.startsWith("/") ? hash : `/${hash}`);
   const wrapper = mount(App);
   await flushPromises();
   return wrapper;
@@ -120,7 +120,7 @@ test("the home page: what blocks first, then « Mes workspaces »; states in wor
   expect(queue[0]?.get("a[target='_blank']").attributes("aria-label")).toBe("Démarrer weebodevimagekubedock dans Che (nouvel onglet)");
   expect(queue[1]?.text()).toContain("À surveiller");
   expect(queue[1]?.text()).toContain("arrêté depuis longtemps");
-  expect(queue[0]?.get("a").attributes("href")).toBe("#/workspaces/weebodevimagekubedock");
+  expect(queue[0]?.get("a").attributes("href")).toBe("/workspaces/weebodevimagekubedock");
   // « Mes workspaces »: every workspace, those asking for something first, its state, its button.
   const rows = wrapper.findAll("[aria-labelledby='workspaces'] tbody tr");
   expect(rows.map((r) => r.get(".name").text())).toEqual(["weebodevimagekubedock", "weebo-si", "weebo-dotfiles-che"]);
@@ -145,7 +145,7 @@ test("RFC 0013 phase 2: « Mon périmètre » says what it covers and its verdic
   expect(wrapper.get(".lead").text()).toMatch(/^team weebo · 2 projets · 3 workspaces · 1 brique de plateforme · mis à jour par l'opérateur le /);
   expect(wrapper.get(".verdict").text()).toContain("2 points demandent votre attention : 1 à faire, 1 à surveiller.");
   expect(wrapper.get(".verdict").text()).toContain("Le plus urgent : le workspace weebodevimagekubedock, le volume du workspace n'a pas pu être monté.");
-  expect(wrapper.get(".verdict a").attributes("href")).toBe("#/ce-qui-bloque");
+  expect(wrapper.get(".verdict a").attributes("href")).toBe("/ce-qui-bloque");
   // My team's projects only, without tools: a share is in the catalogue, not here.
   const mine = wrapper.findAll("[aria-labelledby='projets'] tbody tr");
   expect(mine.map((r) => r.get(".name a").text())).toEqual(["weebodevimage", "quiet"]);
@@ -153,8 +153,8 @@ test("RFC 0013 phase 2: « Mon périmètre » says what it covers and its verdic
   expect(wrapper.get("#projets").text()).toContain("2 · 1 à traiter");
   expect(wrapper.get("#briques").text()).toContain("1 · 1 à voir");
   const bay = wrapper.get("nav[aria-label='Mes collections']");
-  expect(bay.get("a[href='#/ce-qui-bloque']").text()).toBe("Ce qui bloque2 2");
-  expect(bay.get("a[href='#/workspaces']").text()).toBe("Workspaces3 3");
+  expect(bay.get("a[href='/ce-qui-bloque']").text()).toBe("Ce qui bloque2 2");
+  expect(bay.get("a[href='/workspaces']").text()).toBe("Workspaces3 3");
 });
 
 test("RFC 0013 phase 2: a list the home page cannot read says so in its section; the page stands", async () => {
@@ -172,13 +172,13 @@ test("RFC 0013 phase 2: a list the home page cannot read says so in its section;
 test("RFC 0013 phase 2: #/ce-qui-bloque is the home page with the focus on the queue, read once", async () => {
   api.fetchWorkspaces.mockResolvedValue(list([failed]));
   const wrapper = mount((await import("./App.vue")).default, { attachTo: document.body });
-  window.history.replaceState(null, "", "/#/ce-qui-bloque");
+  window.history.replaceState(null, "", "/ce-qui-bloque");
   window.dispatchEvent(new HashChangeEvent("hashchange"));
   await flushPromises();
   expect(document.activeElement?.id).toBe("bloque");
-  expect(wrapper.get("nav[aria-label='Mes collections'] [aria-current='page']").attributes("href")).toBe("#/ce-qui-bloque");
+  expect(wrapper.get("nav[aria-label='Mes collections'] [aria-current='page']").attributes("href")).toBe("/ce-qui-bloque");
   const reads = api.fetchWorkspaces.mock.calls.length;
-  window.location.hash = "#/";
+  window.location.hash = "/";
   window.dispatchEvent(new HashChangeEvent("hashchange"));
   await flushPromises();
   expect(api.fetchWorkspaces.mock.calls.length).toBe(reads);
@@ -188,7 +188,7 @@ test("RFC 0013 phase 2: #/ce-qui-bloque is the home page with the focus on the q
 
 test("RFC 0013 phase 2: the workspaces are a facet of the catalogue, with the list's tools", async () => {
   api.fetchWorkspaces.mockResolvedValue(list([failed, ws("weebo-dotfiles-che"), dormant]));
-  const wrapper = await at("#/workspaces");
+  const wrapper = await at("/workspaces");
   expect(wrapper.get(".masthead nav [aria-current]").text()).toBe("Catalogue");
   expect(wrapper.get("h1").text()).toBe("Workspaces");
   expect(wrapper.get("caption").text()).toBe("3 workspaces, lus avec votre compte");
@@ -198,7 +198,7 @@ test("RFC 0013 phase 2: the workspaces are a facet of the catalogue, with the li
   await wrapper.get("input[type='search']").setValue("");
   await wrapper.findAll(".seg button")[1]?.trigger("click");
   expect(wrapper.findAll("tbody tr .name").map((n) => n.text())).toEqual(["weebodevimagekubedock", "weebo-si"]);
-  expect(wrapper.get("nav[aria-label='Mes collections'] [aria-current='page']").attributes("href")).toBe("#/workspaces");
+  expect(wrapper.get("nav[aria-label='Mes collections'] [aria-current='page']").attributes("href")).toBe("/workspaces");
 });
 
 test("no workspace: one line, and the way to Che", async () => {
@@ -214,12 +214,12 @@ test("the dashboard off, the home page stays the bricks", async () => {
   const wrapper = await at("");
   expect(api.fetchWorkspaces).not.toHaveBeenCalled();
   expect(api.fetchBricks).toHaveBeenCalled();
-  expect(wrapper.find("a[href='#/']").exists()).toBe(false);
+  expect(wrapper.find("a[href='/']").exists()).toBe(false);
 });
 
 test("a failed workspace's card: the sentence above the raw message, the platform's notes", async () => {
   api.fetchWorkspace.mockResolvedValue(detail(failed));
-  const wrapper = await at("#/workspaces/weebodevimagekubedock");
+  const wrapper = await at("/workspaces/weebodevimagekubedock");
   expect(api.fetchWorkspace).toHaveBeenCalledWith("weebodevimagekubedock");
   const diagnosis = wrapper.get(".diagnosis");
   const text = diagnosis.text();
@@ -239,7 +239,7 @@ test("T6: a hostile message and event are text, nothing runs", async () => {
   api.fetchWorkspace.mockResolvedValue(
     detail(evil, { events: [{ kind: "Warning", reason: "FailedMount", message: HOSTILE, at: "2026-11-29T10:00:00Z" }], dwocPin: HOSTILE }),
   );
-  const wrapper = await at("#/workspaces/evil");
+  const wrapper = await at("/workspaces/evil");
   expect(wrapper.find("script").exists()).toBe(false);
   expect(wrapper.find("img").exists()).toBe(false);
   expect(wrapper.html()).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
@@ -248,7 +248,7 @@ test("T6: a hostile message and event are text, nothing runs", async () => {
 
 test("another user's workspace is a 404 panel; a silent cluster says so", async () => {
   api.fetchWorkspace.mockResolvedValue({ ok: false, failure: "notFound" });
-  const wrapper = await at("#/workspaces/theirs");
+  const wrapper = await at("/workspaces/theirs");
   expect(wrapper.get("[role='alert']").text()).toContain("vous n'y avez pas accès");
   api.fetchWorkspaces.mockResolvedValue({ ok: false, failure: "unavailable" });
   const down = await at("");
@@ -287,12 +287,12 @@ test("the card shows the volume of its size and the namespace's quotas, as text"
       ],
     }),
   );
-  const wrapper = await at("#/workspaces/weebo-dotfiles-che");
+  const wrapper = await at("/workspaces/weebo-dotfiles-che");
   const facts = wrapper.get(".facts").text();
   expect(facts).toContain("Volume≈environ 93 % de 10 Gio");
   expect(facts).toContain("stockage 20 Gio / 100 Gio · pods 0 / 20");
   expect(wrapper.find(".facts img").exists()).toBe(false);
   api.fetchWorkspace.mockResolvedValue(detail(ws("off")));
-  const off = await at("#/workspaces/off");
+  const off = await at("/workspaces/off");
   expect(off.get(".facts").text()).not.toContain("Quotas du namespace");
 });

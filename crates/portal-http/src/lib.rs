@@ -238,6 +238,48 @@ async fn timeout(req: Request, next: Next) -> Response {
     }
 }
 
+/// Paths that are never a page of the UI (RFC 0015 §5.1): a miss there is a
+/// 404, never `index.html` (threat T1).
+fn reserved(path: &str) -> bool {
+    ["/api", "/auth", "/scalar", "/assets"].iter().any(|p| {
+        path.strip_prefix(p)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    })
+}
+
+/// The UI's files, and `index.html` for any other `GET` or `HEAD` (RFC 0015
+/// §6.2): the page reads its place from the address. Other methods get
+/// `ServeDir`'s 405. Routes of the API answer before this.
+fn ui(
+    dir: std::path::PathBuf,
+) -> tower_http::services::ServeDir<
+    impl tower::Service<
+        Request,
+        Response = Response,
+        Error = std::convert::Infallible,
+        Future = impl Send,
+    > + Clone,
+> {
+    let index = dir.join("index.html");
+    let page = tower::service_fn(move |req: Request| {
+        let index = index.clone();
+        async move {
+            if reserved(req.uri().path()) {
+                return Ok(StatusCode::NOT_FOUND.into_response());
+            }
+            use tower::ServiceExt;
+            let res = tower_http::services::ServeFile::new(index)
+                .oneshot(req)
+                .await;
+            Ok(match res {
+                Ok(r) => r.map(axum::body::Body::new),
+                Err(never) => match never {},
+            })
+        }
+    });
+    tower_http::services::ServeDir::new(dir).fallback(page)
+}
+
 /// The whole application: API, auth (rate limited), `/scalar`, the UI.
 /// 64 requests at once, 10 s each (RFC 0007 §7.5).
 pub fn app(state: AppState, static_dir: Option<&Path>) -> axum::Router {
@@ -261,7 +303,7 @@ pub fn app(state: AppState, static_dir: Option<&Path>) -> axum::Router {
         )));
     }
     if let Some(dir) = static_dir {
-        app = app.fallback_service(tower_http::services::ServeDir::new(dir));
+        app = app.fallback_service(ui(dir.to_path_buf()));
     }
     app.layer(middleware::from_fn_with_state(
         state.clone(),
@@ -284,4 +326,89 @@ pub fn app(state: AppState, static_dir: Option<&Path>) -> axum::Router {
         ),
     )
     .with_state(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use axum::http::{Method, Request, StatusCode, header};
+    use tower::ServiceExt;
+
+    async fn call(
+        dir: &std::path::Path,
+        method: Method,
+        path: &str,
+    ) -> (StatusCode, String, String) {
+        let app = axum::Router::new().fallback_service(super::ui(dir.to_path_buf()));
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = res.status();
+        let kind = res
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .map(|v| v.to_str().unwrap().to_owned())
+            .unwrap_or_default();
+        let body = http_body_util::BodyExt::collect(res.into_body())
+            .await
+            .unwrap()
+            .to_bytes();
+        (status, kind, String::from_utf8_lossy(&body).into_owned())
+    }
+
+    /// RFC 0015 T1: a page is `index.html`; a file is itself; a miss under
+    /// the API, auth, the docs or the assets is a 404, never the page; only
+    /// `GET` and `HEAD`; never a file out of the folder.
+    #[tokio::test]
+    async fn fallback_never_answers_an_api_or_asset_path() {
+        let dir = std::env::temp_dir().join(format!("portal-ui-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        std::fs::write(dir.join("index.html"), "<!doctype html>page").unwrap();
+        std::fs::write(dir.join("assets/app.js"), "js").unwrap();
+        for page in [
+            "/",
+            "/projets/team-weebo/weebodevimage",
+            "/graphe?par=system",
+            "/apis",
+            "/scalarx",
+        ] {
+            let (status, kind, body) = call(&dir, Method::GET, page).await;
+            assert_eq!(
+                (status, body.as_str()),
+                (StatusCode::OK, "<!doctype html>page"),
+                "{page}"
+            );
+            assert!(kind.starts_with("text/html"), "{page}: {kind}");
+        }
+        assert_eq!(call(&dir, Method::GET, "/assets/app.js").await.2, "js");
+        for miss in [
+            "/api",
+            "/api/v1/n-existe-pas",
+            "/auth",
+            "/auth/n-existe-pas",
+            "/scalar/x",
+            "/assets/n-existe-pas.js",
+        ] {
+            let (status, kind, _) = call(&dir, Method::GET, miss).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{miss}");
+            assert!(!kind.starts_with("text/html"), "{miss}: {kind}");
+        }
+        assert_eq!(call(&dir, Method::HEAD, "/projets").await.0, StatusCode::OK);
+        assert_eq!(
+            call(&dir, Method::POST, "/projets").await.0,
+            StatusCode::METHOD_NOT_ALLOWED
+        );
+        for out in ["/../../../etc/passwd", "/%2e%2e/%2e%2e/etc/passwd"] {
+            let (_, _, body) = call(&dir, Method::GET, out).await;
+            assert!(!body.contains("root:"), "{out}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
