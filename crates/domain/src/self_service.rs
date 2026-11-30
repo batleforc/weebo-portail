@@ -263,6 +263,11 @@ fn typed(f: &OfferField, v: &str) -> Result<Value, String> {
                 f.max.map(|m| format!(" d'au plus {m}")).unwrap_or_default()
             )),
         },
+        FieldType::Bool => match v {
+            "true" => Ok(Value::from(true)),
+            "false" => Ok(Value::from(false)),
+            _ => Err(format!("{} : true ou false.", f.label)),
+        },
         FieldType::Text if !v.chars().any(char::is_control) => Ok(Value::from(v)),
         FieldType::Text => Err(format!("{} : aucun caractère de contrôle.", f.label)),
     }
@@ -281,8 +286,15 @@ fn named(f: &OfferField, team: &str, v: &str) -> Result<(), String> {
     });
     if ok {
         Ok(())
-    } else {
+    } else if !f.names.iter().any(|n| n == "{team}") {
         Err(format!("{} : le nom doit commencer par {prefix}", f.label))
+    } else if f.names.len() == 1 {
+        Err(format!("{} : le nom doit être {team}.", f.label))
+    } else {
+        Err(format!(
+            "{} : {team}, ou un nom qui commence par {prefix}",
+            f.label
+        ))
     }
 }
 

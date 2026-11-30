@@ -150,6 +150,8 @@ pub enum FieldType {
     Enum,
     Int,
     Text,
+    /// `true` or `false`, rendered as a boolean (RFC 0011 §4.1).
+    Bool,
 }
 
 /// What the operator says of an offer. Written only when it changes:

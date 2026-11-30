@@ -92,7 +92,8 @@ selfService:
 
 Types de champ : `dns-label`, `slug` (forme générale, le motif exact est
 celui du CRD), `enum` (`values`), `int` (`min`, `max`), `text` (sans
-caractère de contrôle). Toute valeur : 256 octets au plus. `names`
+caractère de contrôle), `bool` (`true` ou `false`, une case à cocher, rendu
+en booléen ; RFC 0011). Toute valeur : 256 octets au plus. `names`
 (`{team}` ou `{team}-*`) borne la valeur par la team choisie ; `same_as`
 recopie un autre champ en minuscules ; `plural` sur un `kind` quand le
 pluriel n'est pas le kind en minuscules plus `s` (`ies` après un `y`).

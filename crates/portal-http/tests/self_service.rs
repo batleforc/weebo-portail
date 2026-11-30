@@ -131,6 +131,42 @@ fn offers() -> Vec<Value> {
             o["spec"]["server_set"] = json!(["spec.ownerRef"]);
             o
         },
+        // RFC 0011: a repository from a template, in an organization of the team.
+        {
+            let mut repo_name = field("spec.name", "Nom du dépôt", "dns-label", false);
+            repo_name["same_as"] = json!("metadata.name");
+            let mut org = field(
+                "spec.organizationRef.remoteName",
+                "Organisation",
+                "dns-label",
+                true,
+            );
+            org["names"] = json!(["{team}", "{team}-*"]);
+            let mut template = field("spec.fromTemplate.repository", "Modèle", "enum", false);
+            template["values"] = json!(["weebo-templates/project"]);
+            template["default"] = json!("weebo-templates/project");
+            let mut private = field("spec.private", "Privé", "bool", false);
+            private["default"] = json!("true");
+            let crd: Value = serde_saphyr::from_str(include_str!(
+                "../../domain/tests/fixtures/crds/forgejorepositories.forgejo.weebo.io.yaml"
+            ))
+            .unwrap();
+            offer(
+                "repository",
+                ("forgejo.weebo.io", "ForgejoRepository"),
+                vec![
+                    field("metadata.name", "Nom", "dns-label", true),
+                    repo_name,
+                    org,
+                    template,
+                    private,
+                ],
+                teams(),
+                crd.pointer("/spec/versions/0/schema/openAPIV3Schema")
+                    .unwrap()
+                    .clone(),
+            )
+        },
         // Phase 2: fourteen free texts, to push a flow cookie over 4000 bytes.
         offer(
             "notes",
@@ -492,6 +528,52 @@ async fn an_organization_is_owned_by_the_developers_forgejo_user() {
         (code, out["error"].as_str()),
         (409, Some("no_forgejo_user"))
     );
+}
+
+/// RFC 0011 §6.P.1, §6.P.2 and T1, T3: a repository is rendered private,
+/// from the template, in an organization of the chosen team; another
+/// team's organization is refused under the field, and nothing is rendered.
+#[tokio::test]
+async fn a_repository_goes_in_an_organization_of_the_chosen_team() {
+    let w = world(1, true).await;
+    let ask = |org: &str| {
+        json!({ "offer": "repository", "team": "weebo",
+                "values": { "metadata.name": "essai", "spec.organizationRef.remoteName": org } })
+    };
+    for org in ["weebo", "weebo-sdk"] {
+        let (code, out) = w.render(&w.max, ask(org)).await;
+        assert_eq!(code, 200, "{out}");
+        let yaml = out["yaml"].as_str().unwrap();
+        assert!(yaml.contains("kind: ForgejoRepository"), "{yaml}");
+        assert!(yaml.contains(&format!("remoteName: {org}")), "{yaml}");
+        assert!(
+            yaml.contains("repository: weebo-templates/project"),
+            "{yaml}"
+        );
+        assert!(yaml.contains("private: true"), "{yaml}");
+        assert!(yaml.contains("namespace: team-weebo"), "{yaml}");
+        assert_eq!(out["file"], "selfservice-repository-essai.yaml");
+    }
+    for org in ["mobile", "mobile-sdk", "weebosdk"] {
+        let (code, out) = w.render(&w.max, ask(org)).await;
+        assert_eq!(
+            (code, out["error"].as_str()),
+            (400, Some("invalid_field")),
+            "{org}"
+        );
+        assert_eq!(out["fields"][0]["field"], "spec.organizationRef.remoteName");
+        assert!(out.get("yaml").is_none(), "{out}");
+    }
+    // A template outside the list, a boolean that is not one.
+    for (path, value) in [
+        ("spec.fromTemplate.repository", "ops/secrets"),
+        ("spec.private", "oui"),
+    ] {
+        let mut sent = ask("weebo");
+        sent["values"][path] = json!(value);
+        let (code, _) = w.render(&w.max, sent).await;
+        assert_eq!(code, 400, "{path}");
+    }
 }
 
 /// RFC 0010 §4.3: the offers pass silent for three resyncs → every offer

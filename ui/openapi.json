@@ -1689,7 +1689,7 @@
           },
           "type": {
             "type": "string",
-            "description": "`dns-label`, `slug`, `enum`, `int`, `text`."
+            "description": "`dns-label`, `slug`, `enum`, `int`, `text`, `bool`."
           },
           "values": {
             "type": "array",

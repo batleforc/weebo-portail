@@ -466,7 +466,8 @@ export const messages = {
       submit: "Vérifier",
       submitting: "Vérification…",
       dnsHint: "minuscules, chiffres, « - »",
-      namesHint: (team: string) => `${team}-… : minuscules, chiffres, « - »`,
+      namesHint: (team: string, own: boolean, prefixed: boolean) =>
+        `${own ? team : ""}${own && prefixed ? " ou " : ""}${prefixed ? `${team}-…` : ""} : minuscules, chiffres, « - »`,
       slugHint: "propriétaire/nom",
       intHint: (min?: number | null, max?: number | null) =>
         `un entier${min == null ? "" : ` d'au moins ${String(min)}`}${max == null ? "" : ` d'au plus ${String(max)}`}`,

@@ -159,7 +159,7 @@ pub struct TeamRepoState {
 pub struct FieldView {
     pub path: String,
     pub label: String,
-    /// `dns-label`, `slug`, `enum`, `int`, `text`.
+    /// `dns-label`, `slug`, `enum`, `int`, `text`, `bool`.
     #[serde(rename = "type")]
     pub type_: String,
     pub required: bool,
@@ -233,6 +233,7 @@ fn kind_name(t: FieldType) -> &'static str {
         FieldType::Enum => "enum",
         FieldType::Int => "int",
         FieldType::Text => "text",
+        FieldType::Bool => "bool",
     }
 }
 

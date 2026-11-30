@@ -2,7 +2,7 @@
 
 | Field       | Value                                                        |
 | ----------- | ------------------------------------------------------------ |
-| Status      | In review (2026-11-30)                                        |
+| Status      | Accepted (2026-11-30)                                         |
 | Short       | Créer un dépôt                                                |
 | Settles     | Comment une team crée le dépôt d'un nouveau projet depuis le portail, dans une organisation qui lui est permise et depuis un modèle |
 | Author      | Max Batleforc                                                 |
@@ -429,7 +429,8 @@ Le quota borne le nombre.
 - **Default behaviour** : sans l'offre ni `forgejoRepositories.enabled`,
   rien ne change.
 - **Migration** : aucune ; `bool` est un ajout au CRD `SelfServiceOffer`.
-- **Operator prerequisites** : le dépôt modèle et son contenu (question 2).
+- **Operator prerequisites** : le contenu du premier modèle,
+  `3.git-template/project` (décision 2).
 - **Rollback** : retirer l'offre **avant** de revenir à un portail plus
   ancien, puis éteindre `forgejoRepositories` ; les dépôts créés restent
   (`Orphan`). Les offres sont lues dans la configuration de l'opérateur
@@ -473,8 +474,8 @@ Le quota borne le nombre.
 
 ### Still open
 
-Aucune. Reste l'accord de l'exploitant sur le `CronJob` de synchronisation
-du §6.3, qui n'était pas dans le brouillon.
+Aucune. Le `CronJob` de synchronisation du §6.3, absent du brouillon, a
+l'accord de l'exploitant (2026-11-30).
 
 ---
 

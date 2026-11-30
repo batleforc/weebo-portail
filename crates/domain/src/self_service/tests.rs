@@ -231,6 +231,49 @@ fn names_follow_the_chosen_team() {
     assert!(ok("portail-").is_err(), "not a DNS label");
 }
 
+/// RFC 0011 §4.3: a boolean is `true` or `false`, rendered as one; and a
+/// field bounded by `{team}` and `{team}-*` says both forms when refused.
+#[test]
+fn bools_are_booleans_and_the_team_itself_can_be_allowed() {
+    let mut o = component();
+    o.fields.push(OfferField {
+        path: "spec.private".into(),
+        label: "Privé".into(),
+        type_: FieldType::Bool,
+        required: false,
+        values: vec![],
+        default: Some("true".into()),
+        min: None,
+        max: None,
+        names: vec![],
+        same_as: None,
+    });
+    assert_eq!(check_offer(&o), Ok(()));
+    o.fields[0].names = vec!["{team}".into(), "{team}-*".into()];
+    let ask = |name: &str, private: Option<&str>| {
+        let mut v = vec![("metadata.name", name), ("spec.locations[0].slug", "a/b")];
+        v.extend(private.map(|p| ("spec.private", p)));
+        build_object(&o, "weebo", &values(&v))
+    };
+    // The default applies, and stays a boolean in the YAML.
+    let (obj, _) = ask("weebo", None).unwrap();
+    assert_eq!(obj["spec"]["private"], json!(true));
+    assert!(to_yaml(&obj).unwrap().contains("private: true"));
+    assert_eq!(
+        ask("weebo-api", Some("false")).unwrap().0["spec"]["private"],
+        json!(false)
+    );
+    assert!(ask("weebo", Some("oui")).is_err());
+    let e = ask("mobile", None).unwrap_err();
+    assert_eq!(
+        e[0].message,
+        "Nom : weebo, ou un nom qui commence par weebo-"
+    );
+    // A default that is not a boolean makes the offer invalid.
+    o.fields[4].default = Some("oui".into());
+    assert!(check_offer(&o).is_err());
+}
+
 #[test]
 fn ints_are_bounded_and_same_as_copies_lowercase() {
     let f = OfferField {

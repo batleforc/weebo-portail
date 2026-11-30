@@ -95,3 +95,17 @@ selfService:
         - { path: spec.fullName, label: "Nom complet", type: text }
         - { path: spec.description, label: "Description", type: text }
         - { path: spec.visibility, label: "Visibilité", type: enum, values: [public, limited, private], default: private }
+    # RFC 0011: a repository from a template, in an organization of the
+    # chosen team; private and with the template's protections by default.
+    - id: forgejo-repository
+      title: "Créer un dépôt"
+      kind: { group: forgejo.weebo.io, version: v1alpha1, kind: ForgejoRepository }
+      policy: { group: forgejo.weebo.io, version: v1alpha1, kind: ForgejoNamespacePolicy }
+      file: "selfservice-repository-{name}.yaml"
+      fields:
+        - { path: metadata.name, label: "Nom", type: dns-label, required: true }
+        - { path: spec.name, label: "Nom du dépôt", type: dns-label, same_as: metadata.name }
+        - { path: spec.organizationRef.remoteName, label: "Organisation", type: dns-label, required: true, names: ["{team}", "{team}-*"] }
+        - { path: spec.fromTemplate.repository, label: "Modèle", type: enum, values: [weebo-templates/project], default: weebo-templates/project }
+        - { path: spec.fromTemplate.protectedBranches, label: "Protections du modèle", type: bool, default: "true" }
+        - { path: spec.private, label: "Privé", type: bool, default: "true" }

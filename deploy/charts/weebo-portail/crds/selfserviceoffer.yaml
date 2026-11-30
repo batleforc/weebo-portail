@@ -92,7 +92,8 @@
                             "slug",
                             "enum",
                             "int",
-                            "text"
+                            "text",
+                            "bool"
                           ],
                           "type": "string"
                         },

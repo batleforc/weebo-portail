@@ -314,3 +314,40 @@ test("back past ten minutes, no offer in the address: the outcome is still shown
   expect(document.activeElement?.id).toBe("ss-back-title");
   w.unmount();
 });
+
+test("RFC 0011: a boolean is a checkbox on its default, a bounded name is prefilled and says its two forms", async () => {
+  const field = (path: string, label: string, type: string, over: object = {}) => ({
+    path, label, type, required: false, values: [], default: null, min: null, max: null, names: [], sameAs: null, ...over,
+  });
+  const repository = {
+    id: "forgejo-repository",
+    title: "Créer un dépôt",
+    group: "forgejo.weebo.io",
+    kind: "ForgejoRepository",
+    fields: [
+      field("metadata.name", "Nom", "dns-label", { required: true }),
+      field("spec.organizationRef.remoteName", "Organisation", "dns-label", { required: true, names: ["{team}", "{team}-*"] }),
+      field("spec.private", "Privé", "bool", { default: "true" }),
+      field("spec.fromTemplate.gitHooks", "Hooks", "bool"),
+    ],
+    teams: [{ team: "portail", open: true, reason: "Open" }],
+  };
+  api.fetchOffers.mockResolvedValue({ ok: true, value: { ...offers, teams: ["portail"], offers: [repository] } });
+  api.renderSelfService.mockResolvedValue({ ok: false, error: { kind: "code", code: "unavailable" } });
+  const w = mount(Page, { props: { offerId: "forgejo-repository" } });
+  await flushPromises();
+  const boxes = w.findAll('input[type="checkbox"]');
+  expect(boxes.map((b) => (b.element instanceof HTMLInputElement ? b.element.checked : undefined))).toEqual([true, false]);
+  const org = w.findAll('input[type="text"]')[1];
+  expect(org?.element instanceof HTMLInputElement ? org.element.value : undefined).toBe("portail");
+  expect(w.text()).toContain("portail ou portail-… : minuscules, chiffres, « - »");
+  await boxes[0]?.setValue(false);
+  await w.get("form").trigger("submit");
+  expect(api.renderSelfService.mock.calls[0]).toEqual([
+    {
+      offer: "forgejo-repository",
+      team: "portail",
+      values: { "metadata.name": "", "spec.organizationRef.remoteName": "portail", "spec.private": "false", "spec.fromTemplate.gitHooks": "false" },
+    },
+  ]);
+});

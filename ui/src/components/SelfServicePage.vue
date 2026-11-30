@@ -132,7 +132,14 @@ function initial(f: FieldView): string {
   if (f.default != null) {
     return f.default;
   }
-  return f.names.includes("{team}-*") && team.value !== undefined ? `${team.value}-` : "";
+  if (f.type === "bool") {
+    return "false";
+  }
+  if (team.value === undefined) {
+    return "";
+  }
+  // The team's own name when it is allowed, else the prefix to complete.
+  return f.names.includes("{team}") ? team.value : f.names.includes("{team}-*") ? `${team.value}-` : "";
 }
 
 function resetForm(): void {
@@ -149,7 +156,7 @@ watch([offer, team], resetForm);
 
 function hint(f: FieldView): string | undefined {
   if (f.names.length > 0 && team.value !== undefined) {
-    return s.form.namesHint(team.value);
+    return s.form.namesHint(team.value, f.names.includes("{team}"), f.names.includes("{team}-*"));
   }
   switch (f.type) {
     case "dns-label":
@@ -647,6 +654,28 @@ onMounted(() => {
                 class="raw"
               >({{ errorOf(f.path)?.raw }})</span></span>
             </fieldset>
+            <div
+              v-else-if="f.type === 'bool'"
+              class="field"
+            >
+              <label class="radio">
+                <input
+                  :id="id(i)"
+                  v-model="values[f.path]"
+                  type="checkbox"
+                  true-value="true"
+                  false-value="false"
+                  :aria-invalid="errorOf(f.path) ? 'true' : undefined"
+                  :aria-describedby="describedBy(f, i)"
+                >
+                {{ f.label }}
+              </label>
+              <span
+                v-if="errorOf(f.path)"
+                :id="`${id(i)}-error`"
+                class="error"
+              >{{ errorOf(f.path)?.message }}</span>
+            </div>
             <div
               v-else
               class="field"

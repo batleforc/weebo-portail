@@ -29,6 +29,12 @@ const VENDORED: &[(&str, Option<&str>)] = &[
         "crates/domain/tests/fixtures/crds/forgejoorganizations.forgejo.weebo.io.yaml",
         None,
     ),
+    // weebo-forgejo's `deploy/crd/forgejorepository.yaml`, copied at
+    // `dbb9be1` (v0.12.1), RFC 0011.
+    (
+        "crates/domain/tests/fixtures/crds/forgejorepositories.forgejo.weebo.io.yaml",
+        None,
+    ),
 ];
 
 fn read(path: &str) -> String {
@@ -115,6 +121,7 @@ fn every_shipped_offer_matches_its_crd() {
             let int_or_string = node["x-kubernetes-int-or-string"] == true;
             let ok = match f.type_ {
                 FieldType::Int => ty == "integer" || int_or_string,
+                FieldType::Bool => ty == "boolean",
                 _ => ty == "string" || int_or_string,
             };
             assert!(
