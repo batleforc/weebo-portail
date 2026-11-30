@@ -125,6 +125,13 @@ path = "fuzz_targets/package_json.rs"
 test = false
 doc = false
 
+# Threat T7 (RFC 0019 §7.1): Uptime Kuma's /metrics, Prometheus text.
+[[bin]]
+name = "prometheus_text"
+path = "fuzz_targets/prometheus_text.rs"
+test = false
+doc = false
+
 [[bin]]
 name = "tech_tree"
 path = "fuzz_targets/tech_tree.rs"

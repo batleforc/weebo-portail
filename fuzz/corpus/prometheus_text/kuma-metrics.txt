@@ -1,0 +1,5 @@
+# HELP monitor_status Monitor Status (1 = UP, 0= DOWN, 2= PENDING, 3= MAINTENANCE)
+# TYPE monitor_status gauge
+monitor_status{monitor_name="team-weebo/weebo-portail",monitor_type="http",monitor_url="https://portal.weebo.poc",monitor_hostname="null",monitor_port="null"} 0
+monitor_status{monitor_name="google",monitor_type="http",monitor_url="https://google.com",monitor_hostname="null",monitor_port="null"} 1
+monitor_response_time{monitor_name="google"} 42 1700000000

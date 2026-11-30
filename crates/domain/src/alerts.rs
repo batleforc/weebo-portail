@@ -9,6 +9,8 @@ use catalog_api::{Alert, AlertSeverity, safe_link};
 
 use crate::operations::clean_text;
 
+pub mod prometheus;
+
 /// Most alerts kept per component (RFC 0019 §4.2, threat T7).
 pub const MAX_ALERTS: usize = 16;
 /// Most labels read per alert.

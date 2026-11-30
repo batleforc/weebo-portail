@@ -14,6 +14,7 @@ use crate::http::{Body, ReadHttp};
 
 mod alertmanager;
 mod gatus;
+mod kuma;
 
 /// How a source is authenticated.
 #[derive(Clone)]
@@ -127,7 +128,7 @@ impl AlertSource for HttpAlertSource {
                 alertmanager::parse(&body)
             }
             SourceKind::Gatus => gatus::parse(&self.get(client, gatus::PATH, None).await?),
-            SourceKind::UptimeKuma => Err("no adapter for this kind yet".into()),
+            SourceKind::UptimeKuma => kuma::parse(&self.get(client, kuma::PATH, None).await?),
         }
     }
 }

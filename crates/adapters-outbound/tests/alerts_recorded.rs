@@ -128,3 +128,28 @@ async fn grafana_reads_its_builtin_alertmanager() {
         ]
     );
 }
+
+/// §6.P.8: a monitor down is a `warning` named by its `monitor_name`; one
+/// up is not; `google` comes back too, the pass counts it unmatched. Its
+/// API key goes as a basic password.
+#[tokio::test]
+async fn uptime_kuma_monitors_down_are_alerts() {
+    let rec = RecordedAlerts::start().await;
+    let kuma = source(
+        SourceKind::UptimeKuma,
+        &format!("{}/ok", rec.url),
+        Auth::BasicPassword(TOKEN.into()),
+    );
+    let alerts = kuma.firing().await.unwrap();
+    let names: Vec<&str> = alerts.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["team-weebo/weebo-portail", "google"]);
+    assert_eq!(alerts[0].labels["monitor_name"], "team-weebo/weebo-portail");
+    assert_eq!(rec.seen(), ["GET /ok/metrics auth=yes"]);
+    // A page that is not the exposition format: refused, a short cause.
+    let html = source(
+        SourceKind::UptimeKuma,
+        &format!("{}/notjson", rec.url),
+        Auth::BasicPassword(TOKEN.into()),
+    );
+    assert_eq!(html.firing().await.unwrap_err(), "unexpected answer");
+}
