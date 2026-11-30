@@ -209,6 +209,20 @@ selfService:
   oauthSecret: portal-forgejo-oauth
   offers: []
 
+# Prometheus metrics of both pods, plain HTTP on a port of their own
+# (`GET /metrics`, env WEEBO_METRICS_ADDR): never behind the ingress, and
+# closed by the network policy until `networkPolicy.metricsFrom` names the
+# scraper. Independent from an OTLP export (OTEL_EXPORTER_OTLP_ENDPOINT).
+# The operator: weebo_catalog_pass_total{pass,result},
+# weebo_catalog_pass_duration_seconds, weebo_catalog_selfservice_offers.
+# The portal: weebo_portal_http_requests_total{route,method,status},
+# weebo_portal_http_request_duration_seconds. docs/metriques.md.
+metrics:
+  enabled: true
+  port: 9090
+# Annotations of both pod templates, e.g. the collector's discovery hints.
+podAnnotations: {}
+
 # CiliumNetworkPolicy for both pods (RFC 0007 §6.4): the portal reaches the
 # apiserver and Dex, nothing on the Internet; the operator the apiserver,
 # and Traefik when forges are configured (git.weebo.poc). *.weebo.poc is
@@ -220,3 +234,6 @@ networkPolicy:
     namespace: traefik
     labels: { app.kubernetes.io/name: traefik }
     port: "8443"
+  # Cilium peers (`fromEndpoints`, `fromEntities`…) allowed to scrape the
+  # metrics port of both pods. Empty: nobody.
+  metricsFrom: []

@@ -57,6 +57,9 @@ spec:
         app.kubernetes.io/name: portal
       annotations:
         checksum/config: {{ include "weebo-portail.portalConfig" . | sha256sum | trunc 16 }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
     spec:
       serviceAccountName: portal
       automountServiceAccountToken: false
@@ -69,9 +72,18 @@ spec:
           env:
             - name: RUST_LOG
               value: {{ .Values.portal.logLevel | quote }}
+            - name: LOG_FORMAT
+              value: json
+            {{- if .Values.metrics.enabled }}
+            - name: WEEBO_METRICS_ADDR
+              value: "0.0.0.0:{{ .Values.metrics.port }}"
+            {{- end }}
           ports:
             - { name: http, containerPort: 8080, protocol: TCP }
             - { name: health, containerPort: 8081, protocol: TCP }
+            {{- if .Values.metrics.enabled }}
+            - { name: metrics, containerPort: {{ .Values.metrics.port }}, protocol: TCP }
+            {{- end }}
           readinessProbe:
             httpGet: { path: /readyz, port: health }
           livenessProbe:

@@ -588,6 +588,7 @@ version = "0.3.0"
 dependencies = [
  "catalog-application",
  "jiff",
+ "opentelemetry",
  "tokio",
  "tracing",
  "weebo-kit-runtime",
@@ -2556,6 +2557,7 @@ dependencies = [
  "portable-atomic",
  "rand 0.9.5",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -2839,6 +2841,8 @@ dependencies = [
  "jiff",
  "k8s-openapi",
  "kube",
+ "opentelemetry",
+ "opentelemetry_sdk",
  "portal-auth",
  "reqwest",
  "rustls",
@@ -2857,6 +2861,7 @@ dependencies = [
  "utoipa",
  "utoipa-axum",
  "utoipa-scalar",
+ "weebo-kit-runtime",
 ]
 
 [[package]]

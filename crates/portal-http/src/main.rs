@@ -55,10 +55,14 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    tracing_subscriber::fmt()
-        .json()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-        .init();
+    // Logs (JSON with LOG_FORMAT=json), OTLP and the Prometheus registry.
+    let telemetry = match weebo_kit_runtime::telemetry::init("portal") {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("telemetry: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -70,13 +74,23 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match runtime.block_on(run(&config_path)) {
+    let result = runtime.block_on(async {
+        // On WEEBO_METRICS_ADDR, a port of its own: never behind the ingress.
+        telemetry
+            .serve_metrics()
+            .await
+            .map_err(|e| format!("metrics: {e}"))?;
+        run(&config_path).await
+    });
+    let code = match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             tracing::error!(error = %e, "portal failed");
             ExitCode::FAILURE
         }
-    }
+    };
+    telemetry.shutdown();
+    code
 }
 
 fn read(path: &std::path::Path) -> Result<Vec<u8>, String> {

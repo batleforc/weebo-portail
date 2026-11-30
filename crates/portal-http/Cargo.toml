@@ -25,6 +25,7 @@ futures = { version = "0.3", default-features = false, features = ["std"] }
 jiff = { workspace = true }
 k8s-openapi = { workspace = true }
 kube = { workspace = true }
+opentelemetry = { workspace = true }
 rustls = { workspace = true }
 portal-auth = { workspace = true }
 # RFC 0010 phase 2: the Forgejo write client (portal-auth already links it).
@@ -38,18 +39,23 @@ toml = { workspace = true }
 tower = { workspace = true }
 tower-http = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 utoipa = { workspace = true }
 utoipa-axum = { workspace = true }
 utoipa-scalar = { workspace = true }
+# Logs, OTLP and `GET /metrics` as in the operators (telemetry only: the
+# portal still builds no client of its own, clippy.toml).
+weebo-kit-runtime = { workspace = true }
 
 [dev-dependencies]
 # The operator's pass, run in the end-to-end test (§6.P.3, §6.P.8).
 catalog-adapters-outbound = { workspace = true }
 catalog-application = { workspace = true }
 http-body-util = { workspace = true }
+# tests/metrics.rs reads the points back from memory.
+opentelemetry_sdk = { version = "0.33", features = ["metrics", "testing"] }
 serde-saphyr = { workspace = true }
 testkit = { workspace = true }
+tracing-subscriber = { workspace = true }
 
 [lints]
 workspace = true

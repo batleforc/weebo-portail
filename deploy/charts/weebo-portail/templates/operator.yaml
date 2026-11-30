@@ -369,6 +369,9 @@ spec:
         app.kubernetes.io/name: catalog-operator
       annotations:
         checksum/config: {{ include "weebo-portail.operatorConfig" . | sha256sum | trunc 16 }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
     spec:
       serviceAccountName: catalog-operator
       securityContext:
@@ -382,8 +385,15 @@ spec:
               value: {{ .Values.operator.logLevel | quote }}
             - name: LOG_FORMAT
               value: json
+            {{- if .Values.metrics.enabled }}
+            - name: WEEBO_METRICS_ADDR
+              value: "0.0.0.0:{{ .Values.metrics.port }}"
+            {{- end }}
           ports:
             - { name: health, containerPort: 8081, protocol: TCP }
+            {{- if .Values.metrics.enabled }}
+            - { name: metrics, containerPort: {{ .Values.metrics.port }}, protocol: TCP }
+            {{- end }}
           readinessProbe:
             httpGet: { path: /readyz, port: health }
           livenessProbe:

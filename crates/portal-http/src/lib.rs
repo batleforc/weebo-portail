@@ -14,7 +14,8 @@ pub mod session;
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 use axum::extract::{MatchedPath, Request};
 use axum::http::{HeaderValue, StatusCode, header};
@@ -131,9 +132,34 @@ pub const APP_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'sel
      img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; \
      base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
-/// Security and cache headers, and one log line per request naming the
-/// route's template, never its path or query (threat T16).
+/// `weebo_portal_http_requests_total{route,method,status}` and
+/// `weebo_portal_http_request_duration_seconds{route}`: the route's
+/// template, as in the log line (T16). Built at the first request, after
+/// `main` installed the meter provider: an instrument made before stays a
+/// no-op.
+static REQUESTS: LazyLock<(
+    opentelemetry::metrics::Counter<u64>,
+    opentelemetry::metrics::Histogram<f64>,
+)> = LazyLock::new(|| {
+    let meter = opentelemetry::global::meter("portal");
+    (
+        meter
+            .u64_counter("weebo_portal_http_requests")
+            .with_description("Requests, by route template, method and status")
+            .build(),
+        meter
+            .f64_histogram("weebo_portal_http_request_duration")
+            .with_description("Request duration, by route template")
+            .with_unit("s")
+            .with_boundaries(weebo_kit_runtime::metrics::DURATION_BUCKETS.to_vec())
+            .build(),
+    )
+});
+
+/// Security and cache headers, one log line and one metric point per
+/// request naming the route's template, never its path or query (threat T16).
 async fn headers(req: Request, next: Next) -> Response {
+    let started = Instant::now();
     let path = req.uri().path().to_owned();
     let route = req
         .extensions()
@@ -175,6 +201,18 @@ async fn headers(req: Request, next: Next) -> Response {
         "no-cache"
     };
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+    let route_attr = opentelemetry::KeyValue::new("route", route.clone());
+    REQUESTS.0.add(
+        1,
+        &[
+            route_attr.clone(),
+            opentelemetry::KeyValue::new("method", method.to_string()),
+            opentelemetry::KeyValue::new("status", i64::from(res.status().as_u16())),
+        ],
+    );
+    REQUESTS
+        .1
+        .record(started.elapsed().as_secs_f64(), &[route_attr]);
     if route == "static" {
         tracing::debug!(%method, status = res.status().as_u16(), "static file");
     } else {

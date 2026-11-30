@@ -25,6 +25,11 @@ spec:
         - matchLabels: {{ toJson $traefik }}
       toPorts:
         - ports: [{ port: "8080", protocol: TCP }]
+    {{- if .Values.metrics.enabled }}
+    {{- range .Values.networkPolicy.metricsFrom }}
+    - {{ merge (dict "toPorts" (list (dict "ports" (list (dict "port" ($.Values.metrics.port | toString) "protocol" "TCP"))))) . | toJson }}
+    {{- end }}
+    {{- end }}
   egress:
     - toEntities: [kube-apiserver]
     - toEndpoints:
@@ -62,9 +67,15 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: catalog-operator
-  # An empty rule: nothing comes in (probes come from the node).
+  # An empty rule: nothing comes in (probes come from the node), but the
+  # scraper on the metrics port.
   ingress:
     - {}
+    {{- if .Values.metrics.enabled }}
+    {{- range .Values.networkPolicy.metricsFrom }}
+    - {{ merge (dict "toPorts" (list (dict "ports" (list (dict "port" ($.Values.metrics.port | toString) "protocol" "TCP"))))) . | toJson }}
+    {{- end }}
+    {{- end }}
   egress:
     - toEntities: [kube-apiserver]
     - toEndpoints:

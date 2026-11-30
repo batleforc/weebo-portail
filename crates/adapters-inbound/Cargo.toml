@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 catalog-application = { workspace = true }
 jiff = { workspace = true }
+opentelemetry = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 weebo-kit-runtime = { workspace = true }

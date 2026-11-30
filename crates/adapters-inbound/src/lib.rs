@@ -3,7 +3,7 @@
 //! `resync`, the heartbeat's own cadence (RFC 0007 §5.4).
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use catalog_application::components::{
     ComponentPass, ComponentStore, Forge, MirrorSource, ObjectSource, ObjectsRead, RouteSource,
@@ -13,10 +13,53 @@ use catalog_application::technologies::EolSource;
 use catalog_application::usage::{UsagePass, UsageStore};
 use catalog_application::{ApplicationSource, CatalogPass, CatalogStore};
 use jiff::Timestamp;
+use opentelemetry::KeyValue;
+use opentelemetry::metrics::{Counter, Gauge, Histogram};
 use weebo_kit_runtime::{Health, Shutdown};
 
 /// Health component name of the pass.
 pub const COMPONENT: &str = "catalog-pass";
+
+/// `weebo_catalog_pass_total{pass,result}`,
+/// `weebo_catalog_pass_duration_seconds{pass}` and
+/// `weebo_catalog_selfservice_offers{state}` (RFC 0010 §10.1). No-ops until
+/// the kit's telemetry installs a provider (`WEEBO_METRICS_ADDR` or OTLP).
+struct PassMetrics {
+    total: Counter<u64>,
+    duration: Histogram<f64>,
+    offers: Gauge<u64>,
+}
+
+impl PassMetrics {
+    fn new() -> Self {
+        let meter = opentelemetry::global::meter("catalog-operator");
+        Self {
+            // The Prometheus exporter adds `_total` and the unit itself.
+            total: meter
+                .u64_counter("weebo_catalog_pass")
+                .with_description("Passes of the catalog operator, by pass and result")
+                .build(),
+            duration: meter
+                .f64_histogram("weebo_catalog_pass_duration")
+                .with_description("Duration of a pass")
+                .with_unit("s")
+                .with_boundaries(weebo_kit_runtime::metrics::DURATION_BUCKETS.to_vec())
+                .build(),
+            offers: meter
+                .u64_gauge("weebo_catalog_selfservice_offers")
+                .with_description("(offer, team) pairs of the self-service, by state")
+                .build(),
+        }
+    }
+
+    fn record(&self, pass: &'static str, ok: bool, since: Instant) {
+        let result = if ok { "success" } else { "error" };
+        let attrs = [KeyValue::new("pass", pass), KeyValue::new("result", result)];
+        self.total.add(1, &attrs);
+        self.duration
+            .record(since.elapsed().as_secs_f64(), &attrs[..1]);
+    }
+}
 
 /// Runs a pass now, then every `every`, until `shutdown`: the projects
 /// first (phase 2, when forges are configured), then the bricks and the
@@ -60,12 +103,14 @@ pub async fn run<A, C, S, F, M, E, U, O, R, P, G>(
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let stop = shutdown.wait();
     tokio::pin!(stop);
+    let metrics = PassMetrics::new();
     loop {
         tokio::select! {
             () = &mut stop => return,
             _ = ticker.tick() => {}
         }
         let now = Timestamp::now();
+        let started = Instant::now();
         let mut beats = Vec::new();
         // Listed once: the bricks and the projects' facets share it.
         let apps = pass.applications().await;
@@ -98,6 +143,7 @@ pub async fn run<A, C, S, F, M, E, U, O, R, P, G>(
             for error in &r.errors {
                 tracing::warn!(%error, "components pass");
             }
+            metrics.record("components", r.errors.is_empty(), started);
             tracing::info!(
                 forge_calls = r.forge_calls,
                 errors = r.errors.len(),
@@ -111,7 +157,9 @@ pub async fn run<A, C, S, F, M, E, U, O, R, P, G>(
                     .map(|(s, _)| s.as_str().to_owned()),
             );
         }
+        let usage_started = Instant::now();
         let u = usage.run().await;
+        metrics.record("usage", u.errors.is_empty(), usage_started);
         for error in &u.errors {
             tracing::warn!(%error, "workspace usage pass");
         }
@@ -125,7 +173,9 @@ pub async fn run<A, C, S, F, M, E, U, O, R, P, G>(
         if u.beat {
             beats.push(catalog_application::usage::BEAT.to_owned());
         }
+        let offers_started = Instant::now();
         let s = offers.run(now).await;
+        metrics.record("offers", s.errors.is_empty(), offers_started);
         for error in &s.errors {
             tracing::warn!(%error, "offers pass");
         }
@@ -138,9 +188,16 @@ pub async fn run<A, C, S, F, M, E, U, O, R, P, G>(
                 catalog_selfservice_offers_closed = s.closed,
                 "self-service offers"
             );
+            for (state, n) in [("open", s.open), ("closed", s.closed)] {
+                metrics
+                    .offers
+                    .record(n as u64, &[KeyValue::new("state", state)]);
+            }
             beats.push(catalog_application::self_service::BEAT.to_owned());
         }
         let report = pass.run_listed(now, &beats, apps).await;
+        // The whole tick: the one an alert on a late catalog watches.
+        metrics.record("catalog", report.source_ok && report.index_written, started);
         for error in &report.errors {
             tracing::warn!(%error, "catalog pass");
         }
