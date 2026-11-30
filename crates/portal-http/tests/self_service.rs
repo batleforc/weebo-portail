@@ -1233,7 +1233,10 @@ mod phase2 {
         let (code, state) = w
             .forge
             .authorize(s.body["authorizeUrl"].as_str().unwrap(), max());
-        let tampered = format!("{}x{}", &state[..8], &state[9..]);
+        // One character changed for sure: the state is random, and one in
+        // sixty-four already holds an `x` there.
+        let other = if &state[8..9] == "x" { "y" } else { "x" };
+        let tampered = format!("{}{other}{}", &state[..8], &state[9..]);
         let (to, _, _) = w
             .callback(
                 &w.max,
