@@ -1,6 +1,6 @@
 [tools]
 cocogitto = "latest"
-node = "24"
+node = "26"
 rust = { version = "latest", components = ["rustfmt", "clippy"], profile = "default" }
 task = "latest"
 gitleaks = "latest"
@@ -12,7 +12,7 @@ rtk = "latest"
 uv = "latest"
 "pipx:desloppify[full]" = "latest"
 "pipx:graphifyy" = "latest"
-"github:batleforc/weebo-skillsagent" = "0.17.0"
+"github:batleforc/weebo-skillsagent" = "0.19.0"
 cargo-binstall = "latest"
 pipx = "latest"
 # UI (weebo-api-contract): node above, pnpm for ui/
