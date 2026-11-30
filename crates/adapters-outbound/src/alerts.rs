@@ -13,6 +13,7 @@ pub use crate::http::ForgeError;
 use crate::http::{Body, ReadHttp};
 
 mod alertmanager;
+mod gatus;
 
 /// How a source is authenticated.
 #[derive(Clone)]
@@ -112,9 +113,21 @@ impl AlertSource for HttpAlertSource {
                     .await?;
                 alertmanager::parse(&body)
             }
-            SourceKind::Grafana | SourceKind::Gatus | SourceKind::UptimeKuma => {
-                Err("no adapter for this kind yet".into())
+            // shortcut: RFC 0019 decision 7 and §6.P.6, the path of Grafana's
+            // built-in Alertmanager is the one the RFC names, not yet
+            // confirmed against Grafana 13 (nor that a weak role gets 403).
+            SourceKind::Grafana => {
+                let body = self
+                    .get(
+                        client,
+                        alertmanager::GRAFANA_PATH,
+                        Some(alertmanager::QUERY),
+                    )
+                    .await?;
+                alertmanager::parse(&body)
             }
+            SourceKind::Gatus => gatus::parse(&self.get(client, gatus::PATH, None).await?),
+            SourceKind::UptimeKuma => Err("no adapter for this kind yet".into()),
         }
     }
 }

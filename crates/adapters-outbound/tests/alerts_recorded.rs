@@ -89,3 +89,42 @@ async fn source_error_has_no_body_nor_token() {
     let disabled = HttpAlertSource::disabled(SourceKind::Alertmanager);
     assert_eq!(disabled.firing().await.unwrap_err(), "SecretUnreadable");
 }
+
+/// §6.P.7 (recorded, to confirm on Gatus 5.38): an endpoint whose last
+/// result failed is a `warning`, attached by `group` and `name`; one whose
+/// last result passed, or that has none, is not.
+#[tokio::test]
+async fn gatus_failing_endpoints_are_alerts() {
+    let rec = RecordedAlerts::start().await;
+    let gatus = source(
+        SourceKind::Gatus,
+        &format!("{}/ok", rec.url),
+        Auth::Bearer(TOKEN.into()),
+    );
+    let alerts = gatus.firing().await.unwrap();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].name, "weebo-portail");
+    assert_eq!(alerts[0].severity, AlertSeverity::Warning);
+    assert_eq!(alerts[0].since, None, "first seen, set by the pass");
+    assert_eq!(alerts[0].labels["group"], "team-weebo");
+    assert_eq!(alerts[0].summary.as_deref(), Some("HTTP 503"));
+    assert_eq!(rec.seen(), ["GET /ok/api/v1/endpoints/statuses auth=yes"]);
+}
+
+/// Decision 7: Grafana's path as the RFC names it, behind its source.
+#[tokio::test]
+async fn grafana_reads_its_builtin_alertmanager() {
+    let rec = RecordedAlerts::start().await;
+    let grafana = source(
+        SourceKind::Grafana,
+        &format!("{}/ok", rec.url),
+        Auth::Bearer(TOKEN.into()),
+    );
+    assert_eq!(grafana.firing().await.unwrap().len(), 2);
+    assert_eq!(
+        rec.seen(),
+        [
+            "GET /ok/api/alertmanager/grafana/api/v2/alerts?active=true&silenced=false&inhibited=false auth=yes"
+        ]
+    );
+}

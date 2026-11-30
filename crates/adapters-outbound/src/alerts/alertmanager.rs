@@ -8,6 +8,8 @@ use catalog_domain::alerts::{FiringAlert, bounded_labels, severity_of};
 use serde::Deserialize;
 
 pub(super) const PATH: &str = "/api/v2/alerts";
+/// Grafana's built-in Alertmanager (RFC 0019 §6.P.6, to confirm).
+pub(super) const GRAFANA_PATH: &str = "/api/alertmanager/grafana/api/v2/alerts";
 /// Firing, not silenced, not inhibited (RFC 0019 §4.2).
 pub(super) const QUERY: &str = "active=true&silenced=false&inhibited=false";
 
