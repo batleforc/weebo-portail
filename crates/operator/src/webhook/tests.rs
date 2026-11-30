@@ -234,7 +234,12 @@ async fn slow_webhook_is_cut() {
     let (w, wake) = webhook();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, router(w)).await });
+    tokio::spawn(serve(
+        listener,
+        router(w),
+        HEADER_WITHIN,
+        std::future::pending(),
+    ));
     let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
     let head = format!(
         "POST /hooks/alerts/am HTTP/1.1\r\nhost: x\r\nauthorization: Bearer {}\r\ncontent-length: 10\r\n\r\n",
@@ -290,5 +295,29 @@ async fn unknown_webhook_id_is_not_logged() {
         "{text}"
     );
     assert!(!text.contains("inconnu"), "{text}");
+    assert!(!woken(&wake).await);
+}
+
+/// T4 (RFC 0019 §18): a client that never finishes its headers is cut by
+/// the header deadline, without waking anything.
+#[tokio::test]
+async fn slow_headers_are_cut() {
+    let _serial = SERIAL.lock().await;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (w, wake) = webhook();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let within = Duration::from_millis(300);
+    tokio::spawn(serve(listener, router(w), within, std::future::pending()));
+    let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+    s.write_all(b"POST /hooks/alerts/am HTTP/1.1\r\nhost: x\r\n")
+        .await
+        .unwrap();
+    let started = Instant::now();
+    let mut buf = vec![0; 256];
+    // Cut: the server answers 408 or closes; either way the read ends.
+    let read = tokio::time::timeout(Duration::from_secs(5), s.read(&mut buf)).await;
+    assert!(read.is_ok(), "the server cut the connection");
+    assert!(started.elapsed() < Duration::from_secs(3));
     assert!(!woken(&wake).await);
 }

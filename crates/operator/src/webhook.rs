@@ -3,7 +3,8 @@
 //! interpreted. Fail closed: a source without a webhook secret, an unknown
 //! `id`, a bad signature or bearer get the same `401`. Bounds (threat T4):
 //! `Content-Length` required and ≤ 64 KiB, headers ≤ 8 KiB, the body read
-//! within 5 s, 16 connections, 60 authenticated calls a minute per source,
+//! within 5 s, the headers within 5 s (`serve`), 64 open connections and
+//! 16 calls at once, 60 authenticated calls a minute per source,
 //! 120 refusals a minute in all, one early pass every 60 s.
 
 use std::collections::BTreeMap;
@@ -24,6 +25,10 @@ pub(super) const MAX_BODY: usize = 64 * 1024;
 const MAX_HEADERS: usize = 8 * 1024;
 const READ_WITHIN: Duration = Duration::from_secs(5);
 const CONNECTIONS: usize = 16;
+/// Connections held open at once, idle ones included (threat T4).
+const OPEN_CONNECTIONS: usize = 64;
+/// A connection never lives longer than this, whatever it sends.
+const CONNECTION_LIFETIME: Duration = Duration::from_secs(15);
 const ACCEPTED_PER_MINUTE: u32 = 60;
 const REFUSED_PER_MINUTE: u32 = 120;
 /// One early pass at most per this.
@@ -252,6 +257,53 @@ pub(super) fn router(w: Arc<Webhook>) -> Router {
         .layer(axum::extract::DefaultBodyLimit::max(MAX_BODY))
         .layer(tower::limit::GlobalConcurrencyLimitLayer::new(CONNECTIONS))
 }
+
+/// Serves `router` on `listener` until `stop`: like `axum::serve`, but the
+/// request head must arrive within `header_within` (a slow client is cut,
+/// threat T4), at most 64 connections are open and none lives past 15 s.
+pub(super) async fn serve(
+    listener: tokio::net::TcpListener,
+    router: Router,
+    header_within: Duration,
+    stop: impl std::future::Future<Output = ()>,
+) {
+    let open = Arc::new(tokio::sync::Semaphore::new(OPEN_CONNECTIONS));
+    tokio::pin!(stop);
+    loop {
+        let Ok(permit) = open.clone().acquire_owned().await else {
+            return;
+        };
+        let stream = tokio::select! {
+            () = &mut stop => return,
+            accepted = listener.accept() => match accepted {
+                Ok((stream, _)) => stream,
+                Err(error) => {
+                    tracing::warn!(%error, "alerts webhook: accept");
+                    // EMFILE and the like: no hot loop.
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                }
+            },
+        };
+        let service = hyper_util::service::TowerToHyperService::new(router.clone());
+        tokio::spawn(async move {
+            let _permit = permit;
+            let connection = hyper::server::conn::http1::Builder::new()
+                .timer(hyper_util::rt::TokioTimer::new())
+                .header_read_timeout(header_within)
+                // hyper refuses less than 8 KiB: MAX_HEADERS is that floor.
+                .max_buf_size(MAX_HEADERS)
+                .serve_connection(hyper_util::rt::TokioIo::new(stream), service);
+            // Cut, not an error: the client was too slow or kept it open.
+            if let Ok(Err(error)) = tokio::time::timeout(CONNECTION_LIFETIME, connection).await {
+                tracing::debug!(%error, "alerts webhook: connection");
+            }
+        });
+    }
+}
+
+/// The header deadline of the real listener.
+pub(super) const HEADER_WITHIN: Duration = READ_WITHIN;
 
 #[cfg(test)]
 mod tests;

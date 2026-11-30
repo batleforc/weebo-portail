@@ -665,14 +665,12 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
                 // A port that cannot be bound stops the start, like the probes'.
                 let listener = tokio::net::TcpListener::bind(addr).await?;
                 let stop = shutdown.wait();
-                tokio::spawn(async move {
-                    if let Err(err) = axum::serve(listener, webhook::router(hooks))
-                        .with_graceful_shutdown(stop)
-                        .await
-                    {
-                        tracing::error!(error = %err, "alerts webhook stopped");
-                    }
-                });
+                tokio::spawn(webhook::serve(
+                    listener,
+                    webhook::router(hooks),
+                    webhook::HEADER_WITHIN,
+                    stop,
+                ));
                 tracing::info!(%addr, "alerts webhook listening");
             }
             sources

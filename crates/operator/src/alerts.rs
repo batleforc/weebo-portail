@@ -158,11 +158,7 @@ pub(super) fn read_secret(id: &str, what: &str, path: &str) -> Option<String> {
         .map(|s| s.trim().to_owned())
         .filter(|s| s.len() >= MIN_SECRET);
     if secret.is_none() {
-        tracing::error!(
-            source = id,
-            what,
-            "alert source secret unreadable: source disabled"
-        );
+        tracing::error!(source = id, what, "alert source secret unreadable");
     }
     secret
 }
@@ -173,9 +169,10 @@ pub(super) type Sources = (
     BTreeMap<String, Option<Hook>>,
 );
 
-/// One client per source, and its webhook (`None`: every call refused); a
-/// source whose token or webhook secret cannot be read is disabled
-/// (`SecretUnreadable`), the others run (decision 14).
+/// One client per source, and its webhook (`None`: every call refused). A
+/// source whose token cannot be read is disabled (`SecretUnreadable`), the
+/// others run (decision 14); an unreadable webhook secret only closes that
+/// webhook.
 pub(super) fn sources(feature: &AlertsFeature) -> anyhow::Result<Sources> {
     let mut out = Vec::new();
     let mut hooks = BTreeMap::new();
@@ -183,24 +180,20 @@ pub(super) fn sources(feature: &AlertsFeature) -> anyhow::Result<Sources> {
         let Some(kind) = SourceKind::parse(&s.kind) else {
             continue;
         };
-        let hook = match &s.webhook_secret_file {
-            Some(path) => match read_secret(&s.id, "webhook_secret_file", path) {
-                Some(secret) => Some(Hook {
-                    auth: if s.webhook_auth.as_deref() == Some("hmac") {
-                        HookAuth::Hmac
-                    } else {
-                        HookAuth::Bearer
-                    },
-                    secret: secret.into_bytes(),
-                }),
-                None => {
-                    hooks.insert(s.id.clone(), None);
-                    out.push((s.id.clone(), Arc::new(HttpAlertSource::disabled(kind))));
-                    continue;
-                }
-            },
-            None => None,
-        };
+        // An unreadable webhook secret closes the webhook only (every call
+        // refused): the source is still read each pass (RFC 0019 §18).
+        let hook = s
+            .webhook_secret_file
+            .as_deref()
+            .and_then(|path| read_secret(&s.id, "webhook_secret_file", path))
+            .map(|secret| Hook {
+                auth: if s.webhook_auth.as_deref() == Some("hmac") {
+                    HookAuth::Hmac
+                } else {
+                    HookAuth::Bearer
+                },
+                secret: secret.into_bytes(),
+            });
         hooks.insert(s.id.clone(), hook);
         let token = match &s.token_file {
             Some(path) => match read_secret(&s.id, "token_file", path) {
@@ -481,5 +474,33 @@ link_hosts = ["alertmanager.weebo.poc"]
             "no webhook secret: every call refused"
         );
         assert_eq!(super::read_secret("am", "token_file", "/nonexistent"), None);
+    }
+
+    /// RFC 0019 §18: an unreadable webhook secret closes the webhook only;
+    /// the source is still read each pass.
+    #[test]
+    fn an_unreadable_webhook_secret_closes_the_webhook_only() {
+        let token = std::env::temp_dir().join(format!("am-token-{}", std::process::id()));
+        std::fs::write(&token, "a-readable-token-of-enough-length-0123456789").unwrap();
+        let extra = format!(
+            r#"
+[[features.alerts.sources]]
+id = "am"
+kind = "alertmanager"
+url = "http://alertmanager.monitoring.svc:9093"
+token_file = "{}"
+webhook_secret_file = "/nonexistent/am-webhook"
+webhook_auth = "bearer"
+webhook_from = "monitoring"
+"#,
+            token.display()
+        );
+        let (config, _) = parse(&format!("{BASE}{extra}")).unwrap();
+        let f = super::feature(&config).unwrap().unwrap();
+        let (s, hooks) = super::sources(f).unwrap();
+        assert_eq!(s.len(), 1);
+        assert!(!s[0].1.is_disabled(), "the source is still read");
+        assert!(hooks["am"].is_none(), "the webhook refuses every call");
+        std::fs::remove_file(token).unwrap();
     }
 }

@@ -66,6 +66,10 @@ axum = "0.8"
 # PrivateCookieJar: the session cookie, AES-256-GCM (cookie 0.18, RFC 0007 §8).
 axum-extra = { version = "0.12", features = ["cookie-private"] }
 tower = { version = "0.5", features = ["limit", "timeout", "util"] }
+# RFC 0019 §18: the alerts webhook bounds header reading (already in the
+# lock through axum).
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
 tower-http = { version = "0.7", features = ["fs", "timeout", "compression-gzip"] }
 serde = { version = "1", features = ["derive"] }
 schemars = "1.2"

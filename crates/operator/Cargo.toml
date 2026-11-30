@@ -27,6 +27,8 @@ toml = { workspace = true }
 # RFC 0019 phase 3: the alerts webhook (HMAC, limits, its counter).
 ring = { workspace = true }
 tower = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
 opentelemetry = { workspace = true }
 tracing = { workspace = true }
 weebo-kit-runtime = { workspace = true }

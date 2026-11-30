@@ -58,6 +58,11 @@ impl HttpAlertSource {
         })
     }
 
+    /// Disabled (`SecretUnreadable`): every read is refused.
+    pub fn is_disabled(&self) -> bool {
+        self.client.is_none()
+    }
+
     pub fn disabled(kind: SourceKind) -> Self {
         Self {
             kind,
