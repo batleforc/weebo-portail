@@ -108,10 +108,11 @@ url = {{ .url | quote }}
 enabled = true
 {{- end }}
 {{- end }}
-{{- if .Values.operator.checks.branchProtection }}
+{{- if or .Values.operator.checks.branchProtection .Values.operator.checks.runbook }}
 
 [features.checks]
-branch_protection = true
+branch_protection = {{ .Values.operator.checks.branchProtection }}
+runbook = {{ .Values.operator.checks.runbook }}
 {{- end }}
 {{- with .Values.selfService }}
 {{- if .enabled }}

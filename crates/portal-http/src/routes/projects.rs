@@ -224,6 +224,9 @@ pub struct Project {
     pub system: Option<String>,
     pub tags: Vec<String>,
     pub links: Vec<ProjectLink>,
+    /// RFC 0018 §4.2: the first of `links` titled `runbook`, `https://`
+    /// only; derived from the descriptor, never a field of its own.
+    pub runbook: Option<String>,
     pub locations: Vec<ProjectLocation>,
     /// Déploiement tab: the Argo CD Applications of the project.
     pub deployments: Vec<ProjectDeployment>,
@@ -646,6 +649,7 @@ impl From<&Component> for Project {
             system: None,
             tags: Vec::new(),
             links: Vec::new(),
+            runbook: None,
             locations: Vec::new(),
             deployments: Vec::new(),
             checks: Vec::new(),
@@ -677,6 +681,9 @@ impl From<&Component> for Project {
             p.lifecycle.clone_from(&d.lifecycle);
             p.system.clone_from(&d.system);
             p.tags.clone_from(&d.tags);
+            p.runbook = catalog_domain::operations::runbook(d)
+                .and_then(safe_link)
+                .map(str::to_owned);
             p.links = d
                 .links
                 .iter()
@@ -1196,6 +1203,35 @@ mod tests {
         assert_eq!(
             summary(&component(true), true, None, true).forges,
             ["forgejo"]
+        );
+    }
+
+    /// RFC 0018 §4.2: the runbook is derived from the descriptor's links,
+    /// `https://` only; a `javascript:` one titled runbook is none.
+    #[test]
+    fn the_runbook_is_the_first_https_link_titled_runbook() {
+        let mut c = component(true);
+        let set = |c: &mut Component, links: Vec<Link>| {
+            if let Some(d) = c.status.as_mut().and_then(|s| s.descriptor.as_mut()) {
+                d.links = links;
+            }
+        };
+        let link = |url: &str, title: &str| Link {
+            url: url.into(),
+            title: Some(title.into()),
+        };
+        set(&mut c, vec![link("javascript:alert(1)", "Runbook")]);
+        assert_eq!(Project::from(&c).runbook, None);
+        set(
+            &mut c,
+            vec![
+                link("https://d/x", "Docs"),
+                link("https://wiki.weebo.poc/rb", " RUNBOOK "),
+            ],
+        );
+        assert_eq!(
+            Project::from(&c).runbook.as_deref(),
+            Some("https://wiki.weebo.poc/rb")
         );
     }
 

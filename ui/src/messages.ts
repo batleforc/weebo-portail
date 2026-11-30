@@ -285,6 +285,11 @@ export const messages = {
       protected: { text: "la branche par défaut est protégée" },
       noAnswer: { text: "la forge ne dit pas si la branche par défaut est protégée" },
     },
+    // RFC 0018 §4.2: « à surveiller » at most, a production project only.
+    runbook: {
+      missing: { text: "aucun runbook déclaré", gesture: "ajouter un lien titré « runbook » dans metadata.links de catalog-info.yaml" },
+      declared: { text: "un runbook est déclaré" },
+    },
     interfaces: {
       unreadable: { text: "une interface déclarée n'a pas de spécification lisible", gesture: "corriger le chemin ou le contenu de la définition" },
       notRead: { text: "une spécification n'a pas été lue (lien, ou chemin hors du dépôt)" },
@@ -520,6 +525,9 @@ export const messages = {
     // The visible text first, whole (RGAA 6.1.5, label in name).
     linkLabel: (title: string, name: string) => `${title} : ${name} (nouvel onglet)`,
     linksNone: "Aucun lien d'exploitation pour ce composant.",
+    runbook: "Runbook",
+    runbookLabel: (name: string) => `Runbook : ${name} (nouvel onglet)`,
+    runbookMissing: "Aucun runbook déclaré. Ajoutez un lien titré « runbook » dans metadata.links de catalog-info.yaml.",
     note: "Liens construits par l'opérateur ; chaque outil s'ouvre avec vos droits.",
     contact: (team: string) => `Contact de la team ${team}`,
     contactLabel: (team: string, text: string) => `Contact de la team ${team} : ${text} (nouvel onglet)`,

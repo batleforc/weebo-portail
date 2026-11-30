@@ -127,9 +127,12 @@ operator:
         url: "https://clickstack.weebo.poc/search?service={component}"
   # RFC 0010 §4.2 (decision 19): checks that would turn existing projects
   # « à faire », off by default. branchProtection: the `protected` of the
-  # default branch, read with the head commit (no call added).
+  # default branch, read with the head commit (no call added). runbook (RFC
+  # 0018): « à surveiller » for a production project deployed by Argo CD
+  # whose catalog-info.yaml has no link titled runbook.
   checks:
     branchProtection: false
+    runbook: false
   logLevel: info
   resources:
     requests: { cpu: 10m, memory: 64Mi }

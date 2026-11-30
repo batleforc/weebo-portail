@@ -3,7 +3,7 @@
 // before à surveiller. Pure: the table, the home page's verdict and the
 // bay's count read the same rows, so they never disagree.
 import type { FailingCi, HomeBlocks, ProjectCheck, Workspace } from "./client";
-import { BUILD_CHECKS, diagnosticOf, phraseOf, sortChecks } from "./health";
+import { BUILD_CHECKS, OPERATIONS_CHECKS, diagnosticOf, phraseOf, sortChecks } from "./health";
 import type { Tab } from "./route";
 
 export type Level = "todo" | "watch";
@@ -26,6 +26,9 @@ export function workspaceLevel(w: Workspace): Level | undefined {
 export function tabOf(c: ProjectCheck): Tab {
   if (BUILD_CHECKS.includes(c.name)) {
     return "build";
+  }
+  if (OPERATIONS_CHECKS.includes(c.name)) {
+    return "exploitation";
   }
   return c.name === "argocd" || c.name === "objects" ? "deploiement" : "code";
 }

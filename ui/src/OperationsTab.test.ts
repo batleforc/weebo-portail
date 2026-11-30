@@ -57,6 +57,23 @@ test("the contact comes last, with the team named; a link only when https", () =
   expect(tab({ team: "weebo", contact: null }).text()).toContain("La team weebo n'a pas déclaré de contact.");
 });
 
+test("the runbook comes first, alone on its line", () => {
+  const w = tab({ runbook: "https://wiki.weebo.poc/rb" });
+  const first = w.findAll("a")[0];
+  expect(first?.text()).toBe("Runbook");
+  expect(first?.attributes("aria-label")).toBe("Runbook : weebo-portail (nouvel onglet)");
+  expect(w.get("p.runbook").findAll("a").length).toBe(1);
+});
+
+test("production without a runbook: the sentence says the gesture and the file", () => {
+  const w = tab({ runbook: null, runbookMissing: true });
+  expect(w.get("p.runbook").text()).toBe("Aucun runbook déclaré. Ajoutez un lien titré « runbook » dans metadata.links de catalog-info.yaml.");
+  // Any other project: nothing about a runbook.
+  expect(tab({ runbook: null }).text()).not.toContain("runbook");
+  // A non-https runbook is never a link.
+  expect(tab({ runbook: "javascript:alert(1)" }).find("a[href^='javascript']").exists()).toBe(false);
+});
+
 test("a brick: no contact line at all", () => {
   expect(tab().text()).not.toContain("Contact");
 });

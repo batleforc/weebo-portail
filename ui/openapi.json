@@ -2468,6 +2468,13 @@
               "null"
             ]
           },
+          "runbook": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 0018 §4.2: the first of `links` titled `runbook`, `https://`\nonly; derived from the descriptor, never a field of its own."
+          },
           "sharedWith": {
             "type": "array",
             "items": {

@@ -7,7 +7,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Workspace, WorkspaceList } from "./client";
 import type { CloneResult } from "./api";
-import { queueOf } from "./queue";
+import { queueOf, tabOf } from "./queue";
 
 const api = vi.hoisted(() => ({
   fetchCloneCheck: vi.fn<(name: string) => Promise<CloneResult>>(),
@@ -99,4 +99,14 @@ test("nothing known: the log under one line; refusals and the 429 in words", asy
     await flushPromises();
     expect(wrapper.get("[aria-live='polite']").text()).toContain(want);
   }
+});
+
+test("RFC 0018: a runbook check is read in the Exploitation tab, « à surveiller »", () => {
+  const c = { name: "runbook", value: "watch" as const, reason: "RunbookMissing", message: "no runbook" };
+  expect(tabOf(c)).toBe("exploitation");
+  const rows = queueOf([], { todo: [{ namespace: "team-weebo", name: "weebo-notify", checks: [c] }], truncated: false }, "En échec");
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ kind: "check", level: "watch", tab: "exploitation" });
+  const wrapper = mount(HomeQueue, { props: { rows, truncated: false } });
+  expect(wrapper.get("tbody tr").text()).toContain("aucun runbook déclaré");
 });

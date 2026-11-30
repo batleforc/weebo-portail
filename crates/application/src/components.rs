@@ -39,6 +39,7 @@ use catalog_domain::deploy::{argocd_check, argocd_facets};
 use catalog_domain::descriptor::Hints;
 use catalog_domain::interfaces::RouteView;
 use catalog_domain::objects::{ObjectView, object_facets, objects_check};
+use catalog_domain::operations::{Runbook, RunbookFacts};
 use catalog_domain::self_service::{BRANCH_PROTECTION, BranchProtection};
 use catalog_domain::slug::Slug;
 use catalog_domain::technologies::{
@@ -413,6 +414,8 @@ pub struct ComponentPass<S, F, M, E = NoEol> {
     /// RFC 0018 §6.2: the installed CRD knows `status.contact`; off, no
     /// contact is written (a pruned field would rewrite every pass).
     contact: bool,
+    /// `[features.checks] runbook` (RFC 0018 §4.2), off by default.
+    runbook: bool,
 }
 
 /// The tab object of a brick, by its name (`resource.<name>`).
@@ -453,6 +456,7 @@ impl<S, F, M> ComponentPass<S, F, M, NoEol> {
             operations: None,
             branch_protection: false,
             contact: true,
+            runbook: false,
         }
     }
 }
@@ -474,12 +478,19 @@ impl<S, F, M, E> ComponentPass<S, F, M, E> {
             operations: self.operations,
             branch_protection: self.branch_protection,
             contact: self.contact,
+            runbook: self.runbook,
         }
     }
 
     /// Turns `branch-protection` on (RFC 0010 §4.2), or keeps it off.
     pub fn with_branch_protection(mut self, on: bool) -> Self {
         self.branch_protection = on;
+        self
+    }
+
+    /// Turns `runbook` on (RFC 0018 §4.2), or keeps it off.
+    pub fn with_runbook(mut self, on: bool) -> Self {
+        self.runbook = on;
         self
     }
 
@@ -809,6 +820,13 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                 writer
                     .for_tab(Tab::Deployment)
                     .extend(argocd.into_iter().chain(objects_judged));
+                // RFC 0018 §4.2: the descriptor and the facets only (T5).
+                if self.runbook
+                    && let Some(d) = &status.descriptor
+                {
+                    let deployed = status.facets.iter().any(|f| f.source == Source::Argocd);
+                    writer.write(&Runbook, &RunbookFacts::of(d, deployed));
+                }
                 let build = match (team, self.build.is_some()) {
                     (Some(team), true) => {
                         let ctx = build::Ctx {

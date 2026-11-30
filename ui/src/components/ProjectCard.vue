@@ -14,7 +14,7 @@ import { computed, nextTick } from "vue";
 import type { Brick, Project, ProjectCheck, ProjectSummary } from "../client";
 import { contactOf, safeHref } from "../bricks";
 import { type Mark, markOf } from "../catalogue";
-import { CODE_CHECKS, INTERFACE_CHECKS, countChecks, phraseOf, sortChecks } from "../health";
+import { CODE_CHECKS, INTERFACE_CHECKS, OPERATIONS_CHECKS, countChecks, phraseOf, sortChecks } from "../health";
 import { messages } from "../messages";
 import { mirrorNote, shortCommit, supportNote, versionNote } from "../projects";
 import { egoHref, projectHref, projectsHref, todoHref, type Tab } from "../route";
@@ -100,7 +100,12 @@ function interfaceChecks(p: Project): Project["checks"] {
 }
 
 function deployChecks(p: Project): Project["checks"] {
-  return p.checks.filter((c) => !CODE_CHECKS.includes(c.name) && !INTERFACE_CHECKS.includes(c.name));
+  return p.checks.filter((c) => !CODE_CHECKS.includes(c.name) && !INTERFACE_CHECKS.includes(c.name) && !OPERATIONS_CHECKS.includes(c.name));
+}
+
+/** RFC 0018 §4.5: the sentence only when the `runbook` check asks for one. */
+function runbookMissing(p: Project): boolean {
+  return p.checks.some((c) => c.name === "runbook" && c.value === "watch");
 }
 
 /** `1 à faire · 0 à surveiller · 2 bons`, unknown apart; what was read. */
@@ -552,6 +557,8 @@ function kindLine(p: Project): string {
             :name="project.title ?? project.name"
             :team="project.team"
             :contact="project.contact"
+            :runbook="project.runbook"
+            :runbook-missing="runbookMissing(project)"
           />
         </section>
       </div>

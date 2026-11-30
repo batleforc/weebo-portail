@@ -308,3 +308,94 @@ async fn no_team_no_contact() {
     pass.run(at("2026-11-29T21:00:00Z")).await;
     assert_eq!(status_of(&s, "x").contact, None);
 }
+
+fn described(lifecycle: &str, links: &str) -> FileRead {
+    FileRead::Found(
+        format!(
+            "kind: Component\nmetadata: {{name: x, links: [{links}]}}\nspec: {{owner: weebo, lifecycle: {lifecycle}}}\n"
+        )
+        .into_bytes(),
+    )
+}
+
+fn runbook_of(s: &Store) -> Option<catalog_api::Check> {
+    status_of(s, "weebodevimage")
+        .checks
+        .into_iter()
+        .find(|c| c.name == "runbook")
+}
+
+/// RFC 0018 §4.2, §6.P.6: `runbook` on a production project with an Argo
+/// CD facet only, `watch` without a runbook, `ok` with one; off by default;
+/// never in the CatalogOperations (it is read where « à faire » reads).
+#[tokio::test]
+async fn the_runbook_check_follows_production_and_argocd() {
+    let mut f = forge();
+    f.files.insert(
+        IMAGE.into(),
+        described("production", "{url: 'https://d/x', title: Docs}"),
+    );
+    let s = store(vec![component(
+        "team-weebo",
+        "weebodevimage",
+        &[IMAGE],
+        &[],
+    )]);
+    let apps = [app(
+        "weebodevimage",
+        "argocd",
+        "team-weebo.weebodevimage",
+        "Healthy",
+    )];
+    let mut off = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>);
+    off.run_with(at("2026-11-29T21:00:00Z"), Some((&apps, &argo())))
+        .await;
+    assert!(runbook_of(&s).is_none(), "off by default");
+    drop(off);
+
+    let mut on = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>)
+        .with_runbook(true)
+        .with_operations(Some(ops()));
+    on.run_with(at("2026-11-29T21:05:00Z"), Some((&apps, &argo())))
+        .await;
+    let c = runbook_of(&s).unwrap();
+    assert_eq!(
+        (c.value, c.reason.as_str()),
+        (catalog_api::CheckValue::Watch, "RunbookMissing")
+    );
+    assert!(
+        s.operations.lock().unwrap().values().all(|o| o
+            .status
+            .links
+            .iter()
+            .all(|l| l.title != "runbook"))
+    );
+    // Without any Argo CD Application: no check at all.
+    on.run_with(at("2026-11-29T21:10:00Z"), Some((&[], &argo())))
+        .await;
+    assert!(runbook_of(&s).is_none());
+    drop(on);
+
+    f.files.insert(
+        IMAGE.into(),
+        described(
+            "production",
+            "{url: 'https://wiki.weebo.poc/rb', title: ' RunBook '}",
+        ),
+    );
+    let mut on =
+        ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>).with_runbook(true);
+    on.run_with(at("2026-11-29T22:00:00Z"), Some((&apps, &argo())))
+        .await;
+    let c = runbook_of(&s).unwrap();
+    assert_eq!(c.value, catalog_api::CheckValue::Ok);
+    drop(on);
+
+    // A prototype: no check, and nothing said of a missing runbook.
+    f.files.insert(IMAGE.into(), described("experimental", ""));
+    let mut on =
+        ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>).with_runbook(true);
+    on.run_with(at("2026-11-29T23:00:00Z"), Some((&apps, &argo())))
+        .await;
+    assert!(runbook_of(&s).is_none());
+}

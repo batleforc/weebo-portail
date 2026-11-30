@@ -17,6 +17,9 @@ const props = defineProps<{
   /** A project's team and its contact; absent for a brick (RFC 0018 decision 8). */
   team?: string | null | undefined;
   contact?: string | null | undefined;
+  /** A project's runbook (RFC 0018 §4.2), and whether its check asks for one. */
+  runbook?: string | null | undefined;
+  runbookMissing?: boolean;
 }>();
 const t = messages.operations;
 
@@ -31,6 +34,7 @@ const links = computed((): OperationsLinkView[] => {
   return kept.length === 0 && old !== undefined ? [{ title: t.legacyTitle, url: old }] : kept;
 });
 
+const runbookHref = computed(() => safeHref(props.runbook));
 const contact = computed(() => (props.contact == null ? undefined : contactOf(props.contact)));
 </script>
 
@@ -40,6 +44,23 @@ const contact = computed(() => (props.contact == null ? undefined : contactOf(pr
     <h3 id="operations-title">
       {{ t.title }}
     </h3>
+    <p
+      v-if="operations != null && runbookHref !== undefined"
+      class="runbook"
+    >
+      <a
+        :href="runbookHref"
+        target="_blank"
+        rel="noopener noreferrer"
+        :aria-label="t.runbookLabel(name)"
+      >{{ t.runbook }}<DotIcon name="out" /></a>
+    </p>
+    <p
+      v-else-if="operations != null && runbookMissing === true"
+      class="runbook"
+    >
+      {{ t.runbookMissing }}
+    </p>
     <p
       v-if="operations == null"
       class="refused"

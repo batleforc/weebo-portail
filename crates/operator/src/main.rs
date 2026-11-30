@@ -148,6 +148,9 @@ struct Features {
 struct ChecksFeature {
     #[serde(default)]
     branch_protection: bool,
+    /// RFC 0018 §4.2: `runbook`, « à surveiller » at most.
+    #[serde(default)]
+    runbook: bool,
 }
 
 /// `[features.self_service]` (RFC 0010 §4.1): the offers, their only source,
@@ -927,7 +930,8 @@ fn components(
                 .checks
                 .as_ref()
                 .is_some_and(|c| c.branch_protection),
-        ),
+        )
+        .with_runbook(config.features.checks.as_ref().is_some_and(|c| c.runbook)),
     ))
 }
 
@@ -1432,5 +1436,29 @@ team_repo"#,
         assert!(catalog_domain::self_service::check_offers(&s.offers).is_empty());
         assert_eq!(s.offers[0].fields.len(), 4);
         assert!(config.features.checks.unwrap().branch_protection);
+    }
+
+    /// RFC 0018 §4.1: `runbook` is off by default, and the chart renders it.
+    #[test]
+    fn the_runbook_check_is_off_by_default_and_rendered() {
+        let (config, _) = parse(&format!("{OK}{FORGE}")).unwrap();
+        assert!(config.features.checks.is_none());
+        let objects = testkit::chart::render(&[
+            "operator.forges[0].id=forgejo",
+            "operator.forges[0].baseUrl=https://git.weebo.poc",
+            "operator.forges[0].allowedOwners={batleforc-org}",
+            "operator.checks.runbook=true",
+        ])
+        .unwrap();
+        let toml = objects
+            .iter()
+            .find(|o| o.metadata.name.as_deref() == Some("catalog-operator-config"))
+            .and_then(|o| o.data.pointer("/data/config.toml"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap()
+            .to_owned();
+        let (config, _) = parse(&toml).unwrap();
+        let checks = config.features.checks.unwrap();
+        assert!(checks.runbook && !checks.branch_protection);
     }
 }

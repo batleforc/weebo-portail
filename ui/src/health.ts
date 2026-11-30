@@ -129,9 +129,16 @@ function codePhrase(check: ProjectCheck): { text: string; gesture?: string } | u
       return messages.checks.branchProtection.protected;
     case "branch-protection/NoAnswer":
       return messages.checks.branchProtection.noAnswer;
+    case "runbook/RunbookMissing":
+      return messages.checks.runbook.missing;
+    case "runbook/RunbookDeclared":
+      return messages.checks.runbook.declared;
   }
   return undefined;
 }
+
+/** Checks read in the Exploitation tab (RFC 0018 §4.2), written in the Component. */
+export const OPERATIONS_CHECKS: readonly string[] = ["runbook"];
 
 /** The personal checks of a workspace (RFC 0009 §4.2). */
 function workspacePhrase(check: ProjectCheck): { text: string; gesture?: string } | undefined {
