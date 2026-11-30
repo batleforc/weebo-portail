@@ -104,7 +104,8 @@ async fn github_reads_the_statuses_and_check_runs_with_a_read_token() {
         AppKey::from_pem(pem.as_bytes()).unwrap(),
         None,
     )
-    .unwrap();
+    .unwrap()
+    .with_statuses(true);
     let bodies = forge
         .commit_statuses(&slug("batleforc/WeeboDevImage"), testkit::github::HEAD)
         .await

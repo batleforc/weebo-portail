@@ -10,7 +10,8 @@ struct Store {
     users: Mutex<Result<Vec<UserView>, String>>,
     grants: Mutex<BTreeMap<String, NamespaceGrants>>,
     writes: Mutex<usize>,
-    unclaimed: Mutex<BTreeSet<String>>,
+    unclaimed: Mutex<BTreeMap<String, ComponentSpec>>,
+    unclaimed_writes: Mutex<usize>,
     /// The copies of `catalog-public`, and how often one was written.
     copies: Mutex<BTreeMap<String, ComponentView>>,
     copy_writes: Mutex<usize>,
@@ -63,11 +64,18 @@ impl ComponentStore for &Store {
             .insert(namespace.into(), grants.clone());
         Ok(())
     }
-    async fn discovered(&self) -> Result<Vec<String>, PortError> {
-        Ok(self.unclaimed.lock().unwrap().iter().cloned().collect())
+    async fn discovered(&self) -> Result<Vec<(String, ComponentSpec)>, PortError> {
+        let all = self.unclaimed.lock().unwrap();
+        Ok(all.iter().map(|(n, s)| (n.clone(), s.clone())).collect())
     }
-    async fn apply_discovered(&self, name: &str, _: &ComponentSpec) -> Result<(), PortError> {
-        self.unclaimed.lock().unwrap().insert(name.into());
+    async fn apply_discovered(&self, name: &str, spec: &ComponentSpec) -> Result<(), PortError> {
+        let mut w = self.unclaimed_writes.lock().unwrap();
+        *w = w.saturating_add(1);
+        drop(w);
+        self.unclaimed
+            .lock()
+            .unwrap()
+            .insert(name.into(), spec.clone());
         Ok(())
     }
     async fn delete_discovered(&self, name: &str) -> Result<(), PortError> {
@@ -442,6 +450,7 @@ fn store(components: Vec<ComponentView>) -> Store {
         grants: Mutex::default(),
         writes: Mutex::default(),
         unclaimed: Mutex::default(),
+        unclaimed_writes: Mutex::default(),
         copies: Mutex::default(),
         copy_writes: Mutex::default(),
         builds: Mutex::default(),
@@ -537,6 +546,29 @@ async fn refused_declarations_cost_no_forge_call() {
     assert_eq!(reason_of(&s, "linux"), reason::LOCATION_NOT_ALLOWED);
 }
 
+/// A forge that gives no answer is asked once, not once per repository
+/// (each would wait its timeout), and not again before its next poll.
+#[tokio::test]
+async fn a_forge_that_is_down_is_asked_once() {
+    let f = forge();
+    for slug in [IMAGE, FORGEJO_OP] {
+        f.repo
+            .lock()
+            .unwrap()
+            .insert(slug.into(), Err(ForgeFailure::Down("timeout".into())));
+    }
+    let s = store(vec![
+        component("team-weebo", "weebodevimage", &[IMAGE], &[]),
+        component("team-weebo", "weebo-forgejo", &[FORGEJO_OP], &[]),
+    ]);
+    let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>);
+    let r = pass.run(at("2026-11-29T21:00:00Z")).await;
+    assert_eq!(r.forge_calls, 1, "{r:?}");
+    assert!(r.beats.is_empty());
+    let r = pass.run(at("2026-11-29T21:05:00Z")).await;
+    assert_eq!(r.forge_calls, 0, "blocked until the next poll");
+}
+
 /// Table of answers: a quota stops the calls until it lifts, keeps the
 /// state, and stops the forge's beat.
 #[tokio::test]
@@ -626,10 +658,15 @@ async fn a_refused_declaration_loses_its_share() {
 async fn undeclared_mirrors_are_written_unclaimed_and_beat() {
     let f = forge();
     let s = store(vec![]);
-    s.unclaimed
-        .lock()
-        .unwrap()
-        .insert("forgejo.gone.repo".into());
+    s.unclaimed.lock().unwrap().insert(
+        "forgejo.gone.repo".into(),
+        ComponentSpec {
+            locations: vec![],
+            visibility: Visibility::default(),
+            shared_with: vec![],
+            tabs: BTreeMap::new(),
+        },
+    );
     let mirrors = Mirrors {
         source: NoMirrors,
         forge: "forgejo".into(),
@@ -637,8 +674,11 @@ async fn undeclared_mirrors_are_written_unclaimed_and_beat() {
     let mut pass = ComponentPass::new(&s, vec![entry(&f)], Some(mirrors));
     let r = pass.run(at("2026-11-29T21:00:00Z")).await;
     assert!(r.beats.contains(&SOURCE_FORGEJO_CR.to_owned()));
-    let names: Vec<String> = s.unclaimed.lock().unwrap().iter().cloned().collect();
+    let names: Vec<String> = s.unclaimed.lock().unwrap().keys().cloned().collect();
     assert_eq!(names, vec!["forgejo.batleforc-org.weebo-si".to_owned()]);
+    // The next pass finds the same mirror: nothing is written again.
+    pass.run(at("2026-11-29T21:10:00Z")).await;
+    assert_eq!(*s.unclaimed_writes.lock().unwrap(), 1);
 }
 
 fn argo() -> ArgocdSettings {

@@ -68,6 +68,8 @@ Les TOML de l'opérateur et du portail sont rendus par le chart
 | `Role catalog-operator-writer` (les deux namespaces) | opérateur | écrire `resources` |
 | `Role catalog-index-writer` | opérateur | `get/patch` sur `catalog-index` (le chart crée la ConfigMap : `create` n'est jamais donné) |
 | `ValidatingAdmissionPolicy catalog-operator-grants` | compte de l'opérateur | refuse tout `Role` autre que lecture du catalogue (ou `get` de l'index), tout `RoleBinding` autre que vers `catalog-reader` ou un `Role catalog-share-*`, tout RBAC de cluster ; `failurePolicy: Fail` |
+| `ValidatingAdmissionPolicy catalog-operator-grants-delete` | compte de l'opérateur | ne le laisse supprimer que les `Role` et `RoleBinding` qu'il a écrits (`app.kubernetes.io/managed-by=catalog-operator`) : ceux d'une team ne sont pas à lui ; `failurePolicy: Fail` |
+| `Role catalog-operator-applications` (namespace d'Argo CD) | compte de l'opérateur | lit les `Application` là seulement, plus dans tout le cluster |
 | compte `portal` | — | **aucun**, pas de jeton monté ; CA du cluster lue dans `kube-root-ca.crt` |
 
 `CiliumNetworkPolicy` : le portail sort vers l'apiserver, kube-dns et

@@ -137,6 +137,8 @@ pub struct GithubForge {
     /// Owner → installation id.
     installations: Mutex<HashMap<String, u64>>,
     tokens: Mutex<HashMap<u64, Token>>,
+    /// `[features.build]`: the token also asks for `statuses` and `checks`.
+    statuses: bool,
 }
 
 fn sensitive(scheme: &str, secret: &str) -> Option<HeaderValue> {
@@ -170,7 +172,18 @@ impl GithubForge {
             key,
             installations: Mutex::new(HashMap::new()),
             tokens: Mutex::new(HashMap::new()),
+            statuses: false,
         })
+    }
+
+    /// With `[features.build]`: the installation token also asks to read
+    /// the statuses and the checks. GitHub refuses a token that asks for a
+    /// permission the App lacks, and an App made for the catalog alone
+    /// holds `contents` and `metadata` only.
+    #[must_use]
+    pub fn with_statuses(mut self, on: bool) -> Self {
+        self.statuses = on;
+        self
     }
 
     fn headers(auth: HeaderValue, accept: &'static str) -> HeaderMap {
@@ -244,9 +257,17 @@ impl GithubForge {
         }
         let url = self.url(&format!("/app/installations/{id}/access_tokens"))?;
         // Restricted to what the catalog reads, whatever the App was given.
-        let body = serde_json::json!({ "permissions": {
-            "contents": "read", "metadata": "read", "statuses": "read", "checks": "read"
+        let mut body = serde_json::json!({ "permissions": {
+            "contents": "read", "metadata": "read"
         } });
+        if self.statuses
+            && let Some(p) = body
+                .get_mut("permissions")
+                .and_then(serde_json::Value::as_object_mut)
+        {
+            p.insert("statuses".into(), "read".into());
+            p.insert("checks".into(), "read".into());
+        }
         let req = self
             .client
             .http

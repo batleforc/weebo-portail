@@ -16,7 +16,6 @@ use catalog_adapters_outbound::self_service::KubeOffers;
 use catalog_api::self_service::reason;
 use catalog_api::{SelfServiceOffer, SelfServiceOfferSpec};
 use catalog_application::self_service::{OffersPass, TeamRepos};
-use k8s_openapi::api::core::v1::Namespace;
 use kube::api::{Api, ListParams, PostParams};
 use kube::{Client, ResourceExt};
 use serde_json::{Value, json};
@@ -75,12 +74,6 @@ async fn offers_follow_app_projects_crds_and_policies() {
     let cluster = EnvTestCluster::start().await;
     phase2(&cluster).await;
     let admin = cluster.client();
-    let ns: Namespace =
-        serde_json::from_value(json!({ "metadata": { "name": "argocd" } })).unwrap();
-    Api::<Namespace>::all(admin.clone())
-        .create(&PostParams::default(), &ns)
-        .await
-        .unwrap();
     install(&admin, "argoproj.io", "AppProject", "appprojects", true)
         .await
         .unwrap();

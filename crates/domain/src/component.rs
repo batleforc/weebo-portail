@@ -112,7 +112,13 @@ pub fn allowed(loc: &LocationRef, forges: &[ForgeView]) -> Result<Slug, String> 
         return Err(format!("{label}: forge {:?} is not configured", loc.forge));
     };
     let slug = Slug::parse(&loc.slug).map_err(|e| format!("{label}: {e}"))?;
-    if forge.allowed_owners.iter().any(|o| o == slug.owner()) {
+    // Owners are case-insensitive on every forge, and a location read from
+    // a repository URL is lower case (`repo_key`).
+    if forge
+        .allowed_owners
+        .iter()
+        .any(|o| o.eq_ignore_ascii_case(slug.owner()))
+    {
         Ok(slug)
     } else {
         Err(format!(

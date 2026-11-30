@@ -43,9 +43,6 @@ metadata:
   labels:
     {{- include "weebo-portail.labels" . | nindent 4 }}
 rules:
-  - apiGroups: [argoproj.io]
-    resources: [applications]
-    verbs: [get, list, watch]
   - apiGroups: [""]
     resources: [namespaces]
     verbs: [get, list, watch]
@@ -87,9 +84,6 @@ rules:
     resources: [workspaceusages/status]
     verbs: [get, patch, update]
   {{- if .Values.operator.workspaceUsage.enabled }}
-  - apiGroups: [longhorn.io]
-    resources: [volumes]
-    verbs: [get, list, watch]
   - apiGroups: [""]
     resources: [resourcequotas]
     verbs: [get, list, watch]
@@ -223,6 +217,67 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: catalog-operator-writer
+subjects:
+  - kind: ServiceAccount
+    name: catalog-operator
+    namespace: {{ $ns }}
+{{- end }}
+---
+# The Applications are listed in the Argo CD namespace only: read there,
+# not cluster-wide (an Application elsewhere may hold inline Helm values).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: catalog-operator-applications
+  namespace: {{ .Values.operator.argocd.namespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [applications]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: catalog-operator-applications
+  namespace: {{ .Values.operator.argocd.namespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: catalog-operator-applications
+subjects:
+  - kind: ServiceAccount
+    name: catalog-operator
+    namespace: {{ $ns }}
+{{- if .Values.operator.workspaceUsage.enabled }}
+---
+# RFC 0009 §6.2: the Longhorn volumes, read in Longhorn's namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: catalog-operator-volumes
+  namespace: {{ .Values.operator.workspaceUsage.longhornNamespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [longhorn.io]
+    resources: [volumes]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: catalog-operator-volumes
+  namespace: {{ .Values.operator.workspaceUsage.longhornNamespace }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: catalog-operator-volumes
 subjects:
   - kind: ServiceAccount
     name: catalog-operator

@@ -26,6 +26,8 @@ const values = ref<Record<string, string>>({});
 const errors = ref<FieldProblem[]>([]);
 const refusal = ref<string>();
 const result = ref<Rendered>();
+/** The request `result` answers: the pull request carries it, never a later edit. */
+const sent = ref<{ offer: string; team: string; values: Record<string, string> }>();
 const submitting = ref(false);
 const copyStatus = ref("");
 const resultTitle = ref<HTMLElement>();
@@ -147,6 +149,7 @@ function resetForm(): void {
   errors.value = [];
   refusal.value = undefined;
   result.value = undefined;
+  sent.value = undefined;
   copyStatus.value = "";
   prRefusal.value = undefined;
   back.value = undefined;
@@ -237,20 +240,21 @@ const prWhy = computed(() => {
 });
 
 async function openPr(): Promise<void> {
-  if (opening.value || prBlocked.value || offer.value === undefined || team.value === undefined) {
+  const body = sent.value;
+  if (opening.value || prBlocked.value || body === undefined) {
     return;
   }
   prRefusal.value = undefined;
   await nextTick();
   opening.value = true;
   try {
-    const r = await startPullRequest({ offer: offer.value.id, team: team.value, values: values.value });
+    const r = await startPullRequest(body);
     if (!r.ok) {
       prRefusal.value = r.error.kind === "code" ? prRefusalText(r.error.code, r.error.reason) : s.pr.invalid;
       opening.value = false;
       return;
     }
-    const saved: SavedFlow = { offer: offer.value.id, team: team.value, values: values.value, file: r.value.file, title: r.value.title, teamRepo: r.value.teamRepo, authorizeUrl: r.value.authorizeUrl };
+    const saved: SavedFlow = { ...body, file: r.value.file, title: r.value.title, teamRepo: r.value.teamRepo, authorizeUrl: r.value.authorizeUrl };
     try {
       sessionStorage.setItem(FLOW_KEY, JSON.stringify(saved));
     } catch {
@@ -279,9 +283,15 @@ function prRefusalText(code: string, reason: string | undefined): string {
 
 /** A retry of the same flow, within its ten minutes: a cut flow resumes. */
 function retry(): void {
-  const url = back.value?.flow?.authorizeUrl;
-  if (url !== undefined) {
-    window.location.assign(url);
+  const flow = back.value?.flow;
+  if (flow !== undefined) {
+    try {
+      // Forgotten on the way back: the retry's own return needs it again.
+      sessionStorage.setItem(FLOW_KEY, JSON.stringify(flow));
+    } catch {
+      // No storage: the flow works, the form is only not restored.
+    }
+    window.location.assign(flow.authorizeUrl);
   }
 }
 
@@ -343,6 +353,7 @@ async function submit(focus = true): Promise<void> {
   errors.value = [];
   refusal.value = undefined;
   result.value = undefined;
+  sent.value = undefined;
   // A refusal said again must change the DOM to be announced again.
   await nextTick();
   if (team.value === undefined) {
@@ -351,9 +362,15 @@ async function submit(focus = true): Promise<void> {
   }
   submitting.value = true;
   try {
-    const r = await renderSelfService({ offer: offer.value.id, team: team.value, values: values.value });
+    const body = { offer: offer.value.id, team: team.value, values: { ...values.value } };
+    const r = await renderSelfService(body);
+    // Another team or offer chosen meanwhile: this answer is no longer the form's.
+    if (props.offerId !== body.offer || team.value !== body.team) {
+      return;
+    }
     if (r.ok) {
       result.value = r.value;
+      sent.value = body;
       if (focus) {
         await nextTick();
         resultTitle.value?.focus();
@@ -417,6 +434,14 @@ async function copy(): Promise<void> {
   }
 }
 
+/** « Réessayer »: the button leaves with the error panel, the focus goes to the content. */
+async function reload(): Promise<void> {
+  await load();
+  if (back.value === undefined && document.activeElement === document.body) {
+    document.getElementById("main")?.focus();
+  }
+}
+
 onMounted(() => {
   void load();
 });
@@ -439,7 +464,7 @@ onMounted(() => {
     <button
       type="button"
       class="ctl"
-      @click="load"
+      @click="reload"
     >
       {{ messages.retry }}
     </button>

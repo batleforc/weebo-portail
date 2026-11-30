@@ -187,11 +187,14 @@ test("phase 2: announced before the click, one request while in flight, Forgejo'
   expect(w.text()).toContain("Vous passerez par Forgejo pour autoriser le portail (sans écran après la première fois). Les comptes administrateurs de Forgejo sont refusés.");
   const button = w.get(".pr-line button");
   expect(button.attributes("aria-describedby")).toBe("ss-pr-why");
+  // Edited after the render: the pull request is the YAML on screen, not the edit.
+  await w.get("#ss-field-0").setValue("edited-since");
   await button.trigger("click");
   await flushPromises();
   expect(button.attributes("aria-disabled")).toBe("true");
   await button.trigger("click");
   expect(api.startPullRequest).toHaveBeenCalledTimes(1);
+  expect(api.startPullRequest).toHaveBeenCalledWith({ offer: "component", team: "portail", values: { "metadata.name": "weebo-image", "spec.locations[0].forge": "forgejo", "spec.locations[0].slug": "", "spec.visibility": "Team" } });
   release({ ok: true, value: start });
   await flushPromises();
   expect(assign).toHaveBeenCalledWith(start.authorizeUrl);
@@ -284,6 +287,9 @@ test("back refused: every outcome has its sentence; refusals are alerts with « 
       const again = w.findAll(".back button").find((b) => b.text() === "Réessayer");
       await again?.trigger("click");
       expect(assign).toHaveBeenCalledWith(start.authorizeUrl);
+      // Kept again for the retry's own return.
+      expect(sessionStorage.getItem(FLOW)).not.toBeNull();
+      sessionStorage.clear();
       assign.mockRestore();
     }
     w.unmount();

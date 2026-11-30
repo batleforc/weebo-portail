@@ -74,7 +74,7 @@ flowchart LR
 | Objet | Changement |
 | --- | --- |
 | CRD `workspaceusages.catalog.weebo.io` (`status` en sous-ressource) | `task recu` |
-| `ClusterRole catalog-operator` | + écrire `workspaceusages` et leur `status` (toujours : le balayage) ; + lire `volumes.longhorn.io` et `resourcequotas` (feature allumée) ; toujours aucune règle sur `roles` ni `rolebindings` |
+| `ClusterRole catalog-operator` | + écrire `workspaceusages` et leur `status` (toujours : le balayage) ; + lire `resourcequotas` (feature allumée ; `volumes.longhorn.io` se lit par le `Role catalog-operator-volumes`, dans le seul namespace de Longhorn) ; toujours aucune règle sur `roles` ni `rolebindings` |
 | `ValidatingAdmissionPolicy catalog-operator-workspace-usage` | l'opérateur n'écrit que l'objet `usage`, et seulement dans un namespace labellisé `hardening.weebo.io/workspace-namespace: "true"` ; il peut supprimer `usage` partout (balayage) ; échoue fermé, liée en `Deny` |
 | `ClusterRole workspace-usage-reader` | `get`, `list` sur `workspaceusages` ; jamais liée par le chart ni par l'opérateur |
 

@@ -28,7 +28,7 @@ use catalog_application::components::{ComponentPass, ForgeEntry, Mirrors};
 use catalog_domain::ArgocdSettings;
 use catalog_domain::component::ForgeView;
 use common::{TestClients, json, portal};
-use k8s_openapi::api::core::v1::{ConfigMap, Namespace};
+use k8s_openapi::api::core::v1::ConfigMap;
 use kube::api::{
     ApiResource, DynamicObject, GroupVersionKind, ObjectMeta, Patch, PatchParams, PostParams,
 };
@@ -98,12 +98,6 @@ async fn the_todo_page_of_weebo_shows_the_degraded_application() {
     let cluster = EnvTestCluster::start().await;
     phase2(&cluster).await;
     let admin = cluster.client();
-    let argocd: Namespace =
-        serde_json::from_value(serde_json::json!({ "metadata": { "name": "argocd" } })).unwrap();
-    Api::<Namespace>::all(admin.clone())
-        .create(&PostParams::default(), &argocd)
-        .await
-        .unwrap();
     testkit::crds::install(&admin, "argoproj.io", "Application", "applications", true)
         .await
         .unwrap();

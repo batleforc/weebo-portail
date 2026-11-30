@@ -112,7 +112,7 @@ flowchart LR
 | `ClusterRole catalog-operator-rbac` | + écrire `catalogbuilds` et leur `status` : seulement dans les namespaces de team qui le lient |
 | `Role catalog-operator-writer` | aussi dans `catalog-platform` ; + `catalogbuilds`, `catalogbuilds/status`, `resources/status` |
 | `catalog-operator-grants` | un `Role` peut aussi ne lire que `catalogbuilds` ; un `RoleBinding` peut viser `catalog-build-reader` ou un `Role catalog-tab-build-*` |
-| GitHub App | le jeton d'installation demande `contents`, `metadata`, `statuses`, `checks`, tous en `read` |
+| GitHub App | le jeton d'installation demande `contents`, `metadata`, et, **seulement quand `[features.build]` est allumé**, `statuses` et `checks`, tous en `read` (GitHub refuse un jeton qui demande une permission que l'App n'a pas) |
 
 Le portail n'a toujours aucun droit.
 

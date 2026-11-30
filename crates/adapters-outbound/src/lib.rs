@@ -111,8 +111,6 @@ use kube::{Client, ResourceExt};
 /// Field manager of every server-side apply.
 pub const FIELD_MANAGER: &str = "catalog-operator";
 pub use catalog_api::LABEL_TEAM_NAMESPACE;
-/// One page of a list: the catalog is a few dozen objects (RFC 0007 §10.3).
-const PAGE: u32 = 500;
 
 fn port(e: impl std::fmt::Display) -> PortError {
     PortError(e.to_string())
@@ -163,30 +161,23 @@ fn repo_urls(app: &DynamicObject) -> Vec<String> {
 
 impl ApplicationSource for ArgoApplications {
     async fn list(&self) -> Result<Vec<ApplicationView>, PortError> {
-        let mut views = Vec::new();
-        let mut params = ListParams::default().limit(PAGE);
-        loop {
-            let page = self.api.list(&params).await.map_err(port)?;
-            views.extend(page.items.iter().map(|app| {
-                ApplicationView {
-                    name: app.name_any(),
-                    namespace: app.namespace().unwrap_or_default(),
-                    repo_urls: repo_urls(app),
-                    project: app
-                        .data
-                        .pointer("/spec/project")
-                        .and_then(serde_json::Value::as_str)
-                        .map(str::to_owned),
-                    labels: app.labels().clone(),
-                    sync: status_field(app, "sync"),
-                    health: status_field(app, "health"),
-                }
-            }));
-            match page.metadata.continue_.filter(|c| !c.is_empty()) {
-                Some(token) => params = params.continue_token(&token),
-                None => return Ok(views),
-            }
-        }
+        Ok(components::list_all(&self.api, ListParams::default())
+            .await?
+            .iter()
+            .map(|app| ApplicationView {
+                name: app.name_any(),
+                namespace: app.namespace().unwrap_or_default(),
+                repo_urls: repo_urls(app),
+                project: app
+                    .data
+                    .pointer("/spec/project")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned),
+                labels: app.labels().clone(),
+                sync: status_field(app, "sync"),
+                health: status_field(app, "health"),
+            })
+            .collect())
     }
 }
 
@@ -247,20 +238,19 @@ impl CatalogStore for KubeCatalog {
             .map_err(port)
     }
 
-    async fn existing(&self, source: Source) -> Result<Vec<(Placement, String)>, PortError> {
+    async fn existing(
+        &self,
+        source: Source,
+    ) -> Result<Vec<(Placement, String, catalog_api::ResourceSpec)>, PortError> {
         let selector = format!(
             "{LABEL_MANAGED_BY}={MANAGED_BY},{LABEL_SOURCE}={}",
             source.as_str()
         );
         let mut found = Vec::new();
         for placement in [Placement::Public, Placement::Unclaimed] {
-            let params = ListParams::default().labels(&selector).limit(PAGE);
-            let list = self
-                .resources(placement)
-                .list(&params)
-                .await
-                .map_err(port)?;
-            found.extend(list.items.iter().map(|r| (placement, r.name_any())));
+            let params = ListParams::default().labels(&selector);
+            let list = components::list_all(&self.resources(placement), params).await?;
+            found.extend(list.into_iter().map(|r| (placement, r.name_any(), r.spec)));
         }
         Ok(found)
     }

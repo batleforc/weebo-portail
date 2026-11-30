@@ -227,10 +227,21 @@ pub fn app(state: AppState, static_dir: Option<&Path>) -> axum::Router {
         state.clone(),
         limit::limit_auth,
     ))
-    .layer(middleware::from_fn(headers))
     // RFC 0010 §7.5: no request body over 64 KiB (`render` is the only one).
     .layer(axum::extract::DefaultBodyLimit::max(64 * 1024))
-    .layer(middleware::from_fn(timeout))
     .layer(tower::limit::GlobalConcurrencyLimitLayer::new(64))
+    // Outside the limit: the wait for a slot counts in the 10 s. Inside
+    // `headers`: a 408 is logged and carries the security headers too.
+    .layer(middleware::from_fn(timeout))
+    .layer(middleware::from_fn(headers))
+    // The fonts are woff2, compressed already.
+    .layer(
+        tower_http::compression::CompressionLayer::new().compress_when(
+            tower_http::compression::predicate::Predicate::and(
+                tower_http::compression::DefaultPredicate::new(),
+                tower_http::compression::predicate::NotForContentType::const_new("font/"),
+            ),
+        ),
+    )
     .with_state(state)
 }

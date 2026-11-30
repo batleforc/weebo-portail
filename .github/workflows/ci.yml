@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces its run in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -30,7 +35,9 @@ jobs:
             cog verify "$(git log -1 --format=%B "$c")"
           done
       # The envtest crate (crates/testkit) needs libclang for its bindings.
+      # Not on the daily run: only the audit depends on the date.
       - name: Install libclang
+        if: github.event_name != 'schedule'
         run: |
           sudo apt-get update
           sudo apt-get install -y libclang-dev
@@ -44,11 +51,16 @@ jobs:
             echo "BINDGEN_EXTRA_CLANG_ARGS="
           } >> "$GITHUB_ENV"
       - run: gitleaks git --redact --verbose
+        if: github.event_name != 'schedule'
       - run: task lint
+        if: github.event_name != 'schedule'
       - run: task test
+        if: github.event_name != 'schedule'
       - run: task chart:test
+        if: github.event_name != 'schedule'
       - run: task audit
       - name: Generated artifacts are up to date
+        if: github.event_name != 'schedule'
         run: |
           task recu
           git diff --exit-code

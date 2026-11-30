@@ -251,10 +251,38 @@ struct TabGrants<'a> {
     resource: &'static str,
 }
 
+/// Applies `role` unless the namespace already holds it: a pass that
+/// changes no right writes nothing.
+async fn put_role(w: &Wanted<'_>, name: &str, role: &Role) -> Result<(), PortError> {
+    let same = w.have_roles.get(name).is_some_and(|h| {
+        h.rules == role.rules && h.metadata.owner_references == role.metadata.owner_references
+    });
+    if same {
+        return Ok(());
+    }
+    apply(w.roles, name, role).await
+}
+
+/// As [`put_role`], for a binding.
+async fn put_binding(w: &Wanted<'_>, name: &str, b: &RoleBinding) -> Result<(), PortError> {
+    let same = w.have_bindings.get(name).is_some_and(|h| {
+        h.role_ref == b.role_ref
+            && h.subjects == b.subjects
+            && h.metadata.owner_references == b.metadata.owner_references
+    });
+    if same {
+        return Ok(());
+    }
+    apply(w.bindings, name, b).await
+}
+
 /// What [`ComponentStore::apply_grants`] writes in one namespace.
 struct Wanted<'a> {
     roles: &'a Api<Role>,
     bindings: &'a Api<RoleBinding>,
+    /// What this operator already wrote there, by name.
+    have_roles: &'a BTreeMap<String, Role>,
+    have_bindings: &'a BTreeMap<String, RoleBinding>,
     owners: &'a BTreeMap<String, String>,
     wanted_roles: &'a mut BTreeSet<String>,
     wanted_bindings: &'a mut BTreeSet<String>,
@@ -263,7 +291,7 @@ struct Wanted<'a> {
 async fn tab_grants(w: &mut Wanted<'_>, tab: &TabGrants<'_>) -> Result<(), PortError> {
     if !tab.readers.is_empty() {
         let b = binding(tab.binding, "ClusterRole", tab.reader, tab.readers, None);
-        apply(w.bindings, tab.binding, &b).await?;
+        put_binding(w, tab.binding, &b).await?;
         w.wanted_bindings.insert(tab.binding.to_owned());
     }
     for share in tab.shares {
@@ -278,14 +306,9 @@ async fn tab_grants(w: &mut Wanted<'_>, tab: &TabGrants<'_>) -> Result<(), PortE
             continue;
         }
         let owner = owner_of(&share.component, uid);
-        apply(
-            w.roles,
-            &name,
-            &named_role(&name, tab.resource, &object, &owner),
-        )
-        .await?;
-        apply(
-            w.bindings,
+        put_role(w, &name, &named_role(&name, tab.resource, &object, &owner)).await?;
+        put_binding(
+            w,
             &name,
             &binding(&name, "Role", &name, &share.subjects, Some(owner)),
         )
@@ -361,6 +384,26 @@ impl ComponentStore for KubeComponents {
         let bindings: Api<RoleBinding> = Api::namespaced(self.client.clone(), namespace);
         let mut wanted_roles = BTreeSet::new();
         let mut wanted_bindings = BTreeSet::new();
+        let selector = ListParams::default().labels(&format!("{LABEL_MANAGED_BY}={MANAGED_BY}"));
+        let have_bindings: BTreeMap<String, RoleBinding> = list_all(&bindings, selector.clone())
+            .await?
+            .into_iter()
+            .map(|b| (b.name_any(), b))
+            .collect();
+        let have_roles: BTreeMap<String, Role> = list_all(&roles, selector)
+            .await?
+            .into_iter()
+            .map(|r| (r.name_any(), r))
+            .collect();
+        let mut ctx = Wanted {
+            roles: &roles,
+            bindings: &bindings,
+            have_roles: &have_roles,
+            have_bindings: &have_bindings,
+            owners,
+            wanted_roles: &mut wanted_roles,
+            wanted_bindings: &mut wanted_bindings,
+        };
         if !grants.team_readers.is_empty() {
             let b = binding(
                 TEAM_READERS,
@@ -369,8 +412,8 @@ impl ComponentStore for KubeComponents {
                 &grants.team_readers,
                 None,
             );
-            apply(&bindings, TEAM_READERS, &b).await?;
-            wanted_bindings.insert(TEAM_READERS.to_owned());
+            put_binding(&ctx, TEAM_READERS, &b).await?;
+            ctx.wanted_bindings.insert(TEAM_READERS.to_owned());
         }
         for share in &grants.shares {
             let Some(uid) = owners.get(&share.component) else {
@@ -379,23 +422,16 @@ impl ComponentStore for KubeComponents {
             let name = format!("{SHARE_PREFIX}{}", share.component);
             let owner = owner_of(&share.component, uid);
             let role = named_role(&name, "components", &share.component, &owner);
-            apply(&roles, &name, &role).await?;
-            apply(
-                &bindings,
+            put_role(&ctx, &name, &role).await?;
+            put_binding(
+                &ctx,
                 &name,
                 &binding(&name, "Role", &name, &share.subjects, Some(owner)),
             )
             .await?;
-            wanted_roles.insert(name.clone());
-            wanted_bindings.insert(name);
+            ctx.wanted_roles.insert(name.clone());
+            ctx.wanted_bindings.insert(name);
         }
-        let mut ctx = Wanted {
-            roles: &roles,
-            bindings: &bindings,
-            owners,
-            wanted_roles: &mut wanted_roles,
-            wanted_bindings: &mut wanted_bindings,
-        };
         for tab in [
             TabGrants {
                 readers: &grants.build_readers,
@@ -416,18 +452,14 @@ impl ComponentStore for KubeComponents {
         ] {
             tab_grants(&mut ctx, &tab).await?;
         }
-        let selector = ListParams::default().labels(&format!("{LABEL_MANAGED_BY}={MANAGED_BY}"));
-        for b in list_all(&bindings, selector.clone()).await? {
-            let n = b.name_any();
-            if !wanted_bindings.contains(&n) {
-                delete(&bindings, &n).await?;
-            }
+        for n in have_bindings
+            .keys()
+            .filter(|n| !wanted_bindings.contains(*n))
+        {
+            delete(&bindings, n).await?;
         }
-        for r in list_all(&roles, selector).await? {
-            let n = r.name_any();
-            if !wanted_roles.contains(&n) {
-                delete(&roles, &n).await?;
-            }
+        for n in have_roles.keys().filter(|n| !wanted_roles.contains(*n)) {
+            delete(&roles, n).await?;
         }
         Ok(())
     }
@@ -590,14 +622,14 @@ impl ComponentStore for KubeComponents {
         .await
     }
 
-    async fn discovered(&self) -> Result<Vec<String>, PortError> {
+    async fn discovered(&self) -> Result<Vec<(String, ComponentSpec)>, PortError> {
         let selector =
             format!("{LABEL_MANAGED_BY}={MANAGED_BY},{LABEL_ORIGIN}={ORIGIN_DISCOVERED}");
         Ok(
             list_all(&self.unclaimed(), ListParams::default().labels(&selector))
                 .await?
-                .iter()
-                .map(ResourceExt::name_any)
+                .into_iter()
+                .map(|c| (c.name_any(), c.spec))
                 .collect(),
         )
     }

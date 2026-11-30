@@ -10,7 +10,7 @@ pub mod usage;
 use std::collections::BTreeSet;
 use std::future::Future;
 
-use catalog_api::{CatalogIndex, Source};
+use catalog_api::{CatalogIndex, ResourceSpec, Source};
 use catalog_domain::{ApplicationView, ArgocdSettings, Brick, Placement, brick};
 use jiff::Timestamp;
 
@@ -32,7 +32,7 @@ pub trait CatalogStore {
     fn existing(
         &self,
         source: Source,
-    ) -> impl Future<Output = Result<Vec<(Placement, String)>, PortError>> + Send;
+    ) -> impl Future<Output = Result<Vec<(Placement, String, ResourceSpec)>, PortError>> + Send;
     fn delete(
         &self,
         placement: Placement,
@@ -61,7 +61,7 @@ pub struct CatalogPass<A, C> {
     settings: ArgocdSettings,
     index: Option<CatalogIndex>,
     resync_seconds: u64,
-    retired: Vec<String>,
+    beats: Option<BTreeSet<String>>,
 }
 
 impl<A: ApplicationSource, C: CatalogStore> CatalogPass<A, C> {
@@ -72,15 +72,17 @@ impl<A: ApplicationSource, C: CatalogStore> CatalogPass<A, C> {
             settings,
             index: None,
             resync_seconds,
-            retired: Vec::new(),
+            beats: None,
         }
     }
 
-    /// A source switched off: its beat is removed from the index, so its
-    /// readers tell « off » from « late » (RFC 0009 §4.1: `longhorn`).
+    /// The beats this configuration can write. Any other one leaves the
+    /// index: a source switched off (its readers tell « off » from « late »,
+    /// RFC 0009 §4.1: `longhorn`), a forge removed or renamed (its frozen
+    /// beat would keep the catalog stale for good).
     #[must_use]
-    pub fn without_beat(mut self, source: &str) -> Self {
-        self.retired.push(source.to_owned());
+    pub fn with_beats(mut self, beats: BTreeSet<String>) -> Self {
+        self.beats = Some(beats);
         self
     }
 
@@ -140,8 +142,8 @@ impl<A: ApplicationSource, C: CatalogStore> CatalogPass<A, C> {
         for beat in beats {
             index.heartbeat.insert(beat.clone(), now);
         }
-        for source in &self.retired {
-            index.heartbeat.remove(source);
+        if let Some(kept) = &self.beats {
+            index.heartbeat.retain(|source, _| kept.contains(source));
         }
         match self.store.team_namespaces().await {
             Ok(mut teams) => {
@@ -169,12 +171,18 @@ impl<A: ApplicationSource, C: CatalogStore> CatalogPass<A, C> {
             .iter()
             .map(|b| (b.placement, b.name.as_str()))
             .collect();
+        let existing = self.store.existing(Source::Argocd).await;
         for b in &bricks {
-            if let Err(e) = self.store.apply(b).await {
+            // An unchanged brick is not written again (a failed listing: all are).
+            let same = existing.as_ref().is_ok_and(|all| {
+                all.iter()
+                    .any(|(p, n, s)| *p == b.placement && *n == b.name && *s == b.spec)
+            });
+            if !same && let Err(e) = self.store.apply(b).await {
                 report.errors.push(format!("applying {}: {e}", b.name));
             }
         }
-        for (placement, name) in self.store.existing(Source::Argocd).await? {
+        for (placement, name, _) in existing? {
             if !wanted.contains(&(placement, name.as_str()))
                 && let Err(e) = self.store.delete(placement, &name).await
             {
@@ -197,19 +205,30 @@ mod tests {
     #[derive(Default)]
     struct FakeStore {
         bricks: Mutex<BTreeMap<(Placement, String), Brick>>,
+        writes: Mutex<u32>,
         index: Mutex<Option<CatalogIndex>>,
     }
 
     impl CatalogStore for &FakeStore {
         async fn apply(&self, brick: &Brick) -> Result<(), PortError> {
+            let mut w = self.writes.lock().unwrap();
+            *w = w.saturating_add(1);
+            drop(w);
             self.bricks
                 .lock()
                 .unwrap()
                 .insert((brick.placement, brick.name.clone()), brick.clone());
             Ok(())
         }
-        async fn existing(&self, _: Source) -> Result<Vec<(Placement, String)>, PortError> {
-            Ok(self.bricks.lock().unwrap().keys().cloned().collect())
+        async fn existing(
+            &self,
+            _: Source,
+        ) -> Result<Vec<(Placement, String, ResourceSpec)>, PortError> {
+            let bricks = self.bricks.lock().unwrap();
+            Ok(bricks
+                .iter()
+                .map(|((p, n), b)| (*p, n.clone(), b.spec.clone()))
+                .collect())
         }
         async fn delete(&self, placement: Placement, name: &str) -> Result<(), PortError> {
             self.bricks
@@ -288,7 +307,19 @@ mod tests {
         assert_eq!(index.resync_seconds, 600);
     }
 
-    /// RFC 0009 §4.1: a source switched off loses its beat.
+    /// A second pass over the same Applications writes no brick.
+    #[tokio::test]
+    async fn an_unchanged_brick_is_not_written_again() {
+        let store = FakeStore::default();
+        let apps = Apps(Mutex::new(Ok(vec![app("forgejo", true)])));
+        let mut pass = CatalogPass::new(&apps, &store, settings(), 600);
+        pass.run(at("2026-11-29T21:00:00Z"), &[]).await;
+        pass.run(at("2026-11-29T21:10:00Z"), &[]).await;
+        assert_eq!(*store.writes.lock().unwrap(), 1);
+    }
+
+    /// RFC 0009 §4.1: a source switched off, or a forge removed from the
+    /// configuration, loses its beat.
     #[tokio::test]
     async fn a_retired_source_loses_its_beat() {
         let store = FakeStore::default();
@@ -298,7 +329,8 @@ mod tests {
             .insert("longhorn".into(), at("2026-11-29T21:00:00Z"));
         *store.index.lock().unwrap() = Some(index);
         let apps = Apps(Mutex::new(Ok(vec![])));
-        let mut pass = CatalogPass::new(&apps, &store, settings(), 600).without_beat("longhorn");
+        let mut pass = CatalogPass::new(&apps, &store, settings(), 600)
+            .with_beats(BTreeSet::from(["argocd".to_owned()]));
         pass.run(at("2026-11-29T21:10:00Z"), &[]).await;
         let index = store.index.lock().unwrap().clone().unwrap();
         assert!(!index.heartbeat.contains_key("longhorn"));

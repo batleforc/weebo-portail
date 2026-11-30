@@ -114,11 +114,13 @@ pub(super) fn bricks(builds: &[BuildWant], settings: &OperationsSettings) -> Vec
 impl<S: ComponentStore, F, M, E> ComponentPass<S, F, M, E> {
     /// Writes the wanted `CatalogOperations` whose status changed, and
     /// deletes every other one this operator wrote (feature off: all of
-    /// them). A failed listing deletes nothing.
+    /// them). A failed listing deletes nothing; a pass that is not
+    /// `complete` keeps the bricks' (see `sweep_builds`).
     pub(super) async fn sweep_operations(
         &self,
         wanted: &[OperationsWant],
         existing: Option<&[BuildView<CatalogOperationsStatus>]>,
+        complete: bool,
         report: &mut ComponentReport,
     ) {
         for w in wanted {
@@ -136,7 +138,11 @@ impl<S: ComponentStore, F, M, E> ComponentPass<S, F, M, E> {
                 ));
             }
         }
-        for e in existing.into_iter().flatten() {
+        for e in existing
+            .into_iter()
+            .flatten()
+            .filter(|e| complete || !super::is_brick(&e.name))
+        {
             if !wanted
                 .iter()
                 .any(|w| w.namespace == e.namespace && w.name == e.name)

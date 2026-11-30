@@ -31,12 +31,14 @@
 #     operator's writes selfserviceoffers or their status (threat T13);
 #     catalog-operator-appprojects only lists appprojects; the operator gets
 #     CRDs by name only, never all of them;
+#   - catalog-operator-grants-delete exists, fails closed, bound with Deny;
+#     the operator reads no Application nor Longhorn volume cluster-wide;
 #   - the portal's CiliumNetworkPolicy lets nothing out to the Internet
 #     (no FQDN, CIDR or world entity, §6.P.11); the operator has one too.
 # Prints one line per violation and exits with their count (0: clean).
 # Usage: assert-render.sh <rendered.yaml>
 #        assert-render.sh --self-test   (the checks can fail: a fixture that
-#        breaks each rule once must give exactly 34 violations)
+#        breaks each rule once must give exactly 37 violations)
 set -euo pipefail
 
 if [ "${1:-}" = --self-test ]; then
@@ -145,6 +147,9 @@ rules:
   - apiGroups: [angos.weebo.io]
     resources: [angosrepositories]
     verbs: [get, patch]
+  - apiGroups: [argoproj.io]
+    resources: [applications]
+    verbs: [get, list, watch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -217,9 +222,11 @@ FIXTURE
   # more than catalogoperations; catalog-selfservice-reader writing (twice:
   # its own rule and the one on every role but the operator's), bound
   # to a User, another role writing an offer's status, the AppProjects
-  # Role deleting, every CRD readable by the operator.
-  [ "$n" = 34 ] || { echo "self-test: $n violations in the fixture, expected 34" >&2; exit 1; }
-  echo "self-test: the 34 violations of the fixture are found"
+  # Role deleting, every CRD readable by the operator;
+  # catalog-operator-grants-delete missing and unbound, the Applications
+  # read cluster-wide.
+  [ "$n" = 37 ] || { echo "self-test: $n violations in the fixture, expected 37" >&2; exit 1; }
+  echo "self-test: the 37 violations of the fixture are found"
   exit 0
 fi
 
@@ -267,6 +274,12 @@ violations=$(yq -o=json -I=0 '.' "$1" | jq -rs '
   (named("ValidatingAdmissionPolicy"; "catalog-operator-grants") | select(.spec.failurePolicy != "Fail") | "catalog-operator-grants does not fail closed"),
   (if any($docs[]; .kind == "ValidatingAdmissionPolicyBinding" and .spec.policyName == "catalog-operator-grants" and (.spec.validationActions | index("Deny")))
    then empty else "catalog-operator-grants has no Deny binding" end),
+  require("ValidatingAdmissionPolicy"; "catalog-operator-grants-delete"),
+  (named("ValidatingAdmissionPolicy"; "catalog-operator-grants-delete") | select(.spec.failurePolicy != "Fail") | "catalog-operator-grants-delete does not fail closed"),
+  (if any($docs[]; .kind == "ValidatingAdmissionPolicyBinding" and .spec.policyName == "catalog-operator-grants-delete" and (.spec.validationActions | index("Deny")))
+   then empty else "catalog-operator-grants-delete has no Deny binding" end),
+  (named("ClusterRole"; "catalog-operator") | .rules[] | select(any(.resources[]; . == "applications" or . == "volumes"))
+      | "catalog-operator reads Applications or Longhorn volumes cluster-wide"),
   require("ValidatingAdmissionPolicy"; "catalog-operator-components"),
   (named("ValidatingAdmissionPolicy"; "catalog-operator-components") | select(.spec.failurePolicy != "Fail") | "catalog-operator-components does not fail closed"),
   (if any($docs[]; .kind == "ValidatingAdmissionPolicyBinding" and .spec.policyName == "catalog-operator-components" and (.spec.validationActions | index("Deny")))

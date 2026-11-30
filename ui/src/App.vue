@@ -320,6 +320,7 @@ function onHash(): void {
   }
   // Between the offers and an offer's form: the chosen team stays.
   if (r.page === "selfService" && was.page === "selfService" && phase.value === "ready") {
+    void focusMain();
     return;
   }
   brick.value = undefined;
@@ -350,6 +351,14 @@ async function loadMore(): Promise<void> {
   } finally {
     loadingMore.value = false;
   }
+  // The button is gone (last page, or the error panel): its focus with it,
+  // unless the person already moved on.
+  if (next.value === undefined || phase.value !== "ready") {
+    await nextTick();
+    if (document.activeElement === document.body) {
+      await focusMain();
+    }
+  }
 }
 
 async function leave(): Promise<void> {
@@ -375,6 +384,7 @@ onBeforeUnmount(() => {
   <a
     class="skip-link ctl"
     href="#main"
+    @click.prevent="focusMain"
   >{{ m.skip }}</a>
   <header class="masthead">
     <p class="brand pixel">
@@ -626,7 +636,7 @@ onBeforeUnmount(() => {
   border-bottom: 1px dashed var(--rule-soft);
 }
 .brand { font-size: var(--t-px-md); font-weight: 700; margin: 0; }
-nav { display: flex; border: 1px solid var(--rule-strong); }
+nav { display: flex; flex-wrap: wrap; border: 1px solid var(--rule-strong); }
 .nav-cell {
   padding: var(--s2) var(--s3);
   font-size: var(--t-meta);

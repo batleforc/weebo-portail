@@ -157,7 +157,7 @@ async fn a_failure_never_carries_the_token() {
     )
     .unwrap();
     let err = down.repo(&slug("x/y")).await.unwrap_err();
-    assert_eq!(err, ForgeFailure::Unreachable("transport error".into()));
+    assert_eq!(err, ForgeFailure::Down("transport error".into()));
 }
 
 /// RFC 0008 phase 4 (T4): a `$text` relative path, read raw at the head

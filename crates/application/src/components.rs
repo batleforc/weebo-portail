@@ -97,8 +97,10 @@ pub trait ComponentStore {
         grants: &NamespaceGrants,
         owners: &BTreeMap<String, String>,
     ) -> impl Future<Output = Result<(), PortError>> + Send;
-    /// Names of the discovered `Component`s of `catalog-unclaimed`.
-    fn discovered(&self) -> impl Future<Output = Result<Vec<String>, PortError>> + Send;
+    /// The discovered `Component`s of `catalog-unclaimed`, by name.
+    fn discovered(
+        &self,
+    ) -> impl Future<Output = Result<Vec<(String, ComponentSpec)>, PortError>> + Send;
     fn apply_discovered(
         &self,
         name: &str,
@@ -181,8 +183,11 @@ pub struct BuildWant {
 /// code or a transport class only (threat T10).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ForgeFailure {
-    /// `404`/`401` on the repository, `3xx`, `5xx`, timeout, transport.
+    /// `404`/`401` on the repository, `3xx`, `5xx`, an unusable answer.
     Unreachable(String),
+    /// No HTTP answer at all (timeout, transport): the forge is down, not
+    /// one repository.
+    Down(String),
     /// `403` without an exhausted quota: on the statuses, a permission the
     /// GitHub App lacks (`ForgePermissionMissing`, RFC 0008 §4.3); anywhere
     /// else, unreachable.
@@ -366,6 +371,12 @@ pub struct ComponentPass<S, F, M, E = NoEol> {
     operations: Option<OperationsSettings>,
     /// `[features.checks] branch_protection` (RFC 0010 §4.2, decision 19).
     branch_protection: bool,
+}
+
+/// The tab object of a brick, by its name (`resource.<name>`).
+fn is_brick(name: &str) -> bool {
+    name.strip_prefix(catalog_api::TargetKind::Resource.prefix())
+        .is_some_and(|rest| rest.starts_with('.'))
 }
 
 fn quota_wait(poll: SignedDuration, retry: Option<u64>) -> SignedDuration {
@@ -856,10 +867,18 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
         if let Some(settings) = &self.operations {
             operations.extend(operations::bricks(&builds, settings));
         }
-        self.sweep_builds(&builds, existing_builds.as_deref(), &mut report)
+        // Without the Applications, the bricks' Builds were not computed:
+        // theirs are not deleted on that partial picture (the last state stays).
+        let complete = self.build.is_none() || deployments.is_some();
+        self.sweep_builds(&builds, existing_builds.as_deref(), complete, &mut report)
             .await;
-        self.sweep_operations(&operations, existing_operations.as_deref(), &mut report)
-            .await;
+        self.sweep_operations(
+            &operations,
+            existing_operations.as_deref(),
+            complete,
+            &mut report,
+        )
+        .await;
 
         // Rights change only on a complete picture: a failed listing of the
         // users or the teams must not empty them.
@@ -910,15 +929,20 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                 Ok(mirrors) => {
                     let wanted = discovered(&m.forge, &mirrors, &declared);
                     let mut ok = true;
+                    let existing = self.store.discovered().await;
                     for (name, spec) in &wanted {
-                        if let Err(e) = self.store.apply_discovered(name, spec).await {
+                        // An unchanged mirror is not written again.
+                        let same = existing
+                            .as_ref()
+                            .is_ok_and(|all| all.iter().any(|(n, s)| n == name && s == spec));
+                        if !same && let Err(e) = self.store.apply_discovered(name, spec).await {
                             ok = false;
                             report.errors.push(format!("discovered {name}: {e}"));
                         }
                     }
-                    match self.store.discovered().await {
+                    match existing {
                         Ok(existing) => {
-                            for name in existing {
+                            for (name, _) in existing {
                                 if !wanted.iter().any(|(n, _)| *n == name)
                                     && let Err(e) = self.store.delete_discovered(&name).await
                                 {
@@ -1194,6 +1218,12 @@ async fn read_files<F: Forge>(
 fn failure(entry: &mut ForgeEntry<impl Forge>, now: Timestamp, f: ForgeFailure) -> LocationRead {
     match f {
         ForgeFailure::Unreachable(m) => LocationRead::Unreachable(m),
+        ForgeFailure::Down(m) => {
+            // Its other repositories would each wait the timeout: none is
+            // asked before the next poll (the last state is kept).
+            entry.blocked_until = now.checked_add(entry.poll).ok();
+            LocationRead::Unreachable(m)
+        }
         ForgeFailure::Forbidden => LocationRead::Unreachable("HTTP 403".into()),
         ForgeFailure::Quota { retry_after_secs } => {
             let until = now

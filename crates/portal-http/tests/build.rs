@@ -41,7 +41,7 @@ use catalog_application::{ApplicationSource, CatalogPass};
 use catalog_domain::ArgocdSettings;
 use catalog_domain::component::ForgeView;
 use common::{TestClients, dashboard, json, portal_with};
-use k8s_openapi::api::core::v1::{ConfigMap, Namespace};
+use k8s_openapi::api::core::v1::ConfigMap;
 use k8s_openapi::api::rbac::v1::RoleBinding;
 use kube::api::{
     ApiResource, DynamicObject, GroupVersionKind, ListParams, ObjectMeta, Patch, PatchParams,
@@ -380,12 +380,6 @@ async fn a_brick_labelled_for_another_team_reads_no_ci() {
     phase2(&cluster).await;
     let admin = cluster.client();
     let forge = RecordedForgejo::start().await;
-    let argocd: Namespace =
-        serde_json::from_value(serde_json::json!({ "metadata": { "name": "argocd" } })).unwrap();
-    Api::<Namespace>::all(admin.clone())
-        .create(&PostParams::default(), &argocd)
-        .await
-        .unwrap();
     testkit::crds::install(&admin, "argoproj.io", "Application", "applications", true)
         .await
         .unwrap();

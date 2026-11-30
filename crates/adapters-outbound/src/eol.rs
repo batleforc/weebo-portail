@@ -45,7 +45,7 @@ impl EolSource for EndOfLife {
             Ok(Body::Ok(bytes)) => eol::parse(&bytes).map_err(|e| e.to_string()),
             Ok(Body::NotFound) => Err("HTTP 404".into()),
             Ok(Body::TooLarge) => Err(eol::EolError::TooLarge.to_string()),
-            Err(ForgeFailure::Unreachable(m)) => Err(m),
+            Err(ForgeFailure::Unreachable(m) | ForgeFailure::Down(m)) => Err(m),
             Err(ForgeFailure::Forbidden) => Err("HTTP 403".into()),
             Err(ForgeFailure::Quota { .. }) => Err("rate limited".into()),
         }

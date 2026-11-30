@@ -25,7 +25,7 @@ use jiff::Timestamp;
 use serde_json::Value;
 
 use crate::PortError;
-use crate::components::Forge;
+use crate::components::{Forge, ForgeFailure};
 
 /// The heartbeat key of this pass.
 pub const BEAT: &str = SOURCE_SELF_SERVICE;
@@ -288,15 +288,19 @@ impl<S: OfferStore, F: Forge> OffersPass<S, F> {
             return BTreeMap::new();
         };
         let mut out = BTreeMap::new();
+        let mut down = false;
         for t in teams {
             let protected = match Slug::parse(&r.template.replace("{team}", t)) {
-                Ok(slug) => r
-                    .client
-                    .head(&slug, &r.branch)
-                    .await
-                    .ok()
-                    .and_then(|h| h.protected),
-                Err(_) => None,
+                Ok(slug) if !down => match r.client.head(&slug, &r.branch).await {
+                    Ok(h) => h.protected,
+                    // The other teams would each wait the forge's timeout.
+                    Err(ForgeFailure::Down(_)) => {
+                        down = true;
+                        None
+                    }
+                    Err(_) => None,
+                },
+                _ => None,
             };
             out.insert(t.clone(), protected);
         }

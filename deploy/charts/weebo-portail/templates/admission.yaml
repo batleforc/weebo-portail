@@ -55,6 +55,46 @@ spec:
   policyName: catalog-operator-grants
   validationActions: [Deny]
 ---
+# catalog-operator-grants-delete: RBAC lets the operator delete any Role or
+# RoleBinding of a team namespace (it sweeps the shares it wrote). This
+# policy keeps it to the ones it wrote: a team's own bindings are not its
+# to remove. Apart from catalog-operator-grants, whose rules read `object`,
+# absent on a delete. Fails closed.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: catalog-operator-grants-delete
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [rbac.authorization.k8s.io]
+        apiVersions: ["*"]
+        operations: [DELETE]
+        resources: [roles, rolebindings, clusterroles, clusterrolebindings]
+  matchConditions:
+    - name: catalog-operator-only
+      expression: request.userInfo.username == {{ $operator | squote }}
+  validations:
+    - expression: >-
+        request.resource.resource in ['roles', 'rolebindings'] &&
+        has(oldObject.metadata.labels) &&
+        'app.kubernetes.io/managed-by' in oldObject.metadata.labels &&
+        oldObject.metadata.labels['app.kubernetes.io/managed-by'] == 'catalog-operator'
+      message: the catalog operator only deletes the Roles and RoleBindings it wrote (app.kubernetes.io/managed-by=catalog-operator)
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: catalog-operator-grants-delete
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+spec:
+  policyName: catalog-operator-grants-delete
+  validationActions: [Deny]
+---
 # catalog-operator-components (RFC 0007 §6.2, phase 3): the operator may
 # patch a declaration only to add or withdraw its finalizer
 # (catalog.weebo.io/public-copy). Its spec, labels, annotations and the

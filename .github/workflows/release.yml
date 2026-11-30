@@ -106,6 +106,16 @@ jobs:
           provenance: false
           cache-from: type=gha,scope=${{ matrix.target }}
           cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+      # Before anything is signed or attested: a fixable HIGH/CRITICAL fails
+      # the release run, and the image stays unsigned.
+      - name: Trivy gate
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ matrix.image }}@${{ steps.build.outputs.digest }}
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
       # By digest, never by tag: a tag is a mutable pointer.
       - name: Sign the image
         env:
@@ -139,20 +149,12 @@ jobs:
           draft: true
           files: sbom-${{ matrix.target }}.cdx.json
           fail_on_unmatched_files: true
-      # Last gate: a fixable HIGH/CRITICAL fails the release run.
-      - name: Trivy gate
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: ${{ matrix.image }}@${{ steps.build.outputs.digest }}
-          format: table
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
 
   chart:
     name: Helm chart
     runs-on: ubuntu-latest
-    needs: draft
+    # After the images: the chart never points at one that failed its build or its scan.
+    needs: [draft, image]
     permissions:
       contents: read
       packages: write

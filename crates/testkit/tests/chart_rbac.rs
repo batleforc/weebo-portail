@@ -583,6 +583,50 @@ async fn catalog_operator_grants_refuses_anything_but_catalog_reads(cluster: &En
         )
         .await
         .unwrap();
+
+    // catalog-operator-grants-delete: RBAC lets the operator delete any
+    // Role here; the policy keeps it to the ones it wrote. A team's own
+    // Role stays (the policy loads asynchronously: 10 s at most).
+    let own = role("team-own", vec![rule(&[""], &["configmaps"], &["get"])]);
+    let mut first = None;
+    for _ in 0..50 {
+        match roles.create(&PostParams::default(), &own).await {
+            Ok(_) => {}
+            Err(kube::Error::Api(s)) if s.code == 409 => {}
+            Err(e) => panic!("{e:?}"),
+        }
+        match op_roles.delete("team-own", &Default::default()).await {
+            Err(e) => {
+                first = Some(e);
+                break;
+            }
+            Ok(_) => tokio::time::sleep(std::time::Duration::from_millis(200)).await,
+        }
+    }
+    refused_by(
+        first.expect("the policy never refused deleting a team's Role"),
+        "catalog-operator-grants-delete",
+    );
+    // Its own, labelled as it writes them, goes.
+    let mut managed = role(
+        "catalog-share-mine",
+        vec![rule(&["catalog.weebo.io"], &["components"], &["get"])],
+    );
+    managed.metadata.labels = Some(
+        [(
+            "app.kubernetes.io/managed-by".to_owned(),
+            "catalog-operator".to_owned(),
+        )]
+        .into(),
+    );
+    op_roles
+        .create(&PostParams::default(), &managed)
+        .await
+        .unwrap();
+    op_roles
+        .delete("catalog-share-mine", &Default::default())
+        .await
+        .unwrap();
 }
 
 /// RFC 0009 §6.P.10 and T9 (rights): `kubectl auth can-i` as the operator

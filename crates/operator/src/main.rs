@@ -19,6 +19,7 @@
 //! Usage: `catalog-operator [--config <file.toml>]` (default
 //! `/etc/catalog-operator/config.toml`), `catalog-operator --version`.
 
+use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -586,7 +587,30 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
         longhorn.is_some(),
     );
     let offers = offers_pass(&config, &client, &settings.namespace)?;
-    let self_on = self_service(&config)?.is_some();
+    // The beats this configuration writes; the others leave the index. Off,
+    // `longhorn` is not one: the portal then shows no filling at all, rather
+    // than « inconnu » (RFC 0009 §4.1).
+    let mut beats: BTreeSet<String> = config.forges.iter().map(|f| f.id.clone()).collect();
+    beats.insert(Source::Argocd.as_str().to_owned());
+    beats.extend(
+        object_sources(&config)
+            .iter()
+            .map(|s| s.as_str().to_owned()),
+    );
+    if config
+        .features
+        .forgejo_cr
+        .as_ref()
+        .is_some_and(|c| c.enabled)
+    {
+        beats.insert(catalog_api::SOURCE_FORGEJO_CR.to_owned());
+    }
+    if longhorn.is_some() {
+        beats.insert(catalog_application::usage::BEAT.to_owned());
+    }
+    if self_service(&config)?.is_some() {
+        beats.insert(catalog_application::self_service::BEAT.to_owned());
+    }
     let pass = CatalogPass::new(
         ArgoApplications::new(client.clone(), &settings.namespace),
         KubeCatalog::new(
@@ -597,18 +621,7 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
         settings,
         config.catalog.resync_seconds,
     );
-    // Off, the `longhorn` beat leaves the index: the portal then shows no
-    // filling at all, rather than « inconnu » (RFC 0009 §4.1).
-    let pass = if longhorn.is_some() {
-        pass
-    } else {
-        pass.without_beat(catalog_application::usage::BEAT)
-    };
-    let pass = if self_on {
-        pass
-    } else {
-        pass.without_beat(catalog_application::self_service::BEAT)
-    };
+    let pass = pass.with_beats(beats);
     tracing::info!(
         resync = config.catalog.resync_seconds,
         "catalog operator started"
@@ -656,7 +669,7 @@ fn offers_pass(
         s.offers.clone(),
         true,
         Some(TeamRepos {
-            client: forge_client(forge)?,
+            client: forge_client(forge, false)?,
             template: s.team_repo.clone(),
             branch: s.branch.clone(),
         }),
@@ -674,7 +687,7 @@ fn host_of(base_url: &str) -> String {
 
 /// The client of one forge. A token, key or CA file that cannot be read,
 /// or a key that is not RSA, stops the start (RFC 0007 §4.3).
-fn forge_client(f: &ForgeConfig) -> anyhow::Result<AnyForge> {
+fn forge_client(f: &ForgeConfig, build: bool) -> anyhow::Result<AnyForge> {
     let read = |path: &Option<String>, what: &str| -> anyhow::Result<Option<Vec<u8>>> {
         path.as_ref()
             .map(|p| std::fs::read(p).with_context(|| format!("forge {}: {what}", f.id)))
@@ -693,12 +706,10 @@ fn forge_client(f: &ForgeConfig) -> anyhow::Result<AnyForge> {
             let app_id = f
                 .app_id
                 .with_context(|| format!("forge {}: app_id", f.id))?;
-            AnyForge::Github(GithubForge::new(
-                &api_url(&f.base_url),
-                app_id,
-                key,
-                ca.as_deref(),
-            )?)
+            AnyForge::Github(
+                GithubForge::new(&api_url(&f.base_url), app_id, key, ca.as_deref())?
+                    .with_statuses(build),
+            )
         }
         "gitlab" => AnyForge::Gitlab(GitlabForge::new(&f.base_url, token, ca.as_deref())?),
         _ => AnyForge::Forgejo(ForgejoForge::new(&f.base_url, token, ca.as_deref())?),
@@ -711,9 +722,10 @@ fn components(config: &Config, client: &Client) -> anyhow::Result<Option<Compone
     if config.forges.is_empty() {
         return Ok(None);
     }
+    let build = build_settings(config)?.is_some();
     let mut entries = Vec::new();
     for f in &config.forges {
-        let client = forge_client(f)?;
+        let client = forge_client(f, build)?;
         let poll = SignedDuration::from_secs(i64::try_from(f.poll_seconds)?);
         let view = ForgeView {
             id: f.id.clone(),
@@ -1038,7 +1050,7 @@ allowed_owners = ["batleforc"]
         let text =
             format!("{OK}{GITHUB}").replace("/run/secrets/forges/github", key.to_str().unwrap());
         let (config, _) = parse(&text).unwrap();
-        let err = forge_client(&config.forges[0]).err().unwrap();
+        let err = forge_client(&config.forges[0], false).err().unwrap();
         assert!(
             format!("{err:#}").contains("not a readable RSA key"),
             "{err:#}"

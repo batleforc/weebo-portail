@@ -163,8 +163,9 @@ fn read<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Result<T, StatusError> {
 
 #[derive(Deserialize)]
 struct Combined<'a> {
+    /// Absent or `null`: a commit without a status.
     #[serde(borrow, default)]
-    statuses: Vec<CombinedStatus<'a>>,
+    statuses: Option<Vec<CombinedStatus<'a>>>,
 }
 
 #[derive(Deserialize)]
@@ -184,7 +185,7 @@ struct CombinedStatus<'a> {
 /// `error`; `pending`; anything else (Forgejo's `warning`) is `other`.
 pub fn parse_combined(bytes: &[u8], host: &str) -> Result<Vec<CommitStatus>, StatusError> {
     let c: Combined = read(bytes)?;
-    Ok(bounded(c.statuses.iter().filter_map(|s| {
+    Ok(bounded(c.statuses.iter().flatten().filter_map(|s| {
         let state = match s.state.as_ref() {
             "success" => StatusState::Success,
             "failure" | "error" => StatusState::Failure,
@@ -204,7 +205,7 @@ pub fn parse_combined(bytes: &[u8], host: &str) -> Result<Vec<CommitStatus>, Sta
 #[derive(Deserialize)]
 struct CheckRuns<'a> {
     #[serde(borrow, default)]
-    check_runs: Vec<CheckRun<'a>>,
+    check_runs: Option<Vec<CheckRun<'a>>>,
 }
 
 #[derive(Deserialize)]
@@ -227,7 +228,7 @@ struct CheckRun<'a> {
 /// `action_required`) is `other`.
 pub fn parse_check_runs(bytes: &[u8], host: &str) -> Result<Vec<CommitStatus>, StatusError> {
     let c: CheckRuns = read(bytes)?;
-    Ok(bounded(c.check_runs.iter().filter_map(|r| {
+    Ok(bounded(c.check_runs.iter().flatten().filter_map(|r| {
         let state = match (r.status.as_deref(), r.conclusion.as_deref()) {
             (Some("completed"), Some("success")) => StatusState::Success,
             (Some("completed"), Some("failure" | "timed_out")) => StatusState::Failure,

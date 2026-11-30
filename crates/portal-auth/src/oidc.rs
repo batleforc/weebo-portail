@@ -226,7 +226,18 @@ impl Oidc {
             )));
         }
         let tokens: TokenResponse = response.json().await.map_err(issuer_error)?;
-        self.verifier.verify(tokens.id_token, Some(&login.nonce))
+        match self
+            .verifier
+            .verify(tokens.id_token.clone(), Some(&login.nonce))
+        {
+            // The issuer rotated its key since the last refresh: read the
+            // keys once more (the callback is rate limited) and verify again.
+            Err(AuthError::UnknownKey) => {
+                self.refresh_keys().await?;
+                self.verifier.verify(tokens.id_token, Some(&login.nonce))
+            }
+            verified => verified,
+        }
     }
 
     /// A session's token, verified again at every request.

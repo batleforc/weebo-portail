@@ -433,11 +433,13 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
 
     /// Writes the wanted Builds whose status changed, and deletes every
     /// other one this operator wrote (feature off: all of them, §6.6). A
-    /// failed listing deletes nothing.
+    /// failed listing deletes nothing; a pass that is not `complete` (the
+    /// Applications were not read: no brick's Build) keeps the bricks'.
     pub(super) async fn sweep_builds(
         &self,
         builds: &[BuildWant],
         existing: Option<&[super::BuildView]>,
+        complete: bool,
         report: &mut ComponentReport,
     ) {
         for b in builds {
@@ -454,7 +456,11 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                     .push(format!("catalog build {}/{}: {e}", b.namespace, b.name));
             }
         }
-        for e in existing.into_iter().flatten() {
+        for e in existing
+            .into_iter()
+            .flatten()
+            .filter(|e| complete || !super::is_brick(&e.name))
+        {
             if !builds
                 .iter()
                 .any(|b| b.namespace == e.namespace && b.name == e.name)

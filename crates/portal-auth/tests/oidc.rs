@@ -49,6 +49,17 @@ async fn a_full_login_gives_the_viewer_of_the_token() {
 }
 
 #[tokio::test]
+async fn a_key_rotated_since_the_last_refresh_is_read_at_login() {
+    let issuer = FakeIssuer::start().await;
+    let oidc = oidc(&issuer).await;
+    issuer.rotate();
+    let (url, login) = oidc.begin().unwrap();
+    let (code, state) = issuer.authorize(url.as_str(), issuer.claims("dev@example.com", &[]));
+    let viewer = oidc.finish(&code, &state, &login).await.unwrap();
+    assert_eq!(viewer.email, "dev@example.com");
+}
+
+#[tokio::test]
 async fn t3_forged_state_replayed_code_wrong_nonce_and_pkce_are_refused() {
     let issuer = FakeIssuer::start().await;
     let oidc = oidc(&issuer).await;

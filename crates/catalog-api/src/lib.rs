@@ -118,8 +118,6 @@ pub const SOURCE_FORGEJO_CR: &str = "forgejo-cr";
 pub const LABEL_TEAM_NAMESPACE: &str = "platform.weebo.io/team";
 /// On a workspace namespace (weebo-si-hardening): never a team namespace.
 pub const LABEL_WORKSPACE_NAMESPACE: &str = "hardening.weebo.io/workspace-namespace";
-/// Most `sharedWith` entries (RFC 0007 §4.3).
-pub const MAX_SHARED_WITH: usize = 16;
 
 /// A project, declared by a team in its namespace (RFC 0007 §4.1, §5.5).
 /// The team writes `spec`; the operator writes `status`.

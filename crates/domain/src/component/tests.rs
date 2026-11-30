@@ -92,6 +92,17 @@ fn outside_a_team_namespace_is_refused_without_reading() {
     assert_eq!((s.team, s.descriptor, s.locations.len()), (None, None, 0));
 }
 
+/// An owner written with capitals in `allowed_owners` allows the lower-case
+/// location read from a repository URL.
+#[test]
+fn allowed_owners_ignore_case() {
+    let mut forges = forges();
+    forges[0].allowed_owners = vec!["Batleforc-Org".into()];
+    let id = forges[0].id.clone();
+    assert!(allowed(&loc(&id, "batleforc-org/weebo"), &forges).is_ok());
+    assert!(allowed(&loc(&id, "other/weebo"), &forges).is_err());
+}
+
 /// §6.P.6, T8: an unknown forge or an owner outside `allowed_owners` is
 /// never asked; in any position.
 #[test]

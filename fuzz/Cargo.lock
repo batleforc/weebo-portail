@@ -185,7 +185,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "catalog-api"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "jiff",
  "k8s-openapi",
@@ -198,7 +198,7 @@ dependencies = [
 
 [[package]]
 name = "catalog-domain"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "catalog-api",
  "jiff",

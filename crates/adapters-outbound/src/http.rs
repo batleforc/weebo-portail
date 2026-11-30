@@ -16,8 +16,19 @@ use serde::Deserialize;
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Largest JSON answer read (a repository or a branch is a few KiB).
 pub(crate) const MAX_JSON: usize = 1024 * 1024;
-/// Conditional request cache, cleared when it grows past this.
-const MAX_ETAGS: usize = 1024;
+/// Conditional request cache, cleared when it grows past this: about three
+/// entries per repository (repository, branch, statuses).
+const MAX_ETAGS: usize = 8192;
+/// Largest answer kept for a `304`: with [`MAX_ETAGS`], 128 MiB at the very
+/// most per forge. A larger one is simply read again.
+const MAX_KEPT: usize = 16 * 1024;
+
+/// A read at a commit (`?ref=<40 hex>`): it never changes and the pass keeps
+/// it per head, so it is never asked twice. No cache entry for it.
+fn pinned(url: &Url) -> bool {
+    url.query_pairs()
+        .any(|(k, v)| k == "ref" && v.len() == 40 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum ForgeError {
@@ -90,7 +101,7 @@ fn quota(res: &reqwest::Response) -> Option<ForgeFailure> {
 }
 
 fn transport(e: &reqwest::Error) -> ForgeFailure {
-    ForgeFailure::Unreachable(
+    ForgeFailure::Down(
         if e.is_timeout() {
             "timeout"
         } else {
@@ -179,14 +190,16 @@ impl ReadHttp {
         while let Some(chunk) = res
             .chunk()
             .await
-            .map_err(|_| ForgeFailure::Unreachable("transport error".into()))?
+            .map_err(|_| ForgeFailure::Down("transport error".into()))?
         {
             if body.len().saturating_add(chunk.len()) > limit {
                 return Ok(Body::TooLarge);
             }
             body.extend_from_slice(&chunk);
         }
-        if let (Some(key), Some(etag), Ok(mut m)) = (etag_key, etag, self.etags.lock()) {
+        if body.len() <= MAX_KEPT
+            && let (Some(key), Some(etag), Ok(mut m)) = (etag_key, etag, self.etags.lock())
+        {
             if m.len() >= MAX_ETAGS {
                 m.clear();
             }
@@ -202,8 +215,8 @@ impl ReadHttp {
         headers: HeaderMap,
         limit: usize,
     ) -> Result<Body, ForgeFailure> {
-        let key = url.as_str().to_owned();
-        self.fetch(self.http.get(url).headers(headers), Some(&key), limit)
+        let key = (!pinned(&url)).then(|| url.as_str().to_owned());
+        self.fetch(self.http.get(url).headers(headers), key.as_deref(), limit)
             .await
     }
 
@@ -239,6 +252,19 @@ mod tests {
         for bad in ["", "../admin", "a/../b", "/x", "a?b", "a#b", "a%2e", "a b"] {
             assert!(!branch_ok(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn only_a_read_at_a_commit_skips_the_cache() {
+        let url = |q: &str| Url::parse(&format!("https://f.example/raw/a?ref={q}")).unwrap();
+        assert!(pinned(&url("0123456789abcdef0123456789abcdef01234567")));
+        assert!(!pinned(&url("main")));
+        assert!(!pinned(
+            &Url::parse(
+                "https://f.example/commits/0123456789abcdef0123456789abcdef01234567/status"
+            )
+            .unwrap()
+        ));
     }
 
     /// GitLab's `owner%2Frepo` stays one path segment, on the same host.

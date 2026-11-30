@@ -40,6 +40,7 @@ struct Pending {
 struct Inner {
     url: String,
     key: KeyPair,
+    kid: Mutex<String>,
     codes: Mutex<HashMap<String, Pending>>,
 }
 
@@ -64,6 +65,7 @@ impl FakeIssuer {
         let issuer = Self(Arc::new(Inner {
             url,
             key: KeyPair::generate(KeySize::Rsa2048).unwrap(),
+            kid: Mutex::new(KID.to_owned()),
             codes: Mutex::new(HashMap::new()),
         }));
         let app = Router::new()
@@ -77,6 +79,11 @@ impl FakeIssuer {
 
     pub fn url(&self) -> &str {
         &self.0.url
+    }
+
+    /// A key rotation as a client sees it: tokens and the JWKS carry a new `kid`.
+    pub fn rotate(&self) {
+        "rotated-key".clone_into(&mut self.0.kid.lock().unwrap());
     }
 
     /// The claims Dex would put in a portal token for `email`.
@@ -97,9 +104,11 @@ impl FakeIssuer {
 
     /// An RS256 JWT of `claims`, signed by this issuer's key.
     pub fn sign(&self, claims: &Value) -> String {
-        let header = b64(json!({ "alg": "RS256", "typ": "JWT", "kid": KID })
-            .to_string()
-            .as_bytes());
+        let header = b64(
+            json!({ "alg": "RS256", "typ": "JWT", "kid": *self.0.kid.lock().unwrap() })
+                .to_string()
+                .as_bytes(),
+        );
         let payload = b64(claims.to_string().as_bytes());
         let input = format!("{header}.{payload}");
         let mut sig = vec![0; self.0.key.public_modulus_len()];
@@ -169,7 +178,7 @@ async fn discovery(State(issuer): State<FakeIssuer>) -> Json<Value> {
 async fn jwks(State(issuer): State<FakeIssuer>) -> Json<Value> {
     let public = issuer.0.key.public_key();
     Json(json!({ "keys": [{
-        "kty": "RSA", "alg": "RS256", "use": "sig", "kid": KID,
+        "kty": "RSA", "alg": "RS256", "use": "sig", "kid": *issuer.0.kid.lock().unwrap(),
         "n": b64(public.modulus().big_endian_without_leading_zero()),
         "e": b64(public.exponent().big_endian_without_leading_zero()),
     }]}))

@@ -15,6 +15,16 @@ fn names(s: &[CommitStatus]) -> Vec<(&str, StatusState, bool)> {
         .collect()
 }
 
+/// A commit without a status: `null` (or nothing) is an empty list, not a
+/// refused answer.
+#[test]
+fn a_commit_without_status_is_an_empty_list() {
+    for body in [r#"{"state":"","statuses":null}"#, r#"{"state":""}"#] {
+        assert_eq!(parse_combined(body.as_bytes(), "h"), Ok(vec![]), "{body}");
+    }
+    assert_eq!(parse_check_runs(br#"{"check_runs":null}"#, "h"), Ok(vec![]));
+}
+
 /// The recorded answers of the three forges [R6][R7][R10], normalised.
 #[test]
 fn the_three_forges_answers_are_normalised() {

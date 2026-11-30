@@ -31,17 +31,6 @@ pub struct QuotaView {
 /// Longest quantity kept (`100Gi`, `500m`).
 const MAX_QUANTITY: usize = 64;
 
-/// A lower-case DNS name of `max` characters at most (a namespace: 63, a
-/// PVC or a resource name: 253).
-fn dns(s: &str, max: usize) -> bool {
-    let edge = |c: Option<char>| c.is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
-    s.len() <= max
-        && edge(s.chars().next())
-        && edge(s.chars().last())
-        && s.chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '.'))
-}
-
 /// Bytes, as Longhorn writes them: `spec.size` is a string of digits,
 /// `status.actualSize` a number (either form accepted).
 fn bytes(v: Option<&Value>) -> Option<u64> {
@@ -63,7 +52,7 @@ pub fn volume(v: &Value) -> Option<VolumeView> {
     let pvc = k8s.get("pvcName")?.as_str()?;
     let size = bytes(v.pointer("/spec/size")).filter(|s| *s > 0)?;
     let allocated = bytes(v.pointer("/status/actualSize"))?;
-    (dns(namespace, 63) && dns(pvc, 253)).then(|| VolumeView {
+    (crate::objects::dns(namespace, 63) && crate::objects::dns(pvc, 253)).then(|| VolumeView {
         namespace: namespace.to_owned(),
         pvc: pvc.to_owned(),
         size,
@@ -74,13 +63,15 @@ pub fn volume(v: &Value) -> Option<VolumeView> {
 /// A quota line, `None` past the bounds.
 pub fn quota(namespace: &str, resource: &str, used: &str, hard: &str) -> Option<QuotaView> {
     let quantity = |q: &str| !q.is_empty() && q.len() <= MAX_QUANTITY && q.is_ascii();
-    (dns(namespace, 63) && dns(resource, 253) && quantity(used) && quantity(hard)).then(|| {
-        QuotaView {
-            namespace: namespace.to_owned(),
-            resource: resource.to_owned(),
-            used: used.to_owned(),
-            hard: hard.to_owned(),
-        }
+    (crate::objects::dns(namespace, 63)
+        && crate::objects::dns(resource, 253)
+        && quantity(used)
+        && quantity(hard))
+    .then(|| QuotaView {
+        namespace: namespace.to_owned(),
+        resource: resource.to_owned(),
+        used: used.to_owned(),
+        hard: hard.to_owned(),
     })
 }
 

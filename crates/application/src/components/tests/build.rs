@@ -326,6 +326,34 @@ fn brick(name: &str, labels: &[(&str, &str)], repo: &str, project: &str) -> Appl
 /// `team-mobile`, no status call, and `OwnerNotConfirmed` on its brick;
 /// one labelled for `weebo` gets its Build in `team-weebo`; a global brick
 /// needs a platform AppProject.
+/// The Applications could not be listed: the bricks' Builds were not
+/// computed this pass, and none is deleted for it.
+#[tokio::test]
+async fn a_failed_applications_list_keeps_the_bricks_builds() {
+    const LOWER: &str = "batleforc-org/weebodevimage";
+    let mut f = forge();
+    f.files.insert(LOWER.into(), owner("weebo"));
+    f.repo.lock().unwrap().insert(LOWER.into(), Ok(meta()));
+    f.statuses
+        .lock()
+        .unwrap()
+        .insert(LOWER.into(), Ok(vec![st("build", StatusState::Failure)]));
+    let s = store(Vec::new());
+    let repo = "https://git.weebo.poc/batleforc-org/WeeboDevImage.git";
+    let apps = [brick("image", &[(LABEL_OWNER, "weebo")], repo, "dev")];
+    let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>)
+        .with_build(Some(settings(&["infra"])));
+    pass.run_with(at("2026-11-29T21:00:00Z"), Some((&apps, &argo())))
+        .await;
+    assert_eq!(s.builds.lock().unwrap().len(), 1);
+    pass.run_with(at("2026-11-29T21:10:00Z"), None).await;
+    assert_eq!(s.builds.lock().unwrap().len(), 1);
+    // Listed again, without the brick: its Build goes.
+    pass.run_with(at("2026-11-29T21:20:00Z"), Some((&[], &argo())))
+        .await;
+    assert!(s.builds.lock().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn a_brick_has_a_build_only_once_its_repository_confirms() {
     // A clone URL is read in lower case (RFC 0007 §4.2): the forge answers

@@ -93,7 +93,21 @@ pub async fn apply_rbac(admin: &Client, docs: &[DynamicObject]) -> Result<(), Ch
             .map_err(|e| ChartError::Template(e.to_string()))?;
         let (ar, caps) = pinned_kind(admin, &gvk).await?;
         let api: Api<DynamicObject> = match (caps.scope, doc.metadata.namespace.as_deref()) {
-            (Scope::Namespaced, Some(ns)) => Api::namespaced_with(admin.clone(), ns, &ar),
+            (Scope::Namespaced, Some(ns)) => {
+                // A namespace the chart writes in without owning it (Argo
+                // CD's, Longhorn's): there in a real cluster, laid here.
+                let namespace = serde_json::json!({
+                    "apiVersion": "v1", "kind": "Namespace", "metadata": { "name": ns }
+                });
+                Api::<k8s_openapi::api::core::v1::Namespace>::all(admin.clone())
+                    .patch(
+                        ns,
+                        &PatchParams::apply("testkit"),
+                        &Patch::Apply(&namespace),
+                    )
+                    .await?;
+                Api::namespaced_with(admin.clone(), ns, &ar)
+            }
             (Scope::Namespaced, None) => {
                 Api::namespaced_with(admin.clone(), RELEASE_NAMESPACE, &ar)
             }
