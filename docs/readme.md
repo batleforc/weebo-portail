@@ -18,5 +18,6 @@ Every project keeps its documentation here, either as plain markdown or as a
 - [Le message et les mèmes du jour](du-jour.md)
 - [Le self-service, phase 1 (RFC 0010)](self-service.md)
 - [Les métriques du portail et de l'opérateur](metriques.md)
+- [Où on en est](reprise.md) : le relais entre deux sessions de travail, à lire en premier
 - [Publier une version](release.md)
 - [Plan d'implémentation](plan-implementation.md), [rapport de nuit](rapport-nuit.md)
