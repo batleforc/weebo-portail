@@ -134,6 +134,26 @@ Le kubeconfig admin `weebo-si/0.config/kubeconfig.yaml` sert aux lectures.
 Déjà là avant ce soir, sans lien : `che-user-batleforc-test` dégradée
 (depuis le 2026-11-05), `eclipse-che-operator` `OutOfSync` (depuis le 18).
 
+## RFC 0011 et suite du déploiement (2026-11-30)
+
+- **weebo-portail `v0.3.0`** déployé (`v0.2.0` : page « Mon compte »,
+  `#/me`). L'exploitant a corrigé lui-même les groupes hérités côté
+  apiserver (weebo-si `c344ff90`).
+- **RFC 0011 acceptée et livrée** (`docs/rfc/0011-creer-un-depot.md`) :
+  champ `bool`, organisation bornée par `{team}` / `{team}-*`, offre
+  « Créer un dépôt » ; dans weebo-si, `3.git-template/<nom>/` poussé vers
+  `weebo-templates/<nom>` par le CronJob `template-sync`, politique par team
+  (`forgejoRepositories`). Observé sur le cluster : modèle poussé, offre
+  `Ready` et ouverte pour `weebo` et `mobile`, politique en place. Pas
+  encore observé : une vraie création de dépôt (§6.P de la RFC 0011), et
+  son §18 reste à écrire.
+- **Délais** : passe de l'opérateur à 1 minute (`resyncSeconds: 60`), et un
+  `ForgejoWebhook` par dépôt `platform` vers `argo.weebo.poc/api/webhook`
+  (weebo-si `58390d48`), non encore vu fonctionner.
+- **Logs de l'opérateur vides dans l'afficheur d'Argo CD** : ils existent
+  (`kubectl logs`), le serveur Argo CD les renvoie ; cause côté afficheur non
+  trouvée (hypothèse : fenêtre de temps, l'opérateur écrit peu).
+
 ## Ce qui reste
 
 État au 2026-11-29 au soir : tout est publié (weebo-portail `v0.1.0`,
