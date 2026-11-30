@@ -2,7 +2,7 @@
 
 | Field       | Value                                                        |
 | ----------- | ------------------------------------------------------------ |
-| Status      | Accepted                                                      |
+| Status      | Implemented (2026-11-30 ; phases 1 à 5, PR #2 : `cd2b634`, `1fc3a65`, `bb8dfef`, `8055a6c`, `d493dd6`) ; ClickStack non livré |
 | Short       | Alertes par composant                                         |
 | Settles     | Comment le portail montre, sur la fiche d'un composant et dans « Ce qui bloque », les alertes en cours de la supervision (Alertmanager et Gatus d'abord ; Uptime Kuma ensuite ; Grafana et ClickStack sous condition, §15 décisions 6 et 7), sans privilège nouveau pour le portail |
 | Author      | Max Batleforc                                                 |
@@ -959,3 +959,91 @@ T9 arrivent avec la phase 1, T1 à T4 et T12 avec la phase 3.
 | R20 | `deploy/charts/weebo-portail/templates/networkpolicy.yaml:62-97` (CiliumNetworkPolicy de l'opérateur : apiserver, DNS, `toFQDNs` sur 443) | weebo-portail `0427d71` | §6.2 |
 | R21 | Décisions de l'exploitant, session du 2026-11-30 (questions ouvertes de la 0019 : corps du webhook pas maintenant, label `namespace` accepté, `info` dans l'onglet seulement, ClickStack et Grafana constatés par le §6.P) | 2026-11-30 | §15 |
 | R22 | Décisions de l'exploitant après la revue finale, session du 2026-11-30 (un écrivain, alertes hors copie publique, convention de nom Gatus / Uptime Kuma, listes `link_hosts` et `namespaces`, secret illisible = source désactivée, `http` pour `*.svc` seulement) | 2026-11-30 | §4, §6, §15 |
+| R23 | Commits de la branche `feat/rfc-0018-0019` (PR #2) : `cd2b634`, `1fc3a65`, `bb8dfef`, `8055a6c`, `d493dd6` et la correction des écarts du webhook ; `Cargo.lock` : `hyper` 1.13.0, `hyper-util` 0.1.21 | PR #2, 2026-11-30 | §18 |
+
+---
+
+## 18. Revision against the tree (2026-11-30)
+
+Livré en cinq phases sur `feat/rfc-0018-0019` (PR #2, [R23]), après la
+RFC 0018. `task lint`, `task test` (435 tests Rust, 145 tests UI, la
+nouvelle cible de fuzz `prometheus_text` : 30 s, 2,1 M exécutions, aucun
+plantage), `task chart:test` et `task audit` passent.
+
+**Pas livré**
+
+- **ClickStack** : aucune API de liste confirmée (décision 6) ;
+  `kind = "clickstack"` est refusé au démarrage (« no adapter yet »).
+- **Grafana** : livré sur le chemin que nomme le texte, derrière sa
+  propre configuration, avec un commentaire `shortcut:` ; le chemin et le
+  `403` d'un rôle faible (§6.P.6) restent à constater (décision 7).
+- **Gatus** : la forme de la réponse (§6.P.7) reste à constater ; seuls
+  `name`, `group` et `results[].success/errors` sont lus.
+- **§6.P** : aucune observation n'a tourné sur un cluster.
+
+**Écarts avec le texte, et pourquoi**
+
+1. Les métriques gardent le préfixe existant `weebo_catalog_`.
+2. `ReadHttp` n'a pas changé : il prend déjà une taille par appel ;
+   l'en-tête d'authentification est passé par appel.
+3. **Limites du webhook** : le corps est borné à 64 Kio par axum après un
+   `Content-Length` exigé (la feature `limit` de `tower-http` n'est pas
+   allumée), le corps lu en 5 s, 16 appels à la fois. **Corrigé après
+   l'implémentation** : la lecture des en-têtes n'était pas bornée ;
+   l'écouteur passe d'`axum::serve` à `webhook::serve`, qui sert chaque
+   connexion avec `hyper` (`header_read_timeout` 5 s), garde 64 connexions
+   ouvertes au plus et coupe toute connexion à 15 s. `hyper` et
+   `hyper-util` deviennent des dépendances directes de l'opérateur ; ils
+   étaient déjà dans `Cargo.lock` par axum. Test `slow_headers_are_cut`.
+4. Le webhook répond aussi `411`, `413`, `431`, `408` ou `429` selon la
+   limite atteinte ; le texte ne citait que `401`.
+5. Le nom de l'en-tête d'horodatage de Grafana,
+   `X-Grafana-Alerting-Timestamp`, est une hypothèse : Grafana le laisse
+   configurer, la documentation dit de le poser.
+6. Les sources sont lues dans la boucle `run` et données à la passe par
+   `set_alert_reads`, plutôt que tenues par la passe ; `application`
+   dépend désormais de `tokio` directement.
+7. Le portail ne connaît que les sources qui ont battu au moins une fois
+   (il n'a pas la configuration de l'opérateur) : « Alertes non lues »
+   nomme les sources muettes ou périmées qu'il voit. Une source déclarée
+   qui n'a jamais répondu n'y figure pas ; sa condition
+   `AlertSourceUnreachable` et la métrique `weebo_catalog_alert_source_up`
+   la disent. Chaque fiche lue avec un onglet Exploitation coûte une lecture
+   de l'index de plus.
+8. Les secrets de jeton et de webhook viennent d'un seul Secret, clés
+   `<id>` et `<id>-webhook`. **Corrigé après l'implémentation** : un
+   secret de webhook illisible désactivait toute la source ; il ne ferme
+   plus que le webhook (chaque appel refusé), la source reste lue à chaque
+   passe, comme le voulait la décision 14. Test
+   `an_unreadable_webhook_secret_closes_the_webhook_only`.
+9. L'envtest passe par un vrai apiserver et vérifie que la CRD installée
+   porte les champs d'alerte ; « CRD ancienne : feature éteinte » et
+   « feature éteinte » sont couverts par des tests unitaires.
+10. Les tests du webhook tournent l'un après l'autre (`SERIAL`) : la
+    capture des journaux de `unknown_webhook_id_is_not_logged` n'est pas
+    fiable en parallèle.
+
+**Menaces (§7.1) et leurs tests**
+
+| # | Test qui le prouve |
+| --- | --- |
+| T1, T3 | `webhook_without_secret_is_refused`, `webhook_bad_signature_is_refused`, `old_grafana_timestamp_is_refused` |
+| T2 | `webhook_body_never_becomes_an_alert` |
+| T4 | `webhook_bursts_wake_once`, `slow_webhook_is_cut`, `slow_headers_are_cut`, `oversized_webhook_body_is_refused`, `refused_calls_do_not_spend_a_source_budget` |
+| T5 | `alert_outside_source_namespaces_is_dropped`, `unmatched_alert_is_dropped`, `brick_alert_follows_destination_namespace`, `alerts_follow_operations_rights` (envtest) |
+| T6 | `hostile_alert_is_text`, `bidi_and_zero_width_are_stripped`, `link_outside_link_hosts_is_dropped` |
+| T7 | `huge_source_answer_is_refused`, `slow_source_does_not_hold_the_pass`, la cible de fuzz `prometheus_text` |
+| T8 | `source_error_has_no_body_nor_token` |
+| T9 | `alerts_url_must_be_https_or_svc`, `alert_egress_per_source`, `webhook_ingress_needs_webhook_from` |
+| T10 | `conditions_have_no_url` |
+| T11 | `public_copy_has_no_alerts` |
+| T12 | `unknown_webhook_id_is_not_logged` |
+
+**§8** : `ring` 0.17.14 devient direct (il était transitif) ; `hyper`
+1.13.0 et `hyper-util` 0.1.21 deviennent directs (écart 3). Aucune crate
+nouvelle dans `Cargo.lock`. `task audit` passe (pnpm : un avis modéré sans
+rapport, sous le seuil ; scan d'image sauté faute d'`IMAGE`).
+
+**§4.5** : les mocks sont restés tels qu'écrits ; pas de capture d'écran
+jointe.
+
