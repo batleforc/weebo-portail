@@ -56,9 +56,9 @@ design. Les maquettes validées sont dans `docs/rfc/assets/0013-*.html`.
 
 - Phase 1 (faite) : baie avec comptes, navigation à trois entrées,
   catalogue des projets filtrable, briques toutes visibles.
-- **Phase 2 (à faire)** : l'accueil « mon périmètre » (verdict, mes
-  projets, « ce qui bloque » en tableau, workspaces, briques) ; facettes
-  filtrables pour workspaces et briques ; « Ce qui bloque » dans la baie.
+- Phase 2 (faite, non poussée) : l'accueil « Mon périmètre », les
+  facettes filtrables workspaces et briques, « Ce qui bloque » dans la
+  baie. Écarts avec la maquette au §18 de la RFC.
 - **Phase 3 (à faire)** : les fiches. Fil d'Ariane qui garde l'état,
   bande d'état à cinq cases **toutes chargées à l'ouverture**, colonne
   « objets liés » construite avec ses cinq emplacements (team, workspaces,
@@ -68,13 +68,10 @@ design. Les maquettes validées sont dans `docs/rfc/assets/0013-*.html`.
   corrigés (région `status` permanente du filtre, compte inconnu et « non
   jugé » dits au lecteur d'écran, baie en listes sans `h2`, placeholder
   contrasté, `color-scheme` suivant le thème forcé, titre par team).
-- Reste de ces revues, pour la phase 2 : la baie lit des listes entières
-  pour n'en garder que des comptes (un `GET /api/v1/counts` à envisager,
-  c'est le seul constat qui pèse sur l'apiserver) ; la liste envoie
-  `reason`/`message` de chaque contrôle sans les afficher (à garder si
-  « Ce qui bloque » en a besoin) ; marques recalculées à chaque frappe
-  (négligeable sous 200 projets). Jamais essayé avec un vrai lecteur
-  d'écran.
+- Reste des revues de phase 1 : la liste envoie `reason`/`message` de
+  chaque contrôle sans les afficher ; marques recalculées à chaque frappe
+  (négligeable sous 200 projets). `GET /api/v1/counts` écarté (RFC §18).
+  Jamais essayé avec un vrai lecteur d'écran.
 
 Un commit signé par phase ; pousser quand l'exploitant le dit.
 

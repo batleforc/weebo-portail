@@ -7,6 +7,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Workspace, WorkspaceList } from "./client";
 import type { CloneResult } from "./api";
+import { queueOf } from "./queue";
 
 const api = vi.hoisted(() => ({
   fetchCloneCheck: vi.fn<(name: string) => Promise<CloneResult>>(),
@@ -47,11 +48,11 @@ test("offered where there is a pod, put forward on a full volume; nothing read o
     open: { kind: "start", url: `${CHE}/dashboard/#/ide/dev-ws-max/stopped` },
   });
   const list: WorkspaceList = { namespace: "dev-ws-max", cheUrl: CHE, items: [full, failed, ws("plain"), stopped], truncated: false };
-  const wrapper = mount(HomeQueue, { props: { workspaces: list.items } });
+  const wrapper = mount(HomeQueue, { props: { rows: queueOf(list.items, undefined, "En échec"), truncated: false } });
   await flushPromises();
   // À faire first; a healthy workspace is not in the queue.
-  const rows = wrapper.findAll("li");
-  expect(rows.map((r) => r.get(".name").text())).toEqual(["failed", "full", "stopped"]);
+  const rows = wrapper.findAll("tbody tr");
+  expect(rows.map((r) => r.get(".name a").text())).toEqual(["failed", "full", "stopped"]);
   expect(rows[0]?.get("button").classes()).not.toContain("emphasised");
   expect(rows[1]?.get("button").attributes("aria-label")).toBe("Vérifier le clone de full");
   expect(rows[1]?.get("button").classes()).toContain("emphasised");

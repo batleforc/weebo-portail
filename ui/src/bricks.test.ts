@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { needsAttention, safeHref, sortBricks } from "./bricks";
+import { needsAttention, safeHref } from "./bricks";
+import { listOf } from "./catalogue";
 import type { Brick } from "./client";
 
 const b = (name: string, sync: string | null, health: string | null): Brick => ({ namespace: "catalog-public", name, title: name, owner: "o", sync, health });
@@ -12,8 +13,12 @@ test("only Synced and Healthy is quiet; unknown needs attention", () => {
 });
 
 test("attention first, then by name", () => {
-  const sorted = sortBricks([b("c", "Synced", "Healthy"), b("b", "OutOfSync", "Healthy"), b("a", "Synced", "Healthy")]);
-  expect(sorted.map((x) => x.name)).toEqual(["b", "a", "c"]);
+  const all = [b("c", "Synced", "Healthy"), b("b", "OutOfSync", "Healthy"), b("a", "Synced", "Healthy")];
+  const read = { words: (x: Brick) => [x.title, x.owner], action: needsAttention, name: (x: Brick) => x.name };
+  expect(listOf(all, { text: "", state: "all", sort: "state" }, read).map((x) => x.name)).toEqual(["b", "a", "c"]);
+  expect(listOf(all, { text: "", state: "all", sort: "name" }, read).map((x) => x.name)).toEqual(["a", "b", "c"]);
+  expect(listOf(all, { text: "", state: "ok", sort: "state" }, read).map((x) => x.name)).toEqual(["a", "c"]);
+  expect(listOf(all, { text: " B ", state: "all", sort: "state" }, read).map((x) => x.name)).toEqual(["b"]);
 });
 
 test("T9: only https links are followed", () => {

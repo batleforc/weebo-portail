@@ -6,6 +6,8 @@ test("hash routes", () => {
   expect(parseRoute("#/")).toEqual({ page: "home" });
   expect(parseRoute("#/workspaces/weebo-si")).toEqual({ page: "workspace", name: "weebo-si" });
   expect(workspaceHref("weebo-si")).toBe("#/workspaces/weebo-si");
+  expect(parseRoute("#/workspaces")).toEqual({ page: "workspaces" });
+  expect(parseRoute("#/ce-qui-bloque")).toEqual({ page: "home", at: "bloque" });
   expect(parseRoute("#/briques")).toEqual({ page: "bricks" });
   expect(parseRoute("#/me")).toEqual({ page: "me" });
   expect(parseRoute("#/me/x")).toEqual({ page: "bricks" });

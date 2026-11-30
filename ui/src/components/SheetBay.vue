@@ -4,7 +4,7 @@
 // not be read is « — », never 0. Below 900px it is a row that scrolls.
 import { messages } from "../messages";
 import type { Route } from "../route";
-import { projectsHref, todoHref } from "../route";
+import { blockingHref, projectsHref, todoHref, workspacesHref } from "../route";
 
 const props = defineProps<{
   route: Route;
@@ -15,6 +15,8 @@ const props = defineProps<{
   /** More bricks than the first page holds. */
   bricksMore: boolean;
   workspaces: number | undefined;
+  /** Rows of « Ce qui bloque »; `undefined` until the home page has read them. */
+  blocking: number | undefined;
   teams: readonly { team: string; count: number }[];
 }>();
 const t = messages.bay;
@@ -23,10 +25,20 @@ const count = (n: number | undefined, more = false): string => (n === undefined 
 /** What a screen reader says for the count: « — » is not a number (RGAA 6.1). */
 const spoken = (n: number | undefined, more = false): string => ` ${n === undefined ? t.unknownSpoken : t.spokenCount(n, more)}`;
 
-function current(target: "home" | "projects" | "bricks" | { team: string } | { todo: string }): "page" | undefined {
+/** Already at `#/ce-qui-bloque`: no hashchange comes, the focus moves to the queue. */
+function again(): void {
+  if (window.location.hash === blockingHref()) {
+    document.getElementById("bloque")?.focus();
+  }
+}
+
+function current(target: "home" | "blocking" | "workspaces" | "projects" | "bricks" | { team: string } | { todo: string }): "page" | undefined {
   const r = props.route;
-  if (target === "home") {
-    return r.page === "home" && props.dashboard ? "page" : undefined;
+  if (target === "home" || target === "blocking") {
+    return r.page === "home" && props.dashboard && (r.at === "bloque") === (target === "blocking") ? "page" : undefined;
+  }
+  if (target === "workspaces") {
+    return r.page === "workspaces" ? "page" : undefined;
   }
   if (target === "projects") {
     return r.page === "projects" && r.team === undefined ? "page" : undefined;
@@ -61,6 +73,16 @@ function current(target: "home" | "projects" | "bricks" | { team: string } | { t
             :aria-current="current('home')"
           ><span class="n">{{ t.home }}</span></a>
         </li>
+        <li>
+          <a
+            :href="blockingHref()"
+            :aria-current="current('blocking')"
+            @click="again"
+          ><span class="n">{{ t.blocking }}</span><span
+            class="ct"
+            aria-hidden="true"
+          >{{ count(blocking) }}</span><span class="visually-hidden">{{ spoken(blocking) }}</span></a>
+        </li>
       </ul>
     </template>
     <p
@@ -89,7 +111,10 @@ function current(target: "home" | "projects" | "bricks" | { team: string } | { t
         >{{ count(bricks, bricksMore) }}</span><span class="visually-hidden">{{ spoken(bricks, bricksMore) }}</span></a>
       </li>
       <li v-if="dashboard">
-        <a href="#/"><span class="n">{{ t.workspaces }}</span><span
+        <a
+          :href="workspacesHref()"
+          :aria-current="current('workspaces')"
+        ><span class="n">{{ t.workspaces }}</span><span
           class="ct"
           aria-hidden="true"
         >{{ count(workspaces) }}</span><span class="visually-hidden">{{ spoken(workspaces) }}</span></a>

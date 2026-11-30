@@ -24,8 +24,7 @@ import BrickCard from "./components/BrickCard.vue";
 import BricksTable from "./components/BricksTable.vue";
 import CommandBar, { type Entry } from "./components/CommandBar.vue";
 import DailyBand from "./components/DailyBand.vue";
-import HomeQueue from "./components/HomeQueue.vue";
-import MemeWidget from "./components/MemeWidget.vue";
+import HomePage from "./components/HomePage.vue";
 import ProjectCard from "./components/ProjectCard.vue";
 import ProjectsTable from "./components/ProjectsTable.vue";
 import SheetBay from "./components/SheetBay.vue";
@@ -33,8 +32,9 @@ import StateMatrix from "./components/StateMatrix.vue";
 import MePage from "./components/MePage.vue";
 import TodoPage from "./components/TodoPage.vue";
 import WorkspaceCard from "./components/WorkspaceCard.vue";
-import WorkspacesRail from "./components/WorkspacesRail.vue";
+import WorkspacesTable from "./components/WorkspacesTable.vue";
 import { teamsOf } from "./catalogue";
+import { queueOf } from "./queue";
 import { formatDate, messages as m } from "./messages";
 import { brickHref, parseRoute, projectHref, projectsHref, workspaceHref } from "./route";
 
@@ -60,6 +60,10 @@ const workspaces = ref<WorkspaceList>();
 const workspace = ref<WorkspaceDetail>();
 const brick = ref<BrickDetail>();
 const home = ref<Blocks>();
+// « Mon périmètre » (RFC 0013 phase 2): `undefined` is a list it could not read.
+const homeProjects = ref<ProjectSummary[]>();
+const homeBricks = ref<Brick[]>();
+const queue = computed(() => (workspaces.value === undefined ? [] : queueOf(workspaces.value.items, home.value, m.dashboard.state.failed)));
 const daily = ref<Daily>();
 // The bay's collections (RFC 0013): read once when the session is known,
 // then kept by the page that lists them. `undefined`: not read, shown « — ».
@@ -67,17 +71,19 @@ const bayProjects = ref<ProjectSummary[]>();
 const bayBricks = ref<number>();
 const bayBricksMore = ref(false);
 const bayWorkspaces = ref<number>();
+const bayBlocking = ref<number>();
 const bayTeams = computed(() => teamsOf(bayProjects.value ?? []));
 
 /** Every collection but the one the current page reads itself; a failure leaves its count unknown. */
 async function loadCollections(): Promise<void> {
   const page = route.value.page;
-  const onBricksPage = page === "bricks" || (page === "home" && me.value?.dashboard !== true);
+  const dashboard = me.value?.dashboard === true;
   try {
+    // The home page reads all three itself when the dashboard is on, the bricks when it is off.
     const [ps, bs, ws] = await Promise.all([
-      page === "projects" ? undefined : fetchProjects(),
-      onBricksPage ? undefined : fetchBricks(),
-      me.value?.dashboard !== true || page === "home" ? undefined : fetchWorkspaces(),
+      page === "projects" || (page === "home" && dashboard) ? undefined : fetchProjects(),
+      page === "bricks" || page === "home" ? undefined : fetchBricks(),
+      !dashboard || page === "home" || page === "workspaces" ? undefined : fetchWorkspaces(),
     ]);
     if (ps?.ok === true) {
       bayProjects.value = ps.value.items;
@@ -109,7 +115,7 @@ async function commandEntries(): Promise<Entry[]> {
   const [ps, bs, ws] = await Promise.all([
     // Already read for the bay: not read again.
     bayProjects.value !== undefined ? Promise.resolve({ ok: true as const, value: { items: bayProjects.value } }) : fetchProjects(),
-    fetchBricks(),
+    homeBricks.value !== undefined ? Promise.resolve({ ok: true as const, value: { items: homeBricks.value } }) : fetchBricks(),
     // Already read by the home page: not read again.
     workspaces.value !== undefined
       ? Promise.resolve({ ok: true as const, value: workspaces.value })
@@ -140,8 +146,10 @@ async function commandEntries(): Promise<Entry[]> {
 const onDashboard = computed(
   () => route.value.page === "workspace" || (route.value.page === "home" && me.value?.dashboard === true),
 );
-/** The catalogue (RFC 0013): projects, bricks, a team's to-do, and their sheets. */
-const onCatalogue = computed(() => route.value.page === "projects" || route.value.page === "project" || route.value.page === "todo" || onBricks.value);
+/** The catalogue (RFC 0013): projects, bricks, workspaces, a team's to-do, and their sheets. */
+const onCatalogue = computed(
+  () => route.value.page === "projects" || route.value.page === "project" || route.value.page === "todo" || route.value.page === "workspaces" || onBricks.value,
+);
 /** The bricks: their page, or the home page when the dashboard is off. */
 const onBricks = computed(
   () => route.value.page === "bricks" || route.value.page === "brick" || (route.value.page === "home" && me.value?.dashboard !== true),
@@ -150,7 +158,9 @@ const onBricks = computed(
 const pageTitle = computed(() => {
   switch (route.value.page) {
     case "home":
-      return me.value?.dashboard === true ? m.dashboard.title : m.bricks.title;
+      return me.value?.dashboard === true ? m.home.title : m.bricks.title;
+    case "workspaces":
+      return m.dashboard.title;
     case "workspace":
       return route.value.name;
     case "bricks":
@@ -187,7 +197,7 @@ const failurePanel = computed(() => {
     case "notFound":
       return m.notFound;
     case "unavailable":
-      return onDashboard.value ? m.dashboard.unavailable : m.unavailable;
+      return onDashboard.value || route.value.page === "workspaces" ? m.dashboard.unavailable : m.unavailable;
     case "internal":
       return m.internal;
     case "loading":
@@ -205,10 +215,12 @@ watchEffect(() => {
   document.title = `${panel?.title ?? pageTitle.value} · ${m.brand}`;
 });
 
-/** The button that had focus is gone: land on the page's content. */
+/** The button that had focus is gone: land on the page's content, or on « Ce qui bloque » when asked for. */
 async function focusMain(): Promise<void> {
   await nextTick();
-  document.getElementById("main")?.focus();
+  const r = route.value;
+  const at = r.page === "home" && r.at === "bloque" ? document.getElementById("bloque") : null;
+  (at ?? document.getElementById("main"))?.focus();
 }
 
 async function load(refocus = false): Promise<void> {
@@ -216,7 +228,8 @@ async function load(refocus = false): Promise<void> {
   try {
     await fetchAll();
   } finally {
-    if (refocus) {
+    const r = route.value;
+    if (refocus || (r.page === "home" && r.at === "bloque")) {
       await focusMain();
     }
   }
@@ -293,7 +306,7 @@ async function fetchAll(): Promise<void> {
       }
       brick.value = card.value;
     } else if (r.page === "home" && me.value.dashboard) {
-      const [list, blocks] = await Promise.all([fetchWorkspaces(), fetchHome()]);
+      const [list, blocks, ps, bs] = await Promise.all([fetchWorkspaces(), fetchHome(), fetchProjects(), fetchBricks()]);
       if (!current()) {
         return;
       }
@@ -303,8 +316,35 @@ async function fetchAll(): Promise<void> {
       }
       workspaces.value = list.value;
       bayWorkspaces.value = list.value.items.length;
-      // Blocks 2 and 3 never stop the page: unreadable, they are not shown.
+      // The other lists never stop the page: unreadable, their section says so.
       home.value = blocks.ok ? blocks.value : undefined;
+      homeProjects.value = ps.ok ? ps.value.items : undefined;
+      homeBricks.value = bs.ok ? bs.value.items : undefined;
+      if (ps.ok) {
+        bayProjects.value = ps.value.items;
+        freshness.value = ps.value.catalog;
+      }
+      if (bs.ok) {
+        bayBricks.value = bs.value.items.length;
+        bayBricksMore.value = bs.value.next != null;
+      }
+      bayBlocking.value = queue.value.length;
+    } else if (r.page === "workspaces") {
+      // Without the dashboard there is no workspace to read: no call, a 404 panel.
+      if (!me.value.dashboard) {
+        phase.value = "notFound";
+        return;
+      }
+      const list = await fetchWorkspaces();
+      if (!current()) {
+        return;
+      }
+      if (!list.ok) {
+        phase.value = list.failure;
+        return;
+      }
+      workspaces.value = list.value;
+      bayWorkspaces.value = list.value.items.length;
     } else if (r.page === "me") {
       const who = await fetchIdentity();
       if (!current()) {
@@ -358,6 +398,16 @@ function onHash(): void {
     return;
   }
   if (r.page === "brick" && was.page === "brick" && r.namespace === was.namespace && r.name === was.name && brick.value) {
+    return;
+  }
+  // The home page, at « Ce qui bloque » or back: nothing to read again.
+  if (r.page === "home" && was.page === "home" && phase.value === "ready") {
+    void focusMain();
+    return;
+  }
+  // From the home page to the workspaces facet: the list was just read.
+  if (r.page === "workspaces" && was.page === "home" && workspaces.value !== undefined && phase.value === "ready") {
+    void focusMain();
     return;
   }
   // The same list, another team of it: nothing to read again.
@@ -498,6 +548,7 @@ onBeforeUnmount(() => {
       :bricks="bayBricks"
       :bricks-more="bayBricksMore"
       :workspaces="bayWorkspaces"
+      :blocking="bayBlocking"
       :teams="bayTeams"
     />
     <main
@@ -506,7 +557,7 @@ onBeforeUnmount(() => {
     >
       <h1
         class="pixel title"
-        :class="{ 'visually-hidden': phase === 'ready' && ((onDashboard && route.page === 'home') || route.page === 'project' || route.page === 'brick' || route.page === 'workspace') }"
+        :class="{ 'visually-hidden': phase === 'ready' && (route.page === 'project' || route.page === 'brick' || route.page === 'workspace') }"
       >
         {{ route.page === 'todo' ? m.todo.heading : pageTitle }}
       </h1>
@@ -556,7 +607,7 @@ onBeforeUnmount(() => {
 
       <template v-else>
         <section
-          v-if="freshness?.stale && route.page !== 'project' && route.page !== 'brick' && route.page !== 'selfService' && route.page !== 'me' && !onDashboard"
+          v-if="freshness?.stale && route.page !== 'project' && route.page !== 'brick' && route.page !== 'selfService' && route.page !== 'me' && route.page !== 'workspaces' && !onDashboard"
           class="stale"
           role="status"
           aria-labelledby="stale-title"
@@ -579,22 +630,20 @@ onBeforeUnmount(() => {
           v-if="route.page === 'workspace' && workspace"
           :detail="workspace"
         />
-        <div
+        <HomePage
           v-else-if="onDashboard && workspaces"
-          class="home"
-        >
-          <HomeQueue
-            :workspaces="workspaces.items"
-            :blocks="home"
-          />
-          <div class="rail">
-            <WorkspacesRail :list="workspaces" />
-            <MemeWidget
-              v-if="daily && daily.memes.length > 0"
-              :memes="daily.memes"
-            />
-          </div>
-        </div>
+          :workspaces="workspaces"
+          :rows="queue"
+          :blocks-truncated="home?.truncated === true"
+          :projects="homeProjects"
+          :bricks="homeBricks"
+          :updated-at="updatedAt"
+          :memes="daily?.memes ?? []"
+        />
+        <WorkspacesTable
+          v-else-if="route.page === 'workspaces' && workspaces"
+          :list="workspaces"
+        />
         <BrickCard
           v-else-if="route.page === 'brick' && brick"
           :detail="brick"
@@ -672,7 +721,7 @@ onBeforeUnmount(() => {
         </p>
 
         <footer
-          v-if="route.page !== 'project' && route.page !== 'brick' && route.page !== 'selfService' && route.page !== 'me' && !onDashboard"
+          v-if="route.page !== 'project' && route.page !== 'brick' && route.page !== 'selfService' && route.page !== 'me' && route.page !== 'workspaces' && !onDashboard"
           class="meta foot"
         >
           {{ updatedAt ? m.updatedAt(formatDate(updatedAt)) : m.neverUpdated }}
@@ -709,9 +758,6 @@ onBeforeUnmount(() => {
 main { flex: 999 1 560px; min-width: 0; padding: var(--s5) var(--s5) var(--s6); }
 main:focus { outline: none; }
 .title { font-size: var(--t-px-md); font-weight: 700; line-height: 1; margin: 0 0 var(--s5); }
-.home { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 400px); margin-top: calc(-1 * var(--s5)); }
-.home > :first-child { padding-right: var(--s6); border-right: 1px dashed var(--rule-soft); }
-.rail { padding-left: var(--s5); }
 .stale {
   display: flex;
   flex-wrap: wrap;
@@ -725,11 +771,6 @@ main:focus { outline: none; }
 .stale p { margin: 0; max-width: 72ch; }
 .more { margin: var(--s4) 0 0; }
 .foot { margin-top: var(--s5); padding-top: var(--s3); border-top: 1px dashed var(--rule-soft); }
-@media (max-width: 1024px) {
-  .home { grid-template-columns: minmax(0, 1fr); }
-  .home > :first-child { padding-right: 0; border-right: 0; }
-  .rail { padding-left: 0; margin-top: var(--s5); }
-}
 @media (max-width: 900px) {
   .masthead { padding: var(--s3) var(--s4); }
   main { padding: var(--s5) var(--s4); }

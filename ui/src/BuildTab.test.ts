@@ -4,7 +4,7 @@
 // T7: a status's name is text, a non-https link is no link.
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { BrickDetail, HomeBlocks, Me, Project, ProjectBuild, WorkspaceList } from "./client";
+import type { BrickDetail, BrickPage, HomeBlocks, Me, Project, ProjectBuild, ProjectPage, WorkspaceList } from "./client";
 import type { Result } from "./api";
 
 const api = vi.hoisted(() => ({
@@ -13,6 +13,8 @@ const api = vi.hoisted(() => ({
   fetchBrick: vi.fn<(ns: string, name: string) => Promise<Result<BrickDetail>>>(),
   fetchWorkspaces: vi.fn<() => Promise<Result<WorkspaceList>>>(),
   fetchHome: vi.fn<() => Promise<Result<HomeBlocks>>>(),
+  fetchProjects: vi.fn<() => Promise<Result<ProjectPage>>>(),
+  fetchBricks: vi.fn<() => Promise<Result<BrickPage>>>(),
   signOut: vi.fn<() => Promise<void>>(),
 }));
 vi.mock("./api", () => api);
@@ -133,10 +135,12 @@ test("the home page: the failing CI, then what to do on my projects, in the queu
       truncated: false,
     },
   });
+  api.fetchProjects.mockResolvedValue({ ok: true, value: { items: [], truncated: false, catalog: { stale: false, updatedAt: null } } });
+  api.fetchBricks.mockResolvedValue({ ok: true, value: { items: [], next: null, catalog: { stale: false, updatedAt: null } } });
   const wrapper = await at("");
-  expect(wrapper.findAll("main h2").map((h) => h.text())).toEqual(["Ce qui bloque", "Mes workspaces, 0"]);
-  expect(wrapper.findAll("h3").map((h) => h.get(".pixel").text())).toEqual(["Workspaces", "CI en échec", "Contrôles sur mes projets"]);
-  // The failing CI is listed once, in its group, not again as a `ci` check.
+  expect(wrapper.findAll("main h2 .pixel").map((h) => h.text())).toEqual(["Mes projets", "Ce qui bloque", "Mes workspaces", "Briques de la plateforme"]);
+  // The failing CI is listed once, as a CI row, not again as a `ci` check.
+  expect(wrapper.findAll(".queue tbody tr").filter((r) => r.text().includes("projet · build"))).toHaveLength(1);
   expect(wrapper.text()).toContain("1 à faire · 0 à surveiller");
   expect(wrapper.find("a[href='#/projets/team-weebo/weebodevimage/build']").exists()).toBe(true);
   expect(wrapper.text()).toContain("<b>build</b>");
@@ -145,6 +149,6 @@ test("the home page: the failing CI, then what to do on my projects, in the queu
   // Nothing to show: one line each; no Build source: no block 3.
   api.fetchHome.mockResolvedValue({ ok: true, value: { todo: [], failing: null, truncated: false } });
   const empty = await at("");
-  expect(empty.text()).toContain("Rien à faire.");
-  expect(empty.text()).not.toContain("CI en échec");
+  expect(empty.text()).toContain("Rien ne bloque.");
+  expect(empty.text()).not.toContain("La CI est en échec");
 });

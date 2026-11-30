@@ -3,12 +3,13 @@
 // where the API says, Che only.
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { BrickPage, HomeBlocks, Me, Workspace, WorkspaceDetail, WorkspaceList } from "./client";
+import type { Brick, BrickPage, HomeBlocks, Me, ProjectPage, ProjectSummary, Workspace, WorkspaceDetail, WorkspaceList } from "./client";
 import type { Result } from "./api";
 
 const api = vi.hoisted(() => ({
   fetchMe: vi.fn<() => Promise<Result<Me>>>(),
   fetchBricks: vi.fn<(page?: string) => Promise<Result<BrickPage>>>(),
+  fetchProjects: vi.fn<() => Promise<Result<ProjectPage>>>(),
   fetchWorkspaces: vi.fn<() => Promise<Result<WorkspaceList>>>(),
   fetchHome: vi.fn<() => Promise<Result<HomeBlocks>>>(),
   fetchWorkspace: vi.fn<(name: string) => Promise<Result<WorkspaceDetail>>>(),
@@ -80,6 +81,20 @@ beforeEach(() => {
   vi.resetAllMocks();
   api.fetchMe.mockResolvedValue({ ok: true, value: me });
   api.fetchHome.mockResolvedValue({ ok: false, failure: "notFound" });
+  api.fetchProjects.mockResolvedValue(projects([]));
+  api.fetchBricks.mockResolvedValue(bricks([]));
+});
+
+function projects(items: ProjectSummary[]): Result<ProjectPage> {
+  return { ok: true, value: { items, truncated: false, catalog: { stale: false, updatedAt: "2026-11-29T21:58:00Z" } } };
+}
+
+function bricks(items: Brick[]): Result<BrickPage> {
+  return { ok: true, value: { items, next: null, catalog: { stale: false, updatedAt: null } } };
+}
+
+const project = (name: string, over: Partial<ProjectSummary> = {}): ProjectSummary => ({
+  namespace: "team-weebo", name, team: "weebo", ready: true, reason: "Ready", forges: ["forgejo"], shared: false, checks: [], ...over,
 });
 
 async function at(hash: string): Promise<ReturnType<typeof mount>> {
@@ -92,11 +107,13 @@ async function at(hash: string): Promise<ReturnType<typeof mount>> {
 test("the home page: what blocks first, then « Mes workspaces »; states in words, buttons to Che", async () => {
   api.fetchWorkspaces.mockResolvedValue(list([failed, ws("weebo-dotfiles-che"), dormant]));
   const wrapper = await at("");
-  expect(api.fetchBricks).not.toHaveBeenCalled();
-  expect(wrapper.get("nav [aria-current='page']").text()).toBe("Accueil");
+  // RFC 0013 phase 2: the home page reads its four lists at once; the bay reads nothing more.
+  expect(api.fetchBricks).toHaveBeenCalledTimes(1);
+  expect(api.fetchProjects).toHaveBeenCalledTimes(1);
+  expect(wrapper.get(".masthead nav [aria-current='page']").text()).toBe("Accueil");
   // The queue: the failed one first, with its diagnostic; the healthy one is not there.
-  const queue = wrapper.findAll(".queue li");
-  expect(queue.map((r) => r.get(".name").text())).toEqual(["weebodevimagekubedock", "weebo-si"]);
+  const queue = wrapper.findAll(".queue tbody tr");
+  expect(queue.map((r) => r.get(".name a").text())).toEqual(["weebodevimagekubedock", "weebo-si"]);
   expect(queue[0]?.text()).toContain("À faire");
   expect(queue[0]?.text()).toContain("Le volume du workspace n'a pas pu être monté.");
   expect(queue[0]?.get("a[target='_blank']").attributes("href")).toBe(`${CHE}/dashboard/#/ide/dev-ws-max/weebodevimagekubedock`);
@@ -104,13 +121,84 @@ test("the home page: what blocks first, then « Mes workspaces »; states in wor
   expect(queue[1]?.text()).toContain("À surveiller");
   expect(queue[1]?.text()).toContain("arrêté depuis longtemps");
   expect(queue[0]?.get("a").attributes("href")).toBe("#/workspaces/weebodevimagekubedock");
-  // The rail: every workspace, its state, its button.
-  const rail = wrapper.findAll("[aria-labelledby='workspaces-title'] li");
-  expect(rail).toHaveLength(3);
-  expect(rail[0]?.text()).toContain("En échec");
-  expect(rail[1]?.text()).toContain("En marche");
-  expect(rail[1]?.get("a[target='_blank']").attributes("href")).toBe(`${CHE}/max/weebo-dotfiles-che/3100/`);
-  expect(document.title).toBe("Accueil · Weebo-SI");
+  // « Mes workspaces »: every workspace, those asking for something first, its state, its button.
+  const rows = wrapper.findAll("[aria-labelledby='workspaces'] tbody tr");
+  expect(rows.map((r) => r.get(".name").text())).toEqual(["weebodevimagekubedock", "weebo-si", "weebo-dotfiles-che"]);
+  expect(rows[0]?.text()).toContain("En échec");
+  expect(rows[2]?.text()).toContain("En marche");
+  expect(rows[2]?.get("a[target='_blank']").attributes("href")).toBe(`${CHE}/max/weebo-dotfiles-che/3100/`);
+  expect(wrapper.get("h1").text()).toBe("Mon périmètre");
+  expect(document.title).toBe("Mon périmètre · Weebo-SI");
+});
+
+test("RFC 0013 phase 2: « Mon périmètre » says what it covers and its verdict; the bay counts what blocks", async () => {
+  api.fetchWorkspaces.mockResolvedValue(list([failed, ws("weebo-dotfiles-che"), dormant]));
+  api.fetchProjects.mockResolvedValue(
+    projects([
+      project("weebodevimage", { checks: [{ name: "argocd", value: "todo", reason: "Degraded", message: "" }] }),
+      project("quiet"),
+      project("app-mobile", { namespace: "team-mobile", team: "mobile", shared: true }),
+    ]),
+  );
+  api.fetchBricks.mockResolvedValue(bricks([{ namespace: "catalog-public", name: "angos", title: "Angos", owner: "o", sync: "OutOfSync", health: "Healthy" }]));
+  const wrapper = await at("");
+  expect(wrapper.get(".lead").text()).toMatch(/^team weebo · 2 projets · 3 workspaces · 1 brique de plateforme · mis à jour par l'opérateur le /);
+  expect(wrapper.get(".verdict").text()).toContain("2 points demandent votre attention : 1 à faire, 1 à surveiller.");
+  expect(wrapper.get(".verdict").text()).toContain("Le plus urgent : le workspace weebodevimagekubedock, le volume du workspace n'a pas pu être monté.");
+  expect(wrapper.get(".verdict a").attributes("href")).toBe("#/ce-qui-bloque");
+  // My team's projects only, without tools: a share is in the catalogue, not here.
+  const mine = wrapper.findAll("[aria-labelledby='projets'] tbody tr");
+  expect(mine.map((r) => r.get(".name a").text())).toEqual(["weebodevimage", "quiet"]);
+  expect(wrapper.find("[aria-labelledby='projets'] input").exists()).toBe(false);
+  expect(wrapper.get("#projets").text()).toContain("2 · 1 à traiter");
+  expect(wrapper.get("#briques").text()).toContain("1 · 1 à voir");
+  const bay = wrapper.get("nav[aria-label='Mes collections']");
+  expect(bay.get("a[href='#/ce-qui-bloque']").text()).toBe("Ce qui bloque2 2");
+  expect(bay.get("a[href='#/workspaces']").text()).toBe("Workspaces3 3");
+});
+
+test("RFC 0013 phase 2: a list the home page cannot read says so in its section; the page stands", async () => {
+  api.fetchWorkspaces.mockResolvedValue(list([ws("weebo-dotfiles-che")]));
+  api.fetchProjects.mockResolvedValue({ ok: false, failure: "unavailable" });
+  api.fetchBricks.mockResolvedValue({ ok: false, failure: "unavailable" });
+  const wrapper = await at("");
+  expect(wrapper.find("[role='alert']").exists()).toBe(false);
+  expect(wrapper.get("#projets").text()).toContain("—");
+  expect(wrapper.text()).toContain("Vos projets ne sont pas lisibles pour le moment.");
+  expect(wrapper.text()).toContain("Les briques ne sont pas lisibles pour le moment.");
+  expect(wrapper.get(".verdict").text()).toBe("Rien ne demande votre attention.");
+});
+
+test("RFC 0013 phase 2: #/ce-qui-bloque is the home page with the focus on the queue, read once", async () => {
+  api.fetchWorkspaces.mockResolvedValue(list([failed]));
+  const wrapper = mount((await import("./App.vue")).default, { attachTo: document.body });
+  window.history.replaceState(null, "", "/#/ce-qui-bloque");
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+  await flushPromises();
+  expect(document.activeElement?.id).toBe("bloque");
+  expect(wrapper.get("nav[aria-label='Mes collections'] [aria-current='page']").attributes("href")).toBe("#/ce-qui-bloque");
+  const reads = api.fetchWorkspaces.mock.calls.length;
+  window.location.hash = "#/";
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+  await flushPromises();
+  expect(api.fetchWorkspaces.mock.calls.length).toBe(reads);
+  expect(document.activeElement?.id).toBe("main");
+  wrapper.unmount();
+});
+
+test("RFC 0013 phase 2: the workspaces are a facet of the catalogue, with the list's tools", async () => {
+  api.fetchWorkspaces.mockResolvedValue(list([failed, ws("weebo-dotfiles-che"), dormant]));
+  const wrapper = await at("#/workspaces");
+  expect(wrapper.get(".masthead nav [aria-current]").text()).toBe("Catalogue");
+  expect(wrapper.get("h1").text()).toBe("Workspaces");
+  expect(wrapper.get("caption").text()).toBe("3 workspaces, lus avec votre compte");
+  await wrapper.get("input[type='search']").setValue("dotfiles");
+  expect(wrapper.findAll("tbody tr")).toHaveLength(1);
+  expect(wrapper.get(".bar + p[role='status']").text()).toBe("1 sur 3 workspaces, lus avec votre compte");
+  await wrapper.get("input[type='search']").setValue("");
+  await wrapper.findAll(".seg button")[1]?.trigger("click");
+  expect(wrapper.findAll("tbody tr .name").map((n) => n.text())).toEqual(["weebodevimagekubedock", "weebo-si"]);
+  expect(wrapper.get("nav[aria-label='Mes collections'] [aria-current='page']").attributes("href")).toBe("#/workspaces");
 });
 
 test("no workspace: one line, and the way to Che", async () => {
@@ -178,12 +266,12 @@ test("§6.P.4: a volume past the threshold is « à surveiller » before it fail
   const unknown = ws("weebo-si", { checks: [...ws("x").checks, volumeCheck("unknown", "NoUsage")] });
   api.fetchWorkspaces.mockResolvedValue(list([full, unknown, ws("off")]));
   const wrapper = await at("");
-  const rail = wrapper.findAll("[aria-labelledby='workspaces-title'] li");
-  expect(rail[0]?.text()).toContain("volume ≈environ 93 %");
-  expect(rail[0]?.findAll("[aria-hidden='true']").some((e) => e.text() === "≈")).toBe(true);
-  expect(rail[1]?.text()).toContain("volume : inconnu");
-  expect(rail[2]?.text()).not.toContain("volume");
-  const queue = wrapper.findAll(".queue li");
+  const volume = (name: string) => wrapper.findAll("[aria-labelledby='workspaces'] tbody tr").find((r) => r.get(".name").text() === name)?.get(".c-vol");
+  expect(volume("weebo-dotfiles-che")?.text()).toBe("≈environ 93 %");
+  expect(volume("weebo-dotfiles-che")?.findAll("[aria-hidden='true']").some((e) => e.text() === "≈")).toBe(true);
+  expect(volume("weebo-si")?.text()).toBe("inconnu");
+  expect(volume("off")?.text()).toBe("");
+  const queue = wrapper.findAll(".queue tbody tr");
   expect(queue).toHaveLength(1);
   expect(queue[0]?.text()).toContain("À surveiller");
   expect(queue[0]?.text()).toContain("le volume est presque plein");

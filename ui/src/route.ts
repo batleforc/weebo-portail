@@ -1,7 +1,9 @@
 // Hash routes: the server serves files only, so the page reads its place
 // from `location.hash` (no history fallback to configure).
-//   (none)                                    → home: the dashboard if on, else the bricks
+//   (none)                                    → home: « Mon périmètre » if the dashboard is on, else the bricks
+//   #/ce-qui-bloque                           → home, at « Ce qui bloque » (RFC 0013)
 //   #/briques                                 → the bricks
+//   #/workspaces                              → my workspaces, a facet of the catalogue (RFC 0013)
 //   #/workspaces/<name>                       → one of my workspaces
 //   #/projets[?team=<team>]                   → the projects, those of one team (RFC 0013)
 //   #/projets/<namespace>/<name>[/<tab>]      → one project, its tab
@@ -17,7 +19,8 @@ export type BrickTab = "deploiement" | "build" | "exploitation";
 const TABS: readonly string[] = ["code", "build", "interfaces", "deploiement", "exploitation"];
 
 export type Route =
-  | { page: "home" }
+  | { page: "home"; at?: "bloque" }
+  | { page: "workspaces" }
   | { page: "workspace"; name: string }
   | { page: "bricks" }
   | { page: "brick"; namespace: string; name: string; tab: BrickTab }
@@ -52,6 +55,12 @@ export function parseRoute(hash: string): Route {
     if (/^[a-z0-9-]{1,40}$/.test(offer)) {
       return { page: "selfService", offer };
     }
+  }
+  if (parts[0] === "ce-qui-bloque" && parts.length === 1) {
+    return { page: "home", at: "bloque" };
+  }
+  if (parts[0] === "workspaces" && parts.length === 1) {
+    return { page: "workspaces" };
   }
   if (parts[0] === "workspaces" && parts.length === 2) {
     const name = parts[1];
@@ -110,4 +119,12 @@ export function workspaceHref(name: string): string {
 
 export function selfServiceHref(offer?: string): string {
   return offer === undefined ? "#/self-service" : `#/self-service/${encodeURIComponent(offer)}`;
+}
+
+export function workspacesHref(): string {
+  return "#/workspaces";
+}
+
+export function blockingHref(): string {
+  return "#/ce-qui-bloque";
 }

@@ -10,19 +10,21 @@ import { type Mark, type SortKey, type StateFilter, buildMark, codeMark, deployM
 import { messages } from "../messages";
 import { shortCommit } from "../projects";
 import { projectHref } from "../route";
+import ListTools from "./ListTools.vue";
 import StateMatrix from "./StateMatrix.vue";
 
-const props = defineProps<{ projects: readonly ProjectSummary[]; team?: string | undefined }>();
+/** `bare`: the home page's list, without tools or team rows (RFC 0013 phase 2). */
+const props = defineProps<{ projects: readonly ProjectSummary[]; team?: string | undefined; bare?: boolean }>();
 const t = messages.projects;
 
 const text = ref("");
 const state = ref<StateFilter>("all");
 const sort = ref<SortKey>("state");
-const STATES: readonly StateFilter[] = ["all", "action", "ok"];
 
 const inTeam = computed(() => (props.team === undefined ? props.projects : props.projects.filter((p) => p.team === props.team)));
 const groups = computed(() => groupsOf(props.projects, { text: text.value, state: state.value, sort: sort.value, team: props.team }));
 const shown = computed(() => groups.value.reduce((n, g) => n + g.items.length, 0));
+const caption = computed(() => t.caption(shown.value, inTeam.value.length, sort.value === "state"));
 
 function stateWord(p: ProjectSummary): string {
   if (p.ready === true) {
@@ -49,74 +51,27 @@ function mark(m: Mark, words: Record<Exclude<Mark, "none">, string>): { kind: "o
 function facts(p: ProjectSummary): string {
   return [p.description, p.type, p.lifecycle].filter((v) => v != null && v !== "").join(" · ");
 }
-
-function clear(): void {
-  text.value = "";
-  state.value = "all";
-}
 </script>
 
 <template>
-  <div class="bar">
-    <label class="find">
-      <span class="meta">{{ t.filter }}<span class="visually-hidden"> ({{ t.filterHint }})</span></span>
-      <input
-        v-model="text"
-        type="search"
-        autocomplete="off"
-        spellcheck="false"
-        :placeholder="t.filterHint"
-      >
-    </label>
-    <div
-      class="seg"
-      role="group"
-      :aria-label="t.stateGroup"
-    >
-      <button
-        v-for="s in STATES"
-        :key="s"
-        type="button"
-        :aria-pressed="state === s"
-        @click="state = s"
-      >
-        {{ t.states[s] }}
-      </button>
-    </div>
-    <label class="sort">
-      <span class="meta">{{ t.sort }}</span>
-      <select v-model="sort">
-        <option value="state">{{ t.sortState }}</option>
-        <option value="name">{{ t.sortName }}</option>
-      </select>
-    </label>
-  </div>
-  <!-- Always in the page, so a change of count is announced (RGAA 7.5). -->
-  <p
-    class="visually-hidden"
-    role="status"
-  >
-    {{ shown === 0 ? t.noMatch : t.caption(shown, inTeam.length, sort === "state") }}
-  </p>
+  <ListTools
+    v-if="!bare"
+    v-model:text="text"
+    v-model:state="state"
+    v-model:sort="sort"
+    :hint="t.filterHint"
+    :said="caption"
+    :shown="shown"
+    :no-match="t.noMatch"
+  />
   <div
-    v-if="shown === 0"
-    class="panel"
-  >
-    <p>{{ t.noMatch }}</p>
-    <button
-      type="button"
-      class="ctl"
-      @click="clear"
-    >
-      {{ t.clear }}
-    </button>
-  </div>
-  <div
-    v-else
+    v-if="shown > 0"
     class="table-wrap"
   >
     <table>
-      <caption>{{ t.caption(shown, inTeam.length, sort === "state") }}</caption>
+      <caption :class="{ 'visually-hidden': bare }">
+        {{ bare ? t.mine(shown) : caption }}
+      </caption>
       <thead>
         <tr>
           <th
@@ -164,7 +119,11 @@ function clear(): void {
         v-for="g in groups"
         :key="g.team ?? ''"
       >
-        <tr class="grp">
+        <!-- Bare (home page): the team rows only when there are several teams. -->
+        <tr
+          v-if="!bare || groups.length > 1"
+          class="grp"
+        >
           <th
             colspan="7"
             scope="rowgroup"
@@ -232,58 +191,6 @@ function clear(): void {
 </template>
 
 <style scoped>
-.bar { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; margin-bottom: var(--s4); }
-.find {
-  flex: 1 1 320px;
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
-  border: 1px solid var(--rule-strong);
-  padding: 0 var(--s3);
-  background: var(--ground-sunk);
-}
-.find input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font-family: var(--face-text);
-  font-size: var(--t-row);
-  padding: var(--s3) 0;
-}
-.find input::placeholder { color: var(--ink-dim); opacity: 1; }
-.seg { display: flex; border: 1px solid var(--rule-strong); }
-.seg button {
-  flex: 1;
-  padding: var(--s3);
-  background: none;
-  border: 0;
-  border-right: 1px solid var(--rule-strong);
-  color: var(--ink-dim);
-  font-family: var(--face-text);
-  font-size: var(--t-meta);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.seg button:last-child { border-right: 0; }
-.seg button:hover { color: var(--ink); }
-.seg button[aria-pressed="true"] { background: var(--ink); color: var(--ground); font-weight: 700; }
-.sort { display: flex; align-items: center; gap: var(--s3); }
-.sort select {
-  background: var(--ground);
-  color: var(--ink);
-  font-family: var(--face-text);
-  font-size: var(--t-meta);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  padding: var(--s3);
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius);
-}
-.panel p { margin: 0 0 var(--s3); }
 .table-wrap { overflow-x: auto; overscroll-behavior-x: contain; max-width: 100%; }
 /* Wide content scrolls in its own container (DESIGN.md), it is not squeezed. */
 table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: var(--t-row); }

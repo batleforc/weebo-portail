@@ -490,7 +490,34 @@ Chaque phase laisse les tests verts et le portail utilisable.
 
 ## 18. Revision against the tree (2026-11-30)
 
-Phase 1 seulement ; la RFC n'est pas `Implemented`.
+Phases 1 et 2 ; la RFC n'est pas `Implemented` (phase 3, les fiches, à faire).
+
+**Phase 2, livré** : `HomePage.vue` (« Mon périmètre » : ligne de
+périmètre, verdict en une phrase, Mes projets, Ce qui bloque, Mes
+workspaces, Briques) ; `queue.ts` (la file en fonction pure, lue par le
+tableau, le verdict et la baie) ; `HomeQueue.vue` en un seul tableau ;
+`ListTools.vue` (filtre, état, tri, région `status` permanente), partagé
+par projets, briques et workspaces ; `WorkspacesTable.vue` remplace
+`WorkspacesRail.vue` ; `#/workspaces` (facette) et `#/ce-qui-bloque`
+(l'accueil, focus sur la file) ; la baie gagne « Ce qui bloque » et son
+compte.
+
+**Phase 2, écarts avec la maquette**
+
+| Maquette | Dans l'arbre | Pourquoi |
+| --- | --- | --- |
+| « Ce qui bloque » : colonne « Où » (Che, Forgejo, Argo CD) | absente ; le geste dit où il mène | la forge d'une CI en échec n'est pas dans `FailingCi` |
+| « Mes workspaces » : colonne « Projet lié » | absente | aucune donnée ne relie un workspace à un projet (RFC 0014) |
+| Briques : « Révision déployée » | colonnes Sync, Santé, Lien d'aujourd'hui | donnée nouvelle, RFC suivante |
+| baie : compte de « Mon périmètre » | sans compte | une somme d'objets de natures différentes ne dit rien |
+| pas de meme | le meme du jour reste, en bas de l'accueil | fonction existante, non retirée sans décision |
+| baie : « Ce qui bloque » compté partout | « — » tant que l'accueil n'a pas été ouvert | la file se calcule depuis les lectures de l'accueil ; ailleurs elle demanderait deux lectures de plus |
+
+L'accueil lit ses quatre listes en parallèle (workspaces, accueil,
+projets, briques) ; la baie n'en relit aucune. Ailleurs, la baie lit les
+collections qui lui manquent **une fois par session**, au premier
+chargement : une route `GET /api/v1/counts` n'économiserait que ce
+premier chargement, elle n'est pas faite.
 
 **Livré** : `ProjectSummary` (six champs) ; `ui/src/catalogue.ts` (marques
 par dimension, filtre, tri, groupes, teams de la baie) ; `SheetBay.vue` ;

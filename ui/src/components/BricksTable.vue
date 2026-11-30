@@ -1,23 +1,52 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import type { Brick } from "../client";
-import { needsAttention, safeHref, sortBricks } from "../bricks";
+import { needsAttention, safeHref } from "../bricks";
+import { type SortKey, type StateFilter, listOf } from "../catalogue";
 import { messages } from "../messages";
 import { brickHref } from "../route";
 import StateMatrix from "./StateMatrix.vue";
 import DotIcon from "./DotIcon.vue";
+import ListTools from "./ListTools.vue";
 
-const props = defineProps<{ bricks: readonly Brick[] }>();
+/** `bare`: the home page's list, without tools (RFC 0013 phase 2). */
+const props = defineProps<{ bricks: readonly Brick[]; bare?: boolean }>();
 const t = messages.bricks;
 
-// Every brick is shown (RFC 0013): a healthy one is not hidden.
-const sorted = computed(() => sortBricks(props.bricks));
+const text = ref("");
+const state = ref<StateFilter>("all");
+const sort = ref<SortKey>("state");
+
+// Every brick is shown (RFC 0013): a healthy one is not hidden, only filtered.
+const sorted = computed(() =>
+  listOf(
+    props.bricks,
+    { text: text.value, state: state.value, sort: sort.value },
+    { words: (b) => [b.title, b.name, b.owner, b.sync, b.health], action: needsAttention, name: (b) => b.name },
+  ),
+);
+const caption = computed(() => t.caption(sorted.value.length, props.bricks.length));
 </script>
 
 <template>
-  <div class="table-wrap">
+  <ListTools
+    v-if="!bare"
+    v-model:text="text"
+    v-model:state="state"
+    v-model:sort="sort"
+    :hint="t.filterHint"
+    :said="caption"
+    :shown="sorted.length"
+    :no-match="t.noMatch"
+  />
+  <div
+    v-if="sorted.length > 0"
+    class="table-wrap"
+  >
     <table>
-      <caption>{{ t.caption(bricks.length) }}</caption>
+      <caption :class="{ 'visually-hidden': bare }">
+        {{ caption }}
+      </caption>
       <thead>
         <tr>
           <th

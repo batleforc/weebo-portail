@@ -95,14 +95,43 @@ export function groupsOf(items: readonly ProjectSummary[], opts: { text: string;
   return groups.sort((a, b) => Number(a.team === undefined) - Number(b.team === undefined) || (a.team ?? "").localeCompare(b.team ?? ""));
 }
 
+/** A project of a team the viewer is a member of: a public copy lives in the catalog's namespace, a share is another team's. */
+export function isMine(p: ProjectSummary): p is ProjectSummary & { team: string } {
+  return p.team != null && !p.shared && p.namespace === `team-${p.team}`;
+}
+
 /** The teams whose projects the viewer reads as a member, with their count: the bay's rows. */
 export function teamsOf(items: readonly ProjectSummary[]): { team: string; count: number }[] {
   const counts = new Map<string, number>();
   for (const p of items) {
-    // A public copy lives in the catalog's namespace, a share is another team's.
-    if (p.team != null && !p.shared && p.namespace === `team-${p.team}`) {
+    if (isMine(p)) {
       counts.set(p.team, (counts.get(p.team) ?? 0) + 1);
     }
   }
   return [...counts].map(([team, count]) => ({ team, count })).sort((a, b) => a.team.localeCompare(b.team));
+}
+
+/**
+ * Any other list of the catalogue (bricks, workspaces): filtered on its
+ * words, on whether it asks for something, and sorted those first or by name.
+ */
+export function listOf<T>(
+  items: readonly T[],
+  opts: { text: string; state: StateFilter; sort: SortKey },
+  read: {
+    words: (x: T) => readonly (string | null | undefined)[];
+    action: (x: T) => boolean;
+    name: (x: T) => string;
+    /** Finer than `action` for the sort (à faire before à surveiller); lower first. */
+    rank?: (x: T) => number;
+  },
+): T[] {
+  const needle = opts.text.trim().toLowerCase();
+  const kept = items.filter(
+    (x) =>
+      (needle === "" || read.words(x).some((v) => v != null && v.toLowerCase().includes(needle))) &&
+      (opts.state === "all" || read.action(x) === (opts.state === "action")),
+  );
+  const rank = read.rank ?? ((x: T) => (read.action(x) ? 0 : 1));
+  return kept.sort((a, b) => (opts.sort === "state" ? rank(a) - rank(b) : 0) || read.name(a).localeCompare(read.name(b)));
 }
