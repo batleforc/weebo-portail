@@ -74,7 +74,7 @@ design. Les maquettes validées sont dans `docs/rfc/assets/0013-*.html`.
 
 Un commit signé par phase ; pousser quand l'exploitant le dit.
 
-### RFC 0014, relations et graphe : acceptée
+### RFC 0014, relations et graphe : rouverte par la revue finale
 
 `docs/rfc/0014-relations-et-graphe.md`. Relations déclarées
 (`dependsOn`, `consumesApis`, `providesApis`) gardées brutes par
@@ -82,7 +82,10 @@ l'opérateur et résolues par le portail avec la liste de la personne ;
 page Graphe et sa vue Tableau ; détection des technologies dans l'arbre
 du dépôt (profondeur 3, 16 fichiers) et `package.json`. Tracé du graphe
 maison, sans dépendance ; maquette `docs/rfc/assets/0014-graphe.html`.
-Trois phases (§16), aucune commencée.
+Trois phases (§16), aucune commencée. La revue finale du 2026-11-30 a
+rouvert deux questions (§15 : à quoi une référence se compare ; les
+relations dans la copie publique) ; la phase 1 attend ces réponses, et
+la phase 3 part dans une version distincte (§13).
 
 Hors de la 0014, à écrire dans la **RFC 0015** : corrélation
 déploiement et révision (révision déployée contre dernier commit),
