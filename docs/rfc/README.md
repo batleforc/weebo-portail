@@ -13,7 +13,7 @@ Statuts : `Draft`, `In review`, `Accepted`, `Implemented`, `Rejected`,
 | [0009](0009-tableau-de-bord.md) | Le tableau de bord : mes workspaces, mes projets, mes CI | Accepted |
 | [0010](0010-self-service.md) | Le self-service : demander un objet de plateforme depuis le portail | Implemented |
 | [0011](0011-creer-un-depot.md) | Créer un dépôt de projet depuis le self-service | Accepted |
-| [0012](0012-nouveau-projet.md) | Nouveau projet : un parcours qui enchaîne les offres | In review (phases 1 et 2 livrées) |
+| [0012](0012-nouveau-projet.md) | Nouveau projet : un parcours qui enchaîne les offres | Accepted (phases 1 et 2 livrées) |
 
 Les numéros continuent ceux de
 [weebo-si](https://github.com/batleforc/weebo-si), où ces trois RFC ont été

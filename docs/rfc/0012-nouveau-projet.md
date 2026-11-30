@@ -2,7 +2,7 @@
 
 | Field       | Value                                                        |
 | ----------- | ------------------------------------------------------------ |
-| Status      | In review — phases 1 et 2 livrées sur le go de l'exploitant (2026-11-30), voir §18 ; phases 3 et 4 à faire |
+| Status      | Accepted (2026-11-30) — phases 1 et 2 livrées, voir §18 ; phases 3 et 4 à faire |
 | Short       | Nouveau projet                                                |
 | Settles     | Comment une team démarre un projet en un seul geste et une seule pull request, et comment on mesure que le self-service sert |
 | Author      | Max Batleforc                                                 |
@@ -580,9 +580,10 @@ Une écriture de moins qu'avec deux demandes séparées.
 
 ### Resolved
 
-L'exploitant a donné le go d'implémentation le 2026-11-30 sans reprendre
-les questions une à une : les deux qui bloquaient le code suivent la
-recommandation du brouillon.
+L'exploitant a donné le go d'implémentation le 2026-11-30 : les questions
+1 et 2, qui bloquaient le code, suivent la recommandation du brouillon. Il
+a tranché les questions 3 à 7 le même jour, une fois lus les faits de
+weebo-si.
 
 1. **Une offre seule passe-t-elle aussi par l'appel à plusieurs
    fichiers ?** **Oui** : un seul chemin d'écriture ; rien n'était validé
@@ -592,23 +593,39 @@ recommandation du brouillon.
    dans une organisation `<team>-…`. C'est une valeur du parcours, pas du
    code : la changer ne demande pas de livraison.
 
+3. **Que porte le modèle `project` ?** **Un `devfile.yaml` minimal, ni CI
+   ni `Containerfile`** (2026-11-30). Contre la recommandation du
+   brouillon pour la CI : aucun runner n'est déclaré pour `git.weebo.poc`
+   [R10], un workflow ne s'exécuterait jamais et laisserait croire qu'un
+   contrôle existe. Le `Containerfile` attend qu'un déploiement existe.
+4. **Le premier déploiement.** **Hors périmètre, porté par la RFC 0016 de
+   weebo-si-hardening** [R5]. Pas de chemin intermédiaire : il faudrait
+   décider deux fois où tournent les pods d'une team.
+5. **Le lien Che.** **Gardé dans les valeurs du parcours ; sa forme est la
+   première observation de la phase 4.** Che connaît Forgejo par OAuth et
+   chaque utilisateur d'une team à workspaces reçoit un jeton Forgejo
+   [R11] ; la forme `https://<che>/#<url du dépôt>` n'est utilisée nulle
+   part et n'a pas pu être vérifiée dans le che-server modifié. La team
+   `mobile` n'a pas de workspace : son lien ne mène à rien, défaut accepté
+   plutôt que des liens conditionnels par team.
+6. **Le lecteur du catalogue lit-il un dépôt de projet privé tout juste
+   créé ?** **Non, aujourd'hui ; `includesAllRepositories: true` sur
+   `platform-readers` devient un prérequis de la phase 3.** L'équipe n'est
+   rattachée qu'à `<team>/platform` [R12]. Coût accepté : le bot lit tous
+   les dépôts des organisations `weebo` et `mobile`. Les organisations
+   `<team>-*` n'ont pas cette équipe : limite connue de la RFC 0011, hors
+   de celle-ci, notée dans `docs/self-service.md`.
+7. **Les seuils du succès.** **Au moins une demande aboutie par team et
+   une médiane de confirmation sous 30 minutes, sur 30 jours, en
+   observation et non en alerte.** Le délai mesuré est « `Component` créé
+   → confirmé », sans le temps de relecture. Une seule relecture, 30 jours
+   après le déploiement, consignée au §18 ; pas de tableau de bord. Avec
+   deux teams, le premier seuil dit que le chemin fonctionne, pas qu'il
+   sert : à reformuler quand il y en aura plus.
+
 ### Still open
 
-3. **Que porte le modèle `project` ?** Recommandation : un `devfile.yaml`
-   et une CI minimale ; pas de `Containerfile` tant que rien ne déploie.
-4. **Le premier déploiement.** Hors périmètre ici [R6]. Faut-il une offre
-   `WeeboSiProject` dès que la RFC 0016 de weebo-si-hardening avance, ou
-   un autre chemin ? Le critère « dépôt créé → premier déploiement
-   Synced » ne peut pas être mesuré pour une team avant cela.
-5. **Le lien Che.** La forme `https://<che>/#<url du dépôt>` et l'accès de
-   Che à un dépôt privé de `git.weebo.poc` sont supposés, non vérifiés.
-6. **Le lecteur du catalogue lit-il un dépôt de projet privé tout juste
-   créé ?** `portal-catalog-reader` est dans une team `platform-readers`
-   par organisation ; si elle n'inclut pas tous les dépôts, le projet ne
-   sera jamais confirmé.
-7. **Les seuils du succès.** Recommandation : au moins une demande par
-   team dans le mois qui suit, et une médiane de confirmation sous
-   30 minutes.
+Aucune.
 
 ---
 
@@ -618,8 +635,8 @@ recommandation du brouillon.
 | --- | --- |
 | 1 | Les deux mesures (§6.2, §6.3) et leur page de doc. Utile seule : donne le point de départ avant le parcours |
 | 2 | `check_path`, `step_values`, les deux routes, l'écriture à plusieurs fichiers, l'UI, les tests du §14. Les contrôles et la surface arrivent ensemble |
-| 3 | weebo-si : le parcours dans les valeurs, le modèle enrichi |
-| 4 | Observations du §6.P sur le cluster |
+| 3 | Après une release du portail (une version antérieure refuse `paths`), weebo-si en un seul changement : la version du chart, `includesAllRepositories: true` sur `platform-readers`, le `devfile.yaml` du modèle, le parcours dans les valeurs |
+| 4 | Observations du §6.P sur le cluster, le lien Che d'abord ; relecture des deux mesures 30 jours après |
 
 ---
 
@@ -636,13 +653,16 @@ recommandation du brouillon.
 | R7 | Forgejo `routers/api/v1/api.go:1045-1047` (`POST /repos/{owner}/{repo}/contents`, `repo.ChangeFiles`) ; `modules/structs/repo_file.go:90-95` (`ChangeFilesOptions.Files`) | tag `v16.0.7`, `curl -sfL https://codeberg.org/forgejo/forgejo/raw/tag/v16.0.7/routers/api/v1/api.go`, 2026-11-30, sha256 `e5d8248e2aa664ce…` | §5.2, T3 |
 | R8 | `crates/portal-http/src/config.rs:38-54` (`SelfServiceConfig`) | weebo-portail `56e906a` | §6.2 |
 | R9 | `crates/portal-http/src/forge.rs:64-77` (`Publication`), `:259-292` (`publish`) | weebo-portail `56e906a` | §6.2 |
+| R10 | weebo-si : aucun runner Forgejo Actions, Tekton ni Woodpecker sous `2.argo` et `2.helm` ; `0.docs/content/todo/ci.md:40-41` (« le runner interne plus tard ») | weebo-si `58390d48`, lu le 2026-11-30 | question 3 |
+| R11 | weebo-si `2.argo/helm/che/sub/templates/che-cluster.yaml:75-77` (`gitServices.forgejo`), `2.helm/user-app/templates/forgejo-token.yaml:99-136` (jeton par utilisateur, `scm-personal-access-token`), `2.argo/helm/che/hardening/values.yaml:799-843` (team `weebo` seulement) | weebo-si `58390d48`, lu le 2026-11-30 ; rien observé sur le cluster | question 5 |
+| R12 | weebo-si `2.argo/helm/forgejo/templates/operator/declaration-repositories.yaml:46-64` (`platform-readers`, sans `includesAllRepositories`), `:87-89` (`teamRefs` de `<team>/platform`) ; weebo-forgejo `deploy/charts/weebo-forgejo/templates/crds/forgejoteam.yaml:57-58` (`default: false`) | weebo-si `58390d48`, weebo-forgejo `dbb9be1` | question 6 |
 
 ---
 
 ## 18. Revision against the tree (2026-11-30)
 
 Phases 1 et 2 seulement. Les phases 3 (weebo-si) et 4 (observations du
-§6.P sur le cluster) ne sont pas faites : la RFC reste `In review`, et
+§6.P sur le cluster) ne sont pas faites : la RFC n'est pas `Implemented`, et
 aucune observation du §6.P n'a été faite contre un vrai client.
 
 **Livré** : `crates/domain/src/paths.rs` (`PathSpec`, `check_path`,

@@ -382,6 +382,18 @@ Non fait : rien n'a été essayé contre le vrai Forgejo ni le vrai Che ; le
 modèle de dépôt de weebo-si n'est pas enrichi ; le parcours n'est pas posé
 dans les valeurs de weebo-si (phases 3 et 4 de la RFC 0012).
 
+Limites connues :
+
+- **Le lecteur du catalogue ne lit pas un dépôt tout juste créé** tant que
+  l'équipe Forgejo `platform-readers` n'a pas `includesAllRepositories:
+  true` (prérequis de la phase 3, dans weebo-si) : sans cela, le projet du
+  parcours n'est jamais confirmé.
+- **Organisations `<team>-*`** : elles n'ont pas d'équipe `platform-readers`.
+  Un dépôt créé par l'offre seule dans une telle organisation, puis déclaré,
+  n'est pas confirmé. Le parcours n'est pas touché, il fixe `{team}`.
+- **Le lien « Ouvrir dans Che »** est le même pour toutes les teams ; une
+  team sans workspaces Che (`mobile` aujourd'hui) obtient un lien inutile.
+
 ## Droits (rendus par le chart)
 
 | Objet | Changement |
