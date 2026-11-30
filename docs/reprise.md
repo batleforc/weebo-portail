@@ -108,7 +108,15 @@ faite** (`/auth/login?next=`, `safe_return`). Reste : les observations du
 (`51f3c2b`) ; sa future IngressRoute doit être une règle `Host` seule, sans
 `PathPrefix`, pour que les liens profonds arrivent à `portal-http`.
 
-Hors de la 0014, à écrire dans la **RFC 0016** (annoncée d'abord comme 0015) : corrélation
+### RFC 0016, briques et workspaces dans le graphe : acceptée
+
+`docs/rfc/0016-briques-et-workspaces-dans-le-graphe.md`. Une brique déclare
+ses liens par l'annotation `catalog.weebo.io/depends-on` de son Application ;
+les workspaces de la personne entrent dans son graphe (hébergé par Che,
+image, miroir BatleHub). Décisions 2 à 4 du 2026-11-30 ; deux phases (§16),
+aucune commencée.
+
+Hors de la 0014, à écrire dans la **RFC 0017** (annoncée d'abord comme 0015, puis 0016) : corrélation
 déploiement et révision (révision déployée contre dernier commit),
 weebo-si comme composant d'administration, tableau de bord des
 composants. Et toujours sans RFC : lier un workspace à un projet.
