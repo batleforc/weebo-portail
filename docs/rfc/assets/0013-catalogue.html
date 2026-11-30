@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catalogue : la liste des projets</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&amp;family=Silkscreen:wght@400;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.pg{--ground:oklch(0.97 0.008 18);--raised:oklch(0.935 0.01 18);--sunk:oklch(0.99 0.004 18);--ink:oklch(0.2 0.022 20);--dim:oklch(0.44 0.04 25);--soft:oklch(0.8 0.02 25);--strong:oklch(0.62 0.05 25);--accent:oklch(0.52 0.21 25);--accent-ink:oklch(0.99 0.004 18);--copper:oklch(0.5 0.12 52);background:var(--ground);color:var(--ink);font-family:"JetBrains Mono",ui-monospace,monospace;font-size:13px;line-height:1.5;min-height:1000px}
+.pg a{color:var(--accent);text-underline-offset:3px}
+.pg a:hover{color:var(--ink)}
+.px{font-family:"Silkscreen",monospace;font-weight:400;letter-spacing:.04em;text-transform:uppercase}
+.meta{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.mast{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding:12px 24px;border-bottom:1px solid var(--strong)}
+.brand{font-size:24px;line-height:1;margin:0}
+.nav,.seg{display:flex;border:1px solid var(--strong)}
+.pg .nav a,.seg button{padding:12px;font:inherit;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);text-decoration:none;background:none;border:0;border-right:1px solid var(--strong);white-space:nowrap}
+.pg .nav a:last-child,.seg button:last-child{border-right:0}
+.pg .nav a.cur,.seg button[aria-pressed="true"]{background:var(--ink);color:var(--ground);font-weight:700}
+.find{flex:1 1 280px;display:flex;align-items:center;gap:12px;border:1px solid var(--strong);padding:0 12px;background:var(--sunk)}
+.find input{flex:1;min-width:0;border:0;background:none;font:inherit;font-size:15px;color:var(--ink);padding:12px 0}
+.kbd{border:1px solid var(--soft);padding:0 4px;font-size:12px;color:var(--dim);white-space:nowrap}
+.pg .ctl{border:1px solid var(--strong);background:none;color:var(--ink);font:inherit;font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding:12px;text-decoration:none;display:inline-block;white-space:nowrap}
+.head{padding:40px 24px 24px;border-bottom:1px dashed var(--soft)}
+.title{font-size:40px;line-height:1;margin:0 0 16px}
+.facts{margin:0;max-width:72ch;font-size:15px}
+.sheet{display:flex;flex-wrap:wrap;align-items:flex-start}
+.bay{flex:1 1 232px;max-width:100%;border-right:1px solid var(--soft);padding-bottom:24px}
+.bay h2{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);font-weight:400;margin:0;padding:24px 24px 8px}
+.pg .bay a{display:flex;gap:12px;padding:8px 24px;color:var(--dim);text-decoration:none;border-left:1px solid transparent;font-size:13px}
+.bay .ct{margin-left:auto;font-variant-numeric:tabular-nums}
+.pg .bay a.sel{color:var(--ink);background:var(--raised);border-left-color:var(--accent)}
+.pg .bay a.sel .n{color:var(--accent)}
+.col{flex:999 1 560px;min-width:0;padding:24px 24px 40px}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.bar .find{flex:1 1 320px}
+.bar select{font:inherit;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink);background:var(--ground);border:1px solid var(--strong);padding:12px}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:820px}
+caption{text-align:left;padding:16px 0 0;color:var(--dim);font-size:12px}
+th{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);text-align:left;font-weight:400;padding:12px 16px 8px 0;border-bottom:1px solid var(--strong);white-space:nowrap}
+td{padding:12px 16px 12px 0;border-bottom:1px dashed var(--soft);vertical-align:top;font-size:15px}
+td:last-child,th:last-child{padding-right:0}
+.grp td{padding-top:24px;border-bottom:1px solid var(--strong);font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.sub{display:block;font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+.st{display:inline-flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.mx{width:17px;height:17px;flex:none;background:currentColor;-webkit-mask-image:linear-gradient(to right,#000 5px,transparent 5px),linear-gradient(to bottom,#000 5px,transparent 5px);-webkit-mask-size:6px 6px;-webkit-mask-composite:source-in;mask-image:linear-gradient(to right,#000 5px,transparent 5px),linear-gradient(to bottom,#000 5px,transparent 5px);mask-size:6px 6px;mask-composite:intersect}
+.mx.c{-webkit-mask-image:linear-gradient(to right,#000 8px,transparent 8px),linear-gradient(to bottom,#000 8px,transparent 8px);-webkit-mask-size:9px 9px;mask-image:linear-gradient(to right,#000 8px,transparent 8px),linear-gradient(to bottom,#000 8px,transparent 8px);mask-size:9px 9px}
+.ok{color:var(--ink)}
+.watch{color:var(--copper)}
+.todo{color:var(--accent)}
+.off{color:var(--dim)}
+</style>
+</head>
+<body>
+<div class="pg">
+<header class="mast">
+<p class="brand px">Weebo-SI</p>
+<nav class="nav" aria-label="Navigation principale">
+<a href="0013-accueil.html">Accueil</a>
+<a class="cur" href="0013-catalogue.html" aria-current="page">Catalogue</a>
+<a href="#self-service">Self-service</a>
+</nav>
+<label class="find">
+<span class="meta">Chercher</span>
+<input type="search" placeholder="un projet, une brique, un workspace, une team">
+<span class="kbd">Ctrl K</span>
+</label>
+<a href="#compte">max@weebo.internal</a>
+<button type="button" class="ctl">Se déconnecter</button>
+</header>
+
+<section class="head">
+<h1 class="title px">Projets</h1>
+<p class="facts">5 projets visibles · 3 de votre team · 1 partagé avec vous · 1 public · 2 demandent une action</p>
+</section>
+
+<div class="sheet">
+<nav class="bay" aria-label="Collections du catalogue">
+<h2>Nature</h2>
+<a class="sel" href="0013-catalogue.html" aria-current="page"><span class="n">Projets</span><span class="ct">5</span></a>
+<a href="#briques"><span class="n">Briques</span><span class="ct">3</span></a>
+<a href="#workspaces"><span class="n">Workspaces</span><span class="ct">4</span></a>
+<h2>Team</h2>
+<a href="#weebo"><span class="n">weebo</span><span class="ct">3</span></a>
+<a href="#mobile"><span class="n">mobile</span><span class="ct">1</span></a>
+<a href="#plateforme"><span class="n">plateforme</span><span class="ct">1</span></a>
+<h2>Accès</h2>
+<a href="#team"><span class="n">De ma team</span><span class="ct">3</span></a>
+<a href="#partages"><span class="n">Partagés avec moi</span><span class="ct">1</span></a>
+<a href="#publics"><span class="n">Publics</span><span class="ct">1</span></a>
+</nav>
+
+<main class="col">
+<div class="bar">
+<label class="find">
+<span class="meta">Filtrer</span>
+<input type="search" placeholder="nom, description, dépôt, technologie">
+</label>
+<div class="seg" role="group" aria-label="État">
+<button type="button" aria-pressed="true">Tous</button>
+<button type="button" aria-pressed="false">À traiter</button>
+<button type="button" aria-pressed="false">Sains</button>
+</div>
+<label>
+<span class="meta">Tri</span>
+<select>
+<option>État, urgents d'abord</option>
+<option>Nom</option>
+<option>Dernier commit</option>
+</select>
+</label>
+</div>
+
+<div class="wrap">
+<table>
+<caption>5 projets · regroupés par team · triés par état, les plus urgents d'abord</caption>
+<thead>
+<tr><th>État</th><th>Projet</th><th>Code</th><th>Build</th><th>Déploiement</th><th>Forges</th><th>Dernier commit</th></tr>
+</thead>
+<tbody>
+<tr class="grp"><td colspan="7">Team weebo · 3 projets · 2 à traiter</td></tr>
+<tr>
+<td><span class="st todo"><span class="mx c" aria-hidden="true"></span>Refusé</span></td>
+<td><a href="0013-fiche-projet.html">dev-cli</a><span class="sub">non confirmé : le dépôt ne nomme pas la team weebo comme propriétaire</span></td>
+<td><span class="st off"><span class="mx c" aria-hidden="true"></span>Non lu</span></td>
+<td><span class="st todo"><span class="mx c" aria-hidden="true"></span>En échec</span></td>
+<td><span class="st off"><span class="mx c" aria-hidden="true"></span>Aucun</span></td>
+<td>forgejo</td>
+<td>a17e0bd<span class="sub">main</span></td>
+</tr>
+<tr>
+<td><span class="st todo"><span class="mx c" aria-hidden="true"></span>À faire</span></td>
+<td><a href="0013-fiche-projet.html">weebodevimage</a><span class="sub">Image de développement des workspaces Weebo · service · production · rust, node</span></td>
+<td><span class="st watch"><span class="mx" aria-hidden="true"></span>À surveiller</span></td>
+<td><span class="st todo"><span class="mx c" aria-hidden="true"></span>En échec</span></td>
+<td><span class="st todo"><span class="mx c" aria-hidden="true"></span>Dégradé</span></td>
+<td>forgejo, github</td>
+<td>3f9c2a1<span class="sub">main</span></td>
+</tr>
+<tr>
+<td><span class="st watch"><span class="mx" aria-hidden="true"></span>À surveiller</span></td>
+<td><a href="0013-fiche-projet.html">weebo-portail</a><span class="sub">Portail de la plateforme · service · production · rust, node</span></td>
+<td><span class="st watch"><span class="mx" aria-hidden="true"></span>À surveiller</span></td>
+<td><span class="st ok"><span class="mx" aria-hidden="true"></span>Réussi</span></td>
+<td><span class="st ok"><span class="mx" aria-hidden="true"></span>Synchronisé</span></td>
+<td>forgejo, github</td>
+<td>bde2925<span class="sub">main</span></td>
+</tr>
+<tr class="grp"><td colspan="7">Team mobile · 1 projet · partagé avec vous</td></tr>
+<tr>
+<td><span class="st ok"><span class="mx" aria-hidden="true"></span>Prêt</span></td>
+<td><a href="0013-fiche-projet.html">mobile-app</a><span class="sub">[description du projet] · partagé avec la team weebo</span></td>
+<td><span class="st ok"><span class="mx" aria-hidden="true"></span>Sain</span></td>
+<td><span class="st ok"><span class="mx" aria-hidden="true"></span>Réussi</span></td>
+<td><span class="st off"><span class="mx c" aria-hidden="true"></span>Aucun</span></td>
+<td>gitlab</td>
+<td>[commit]<span class="sub">main</span></td>
+</tr>
+<tr class="grp"><td colspan="7">Plateforme · 1 projet · public</td></tr>
+<tr>
+<td><span class="st ok"><span class="mx" aria-hidden="true"></span>Prêt</span></td>
+<td><a href="0013-fiche-projet.html">weebo-si</a><span class="sub">La plateforme elle-même, déclarée comme projet · public</span></td>
+<td><span class="st ok"><span class="mx" aria-hidden="true"></span>Sain</span></td>
+<td><span class="st ok"><span class="mx" aria-hidden="true"></span>Réussi</span></td>
+<td><span class="st watch"><span class="mx" aria-hidden="true"></span>1 brique en retard</span></td>
+<td>forgejo, github</td>
+<td>422c09c<span class="sub">develop</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+</main>
+</div>
+</div>
+</body>
+</html>

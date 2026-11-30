@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fiche d'un projet</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&amp;family=Silkscreen:wght@400;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.pg{--ground:oklch(0.97 0.008 18);--raised:oklch(0.935 0.01 18);--sunk:oklch(0.99 0.004 18);--ink:oklch(0.2 0.022 20);--dim:oklch(0.44 0.04 25);--soft:oklch(0.8 0.02 25);--strong:oklch(0.62 0.05 25);--accent:oklch(0.52 0.21 25);--accent-ink:oklch(0.99 0.004 18);--copper:oklch(0.5 0.12 52);background:var(--ground);color:var(--ink);font-family:"JetBrains Mono",ui-monospace,monospace;font-size:13px;line-height:1.5;min-height:1420px}
+.pg a{color:var(--accent);text-underline-offset:3px}
+.pg a:hover{color:var(--ink)}
+.px{font-family:"Silkscreen",monospace;font-weight:400;letter-spacing:.04em;text-transform:uppercase}
+.meta{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.mast{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding:12px 24px;border-bottom:1px solid var(--strong)}
+.brand{font-size:24px;line-height:1;margin:0}
+.nav{display:flex;flex-wrap:wrap;border:1px solid var(--strong)}
+.pg .nav a{padding:12px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);text-decoration:none;border-right:1px solid var(--strong);white-space:nowrap}
+.pg .nav a:last-child{border-right:0}
+.pg .nav a.cur{background:var(--ink);color:var(--ground);font-weight:700}
+.find{flex:1 1 280px;display:flex;align-items:center;gap:12px;border:1px solid var(--strong);padding:0 12px;background:var(--sunk)}
+.find input{flex:1;min-width:0;border:0;background:none;font:inherit;font-size:15px;color:var(--ink);padding:12px 0}
+.kbd{border:1px solid var(--soft);padding:0 4px;font-size:12px;color:var(--dim);white-space:nowrap}
+.pg .ctl{border:1px solid var(--strong);background:none;color:var(--ink);font:inherit;font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding:12px;text-decoration:none;display:inline-block;white-space:nowrap}
+.crumb{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 24px;border-bottom:1px dashed var(--soft);background:var(--ground);position:sticky;top:0}
+.crumb .sep{color:var(--dim)}
+.head{padding:40px 24px 24px}
+.title{font-size:40px;line-height:1;margin:0 0 16px;overflow-wrap:anywhere}
+.facts{margin:0 0 8px;max-width:72ch;font-size:15px}
+.desc{margin:0;max-width:72ch;color:var(--dim)}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:1px;background:var(--strong);border-top:1px solid var(--strong);border-bottom:1px solid var(--strong)}
+.pg .strip a{display:block;background:var(--ground);padding:16px 24px;text-decoration:none;color:var(--ink)}
+.pg .strip a.cur{background:var(--raised)}
+.strip .k{display:block;margin-bottom:8px}
+.strip .f{display:block;font-size:12px;color:var(--dim);margin-top:4px}
+.sheet{display:flex;flex-wrap:wrap;align-items:flex-start}
+.col{flex:999 1 560px;min-width:0;padding:0 24px 40px}
+.side{flex:1 1 320px;max-width:100%;border-left:1px solid var(--soft);padding:0 24px 40px}
+.sec{display:flex;justify-content:space-between;align-items:baseline;gap:16px;border-bottom:1px solid var(--strong);padding-bottom:8px;margin:24px 0 0;font-size:16px;font-weight:400}
+.sec .ct{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:13px;color:var(--dim);letter-spacing:0;text-transform:none}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:640px}
+th{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);text-align:left;font-weight:400;padding:12px 16px 8px 0;border-bottom:1px solid var(--strong);white-space:nowrap}
+td{padding:12px 16px 12px 0;border-bottom:1px dashed var(--soft);vertical-align:top;font-size:15px}
+td:last-child,th:last-child{padding-right:0}
+.sub{display:block;font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+.st{display:inline-flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.mx{width:17px;height:17px;flex:none;background:currentColor;-webkit-mask-image:linear-gradient(to right,#000 5px,transparent 5px),linear-gradient(to bottom,#000 5px,transparent 5px);-webkit-mask-size:6px 6px;-webkit-mask-composite:source-in;mask-image:linear-gradient(to right,#000 5px,transparent 5px),linear-gradient(to bottom,#000 5px,transparent 5px);mask-size:6px 6px;mask-composite:intersect}
+.mx.c{-webkit-mask-image:linear-gradient(to right,#000 8px,transparent 8px),linear-gradient(to bottom,#000 8px,transparent 8px);-webkit-mask-size:9px 9px;mask-image:linear-gradient(to right,#000 8px,transparent 8px),linear-gradient(to bottom,#000 8px,transparent 8px);mask-size:9px 9px}
+.ok{color:var(--ink)}
+.watch{color:var(--copper)}
+.todo{color:var(--accent)}
+.off{color:var(--dim)}
+.rel{list-style:none;margin:0;padding:0}
+.rel li{padding:12px 0;border-bottom:1px dashed var(--soft);font-size:15px}
+.tag{font-size:12px;border:1px solid var(--soft);padding:0 4px;color:var(--dim);white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="pg">
+<header class="mast">
+<p class="brand px">Weebo-SI</p>
+<nav class="nav" aria-label="Navigation principale">
+<a href="0013-accueil.html">Accueil</a>
+<a class="cur" href="0013-catalogue.html" aria-current="true">Catalogue</a>
+<a href="#self-service">Self-service</a>
+</nav>
+<label class="find">
+<span class="meta">Chercher</span>
+<input type="search" placeholder="un projet, une brique, un workspace, une team">
+<span class="kbd">Ctrl K</span>
+</label>
+<a href="#compte">max@weebo.internal</a>
+<button type="button" class="ctl">Se déconnecter</button>
+</header>
+
+<nav class="crumb" aria-label="Fil d'Ariane">
+<a href="0013-catalogue.html">Catalogue</a>
+<span class="sep" aria-hidden="true">/</span>
+<a href="0013-catalogue.html">team weebo</a>
+<span class="sep" aria-hidden="true">/</span>
+<strong>weebodevimage</strong>
+<span class="st todo"><span class="mx c" aria-hidden="true"></span>À faire</span>
+<span class="sub">2 à faire · 1 à surveiller</span>
+</nav>
+
+<section class="head">
+<h1 class="title px">Weebo Dev Image</h1>
+<p class="facts">service · production · team weebo · 2 emplacements · visibilité interne · partagé avec personne</p>
+<p class="desc">Image de développement des workspaces Weebo.</p>
+</section>
+
+<nav class="strip" aria-label="État par dimension">
+<a class="cur" href="#code" aria-current="true"><span class="k meta">Code</span><span class="st watch"><span class="mx" aria-hidden="true"></span>À surveiller</span><span class="f">node en « latest » · github en retard</span></a>
+<a href="#build"><span class="k meta">Build</span><span class="st todo"><span class="mx c" aria-hidden="true"></span>En échec</span><span class="f">build-image · 3f9c2a1</span></a>
+<a href="#interfaces"><span class="k meta">Interfaces</span><span class="st ok"><span class="mx" aria-hidden="true"></span>Publiées</span><span class="f">[n] routes · [n] API</span></a>
+<a href="#deploiement"><span class="k meta">Déploiement</span><span class="st todo"><span class="mx c" aria-hidden="true"></span>Dégradé</span><span class="f">révision déployée 1b0e9d4, en retard sur main</span></a>
+<a href="#exploitation"><span class="k meta">Exploitation</span><span class="st off"><span class="mx c" aria-hidden="true"></span>Réservé</span><span class="f">visible par la team seulement</span></a>
+</nav>
+
+<div class="sheet">
+<main class="col" id="code">
+<h2 class="sec px">Emplacements <span class="ct">2 · 1 en retard</span></h2>
+<div class="wrap">
+<table>
+<thead>
+<tr><th>Forge</th><th>Dépôt</th><th>Visibilité</th><th>Branche</th><th>Commit</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>forgejo</td>
+<td><a href="#depot">batleforc-org/weebodevimage</a></td>
+<td>public</td>
+<td>main</td>
+<td>3f9c2a1</td>
+</tr>
+<tr>
+<td>github</td>
+<td><a href="#depot">batleforc/weebodevimage</a></td>
+<td>public</td>
+<td>main</td>
+<td>1b0e9d4<span class="sub watch">pas au même commit que forgejo</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<h2 class="sec px">Technologies <span class="ct">2 · détectées dans 2 fichiers</span></h2>
+<div class="wrap">
+<table>
+<thead>
+<tr><th>Technologie</th><th>Version</th><th>Source</th><th>Contrôle</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>rust</td>
+<td>1.93.0</td>
+<td>mise.lock</td>
+<td><span class="st ok"><span class="mx" aria-hidden="true"></span>Fixée</span></td>
+</tr>
+<tr>
+<td>node</td>
+<td>24</td>
+<td>mise.toml</td>
+<td><span class="st watch"><span class="mx" aria-hidden="true"></span>À surveiller</span><span class="sub">demandé en « latest » : lancer « mise lock », ou fixer le tag de l'image</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<h2 class="sec px" id="deploiement">Déploiements <span class="ct">1 · proposé : révision déployée contre dernier commit</span></h2>
+<div class="wrap">
+<table>
+<thead>
+<tr><th>État</th><th>Application</th><th>Sync</th><th>Santé</th><th>Révision déployée</th></tr>
+</thead>
+<tbody>
+<tr>
+<td><span class="st todo"><span class="mx c" aria-hidden="true"></span>Dégradé</span></td>
+<td><a href="#argo">che-user-batleforc-test</a><span class="sub">Argo CD</span></td>
+<td>Synced</td>
+<td>Degraded</td>
+<td>1b0e9d4<span class="sub watch">en retard sur main (3f9c2a1)</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+</main>
+
+<aside class="side" aria-label="Objets liés">
+<h2 class="sec px">Team <span class="ct">weebo</span></h2>
+<ul class="rel">
+<li><a href="#team">Ce que la team weebo a à faire</a><span class="sub">5 points sur 3 projets</span></li>
+</ul>
+
+<h2 class="sec px">Workspaces <span class="ct">1</span></h2>
+<ul class="rel">
+<li><a href="#ws">weebodevimagekubedock</a> <span class="st todo"><span class="mx c" aria-hidden="true"></span>En échec</span><span class="sub">le vôtre · ouvert sur forgejo</span></li>
+</ul>
+
+<h2 class="sec px">Utilise <span class="ct">proposé</span></h2>
+<ul class="rel">
+<li><a href="#brique">Forgejo</a> <span class="tag">brique</span><span class="sub">par l'API registry OCI</span></li>
+<li><a href="#brique">Eclipse Che</a> <span class="tag">brique</span><span class="sub">dépendance déclarée</span></li>
+</ul>
+
+<h2 class="sec px">Utilisé par <span class="ct">proposé</span></h2>
+<ul class="rel">
+<li><a href="0013-fiche-projet.html">weebo-portail</a> <span class="tag">projet</span><span class="sub">comme image de son devfile</span></li>
+<li><a href="0013-fiche-projet.html">weebo-si</a> <span class="tag">projet</span><span class="sub">comme image de son devfile</span></li>
+</ul>
+
+<h2 class="sec px">Liens <span class="ct">1</span></h2>
+<ul class="rel">
+<li><a href="#doc">Documentation</a></li>
+</ul>
+</aside>
+</div>
+</div>
+</body>
+</html>

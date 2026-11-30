@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Accueil : mon périmètre</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&amp;family=Silkscreen:wght@400;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.pg{--ground:oklch(0.97 0.008 18);--raised:oklch(0.935 0.01 18);--sunk:oklch(0.99 0.004 18);--ink:oklch(0.2 0.022 20);--dim:oklch(0.44 0.04 25);--soft:oklch(0.8 0.02 25);--strong:oklch(0.62 0.05 25);--accent:oklch(0.52 0.21 25);--accent-ink:oklch(0.99 0.004 18);--copper:oklch(0.5 0.12 52);background:var(--ground);color:var(--ink);font-family:"JetBrains Mono",ui-monospace,monospace;font-size:13px;line-height:1.5;min-height:1640px}
+.pg a{color:var(--accent);text-underline-offset:3px}
+.pg a:hover{color:var(--ink)}
+.px{font-family:"Silkscreen",monospace;font-weight:400;letter-spacing:.04em;text-transform:uppercase}
+.meta{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.mast{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding:12px 24px;border-bottom:1px solid var(--strong)}
+.brand{font-size:24px;line-height:1;margin:0}
+.nav{display:flex;border:1px solid var(--strong)}
+.pg .nav a{padding:12px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);text-decoration:none;border-right:1px solid var(--strong)}
+.pg .nav a:last-child{border-right:0}
+.pg .nav a.cur{background:var(--ink);color:var(--ground);font-weight:700}
+.find{flex:1 1 280px;display:flex;align-items:center;gap:12px;border:1px solid var(--strong);padding:0 12px;background:var(--sunk)}
+.find input{flex:1;min-width:0;border:0;background:none;font:inherit;font-size:15px;color:var(--ink);padding:12px 0}
+.kbd{border:1px solid var(--soft);padding:0 4px;font-size:12px;color:var(--dim);white-space:nowrap}
+.pg .ctl{border:1px solid var(--strong);background:none;color:var(--ink);font:inherit;font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding:12px;text-decoration:none;display:inline-block;white-space:nowrap}
+.pg .act{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+.head{padding:40px 24px 24px;border-bottom:1px dashed var(--soft)}
+.title{font-size:40px;line-height:1;margin:0 0 16px}
+.facts{margin:0 0 16px;max-width:72ch;font-size:15px}
+.verdict{border:1px solid var(--accent);padding:12px 16px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;font-size:15px}
+.verdict p{margin:0;max-width:72ch}
+.sheet{display:flex;flex-wrap:wrap;align-items:flex-start}
+.bay{flex:1 1 232px;max-width:100%;border-right:1px solid var(--soft);padding-bottom:24px}
+.bay h2{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);font-weight:400;margin:0;padding:24px 24px 8px}
+.pg .bay a{display:flex;gap:12px;padding:8px 24px;color:var(--dim);text-decoration:none;border-left:1px solid transparent;font-size:13px}
+.bay .ct{margin-left:auto;font-variant-numeric:tabular-nums}
+.pg .bay a.sel{color:var(--ink);background:var(--raised);border-left-color:var(--accent)}
+.pg .bay a.sel .n{color:var(--accent)}
+.col{flex:999 1 560px;min-width:0;padding:0 24px 40px}
+.sec{display:flex;justify-content:space-between;align-items:baseline;gap:16px;border-bottom:1px solid var(--strong);padding-bottom:8px;margin:24px 0 0;font-size:16px;font-weight:400}
+.sec .ct{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:13px;color:var(--dim);letter-spacing:0;text-transform:none}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:760px}
+caption{text-align:left;padding:8px 0 0;color:var(--dim);font-size:12px}
+th{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);text-align:left;font-weight:400;padding:12px 16px 8px 0;border-bottom:1px solid var(--strong);white-space:nowrap}
+td{padding:12px 16px 12px 0;border-bottom:1px dashed var(--soft);vertical-align:top;font-size:15px}
+td:last-child,th:last-child{padding-right:0}
+.sub{display:block;font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+.st{display:inline-flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.mx{width:17px;height:17px;flex:none;background:currentColor;-webkit-mask-image:linear-gradient(to right,#000 5px,transparent 5px),linear-gradient(to bottom,#000 5px,transparent 5px);-webkit-mask-size:6px 6px;-webkit-mask-composite:source-in;mask-image:linear-gradient(to right,#000 5px,transparent 5px),linear-gradient(to bottom,#000 5px,transparent 5px);mask-size:6px 6px;mask-composite:intersect}
+.mx.c{-webkit-mask-image:linear-gradient(to right,#000 8px,transparent 8px),linear-gradient(to bottom,#000 8px,transparent 8px);-webkit-mask-size:9px 9px;mask-image:linear-gradient(to right,#000 8px,transparent 8px),linear-gradient(to bottom,#000 8px,transparent 8px);mask-size:9px 9px}
+.ok{color:var(--ink)}
+.watch{color:var(--copper)}
+.todo{color:var(--accent)}
+.off{color:var(--dim)}
+.end{text-align:right;white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="pg">
+<header class="mast">
+<p class="brand px">Weebo-SI</p>
+<nav class="nav" aria-label="Navigation principale">
+<a class="cur" href="0013-accueil.html" aria-current="page">Accueil</a>
+<a href="0013-catalogue.html">Catalogue</a>
+<a href="#self-service">Self-service</a>
+</nav>
+<label class="find">
+<span class="meta">Chercher</span>
+<input type="search" placeholder="un projet, une brique, un workspace, une team">
+<span class="kbd">Ctrl K</span>
+</label>
+<a href="#compte">max@weebo.internal</a>
+<button type="button" class="ctl">Se déconnecter</button>
+</header>
+
+<section class="head">
+<h1 class="title px">Mon périmètre</h1>
+<p class="facts">team weebo · 3 projets · 4 workspaces · 3 briques de plateforme · mis à jour par l'opérateur à 14:26</p>
+<div class="verdict">
+<p><strong>8 points demandent votre attention</strong> : 4 à faire, 4 à surveiller. Le plus urgent : le workspace weebodevimagekubedock ne démarre plus.</p>
+<a class="ctl act" href="#bloque">Voir ce qui bloque</a>
+</div>
+</section>
+
+<div class="sheet">
+<nav class="bay" aria-label="Mes collections">
+<h2>Vue</h2>
+<a class="sel" href="0013-accueil.html" aria-current="page"><span class="n">Mon périmètre</span><span class="ct">10</span></a>
+<a href="#bloque"><span class="n">Ce qui bloque</span><span class="ct">8</span></a>
+<h2>Team weebo</h2>
+<a href="0013-catalogue.html"><span class="n">Projets</span><span class="ct">3</span></a>
+<a href="#workspaces"><span class="n">Workspaces</span><span class="ct">4</span></a>
+<a href="#team-weebo"><span class="n">À faire de la team</span><span class="ct">5</span></a>
+<h2>Team mobile</h2>
+<a href="#mobile"><span class="n">Projets</span><span class="ct">0</span></a>
+<h2>Plateforme</h2>
+<a href="#briques"><span class="n">Briques</span><span class="ct">3</span></a>
+<a href="#self-service"><span class="n">Offres ouvertes</span><span class="ct">2</span></a>
+</nav>
+
+<main class="col">
+<h2 class="sec px" id="projets">Mes projets <span class="ct">3 · les plus urgents d'abord</span></h2>
+<div class="wrap">
+<table>
+<thead>
+<tr><th>État</th><th>Projet</th><th>Code</th><th>Build</th><th>Déploiement</th><th>Dernier commit</th></tr>
+</thead>
+<tbody>
+<tr>
+<td><span class="st todo"><span class="mx c" aria-hidden="true"></span>Refusé</span></td>
+<td><a href="0013-fiche-projet.html">dev-cli</a><span class="sub">non confirmé : le dépôt ne nomme pas la team weebo comme propriétaire</span></td>
+<td><span class="st off"><span class="mx c" aria-hidden="true"></span>Non lu</span></td>
+<td><span class="st todo"><span class="mx c" aria-hidden="true"></span>En échec</span><span class="sub">clippy</span></td>
+<td><span class="st off"><span class="mx c" aria-hidden="true"></span>Aucun</span></td>
+<td>a17e0bd<span class="sub">main</span></td>
+</tr>
+<tr>
+<td><span class="st todo"><span class="mx c" aria-hidden="true"></span>À faire</span></td>
+<td><a href="0013-fiche-projet.html">weebodevimage</a><span class="sub">Image de développement des workspaces Weebo · service · production</span></td>
+<td><span class="st watch"><span class="mx" aria-hidden="true"></span>À surveiller</span><span class="sub">node en « latest »</span></td>
+<td><span class="st todo"><span class="mx c" aria-hidden="true"></span>En échec</span><span class="sub">build-image</span></td>
+<td><span class="st todo"><span class="mx c" aria-hidden="true"></span>Dégradé</span><span class="sub">che-user-batleforc-test</span></td>
+<td>3f9c2a1<span class="sub">main · github en retard</span></td>
+</tr>
+<tr>
+<td><span class="st watch"><span class="mx" aria-hidden="true"></span>À surveiller</span></td>
+<td><a href="0013-fiche-projet.html">weebo-portail</a><span class="sub">Portail de la plateforme · service · production</span></td>
+<td><span class="st watch"><span class="mx" aria-hidden="true"></span>À surveiller</span><span class="sub">un miroir est en retard</span></td>
+<td><span class="st ok"><span class="mx" aria-hidden="true"></span>Réussi</span></td>
+<td><span class="st ok"><span class="mx" aria-hidden="true"></span>Synchronisé</span><span class="sub">révision déployée = main</span></td>
+<td>bde2925<span class="sub">main</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<h2 class="sec px" id="bloque">Ce qui bloque <span class="ct">4 à faire · 4 à surveiller</span></h2>
+<div class="wrap">
+<table>
+<thead>
+<tr><th>État</th><th>Objet</th><th>Ce qui se passe</th><th>Où</th><th class="end">Geste</th></tr>
+</thead>
+<tbody>
+<tr>
+<td><span class="st todo"><span class="mx c" aria-hidden="true"></span>À faire</span></td>
+<td><a href="#ws">weebodevimagekubedock</a><span class="sub">workspace</span></td>
+<td>Le volume du workspace n'a pas pu être monté.<span class="sub">le workspace est en échec</span></td>
+<td>Che</td>
+<td class="end"><a class="ctl act" href="#demarrer">Démarrer</a></td>
+</tr>
+<tr>
+<td><span class="st todo"><span class="mx c" aria-hidden="true"></span>À faire</span></td>
+<td><a href="0013-fiche-projet.html">weebodevimage</a><span class="sub">projet · build</span></td>
+<td>La CI build-image est en échec.<span class="sub">main · 3f9c2a1</span></td>
+<td>Forgejo</td>
+<td class="end"><a class="ctl" href="#forge">Voir sur la forge</a></td>
+</tr>
+<tr>
+<td><span class="st todo"><span class="mx c" aria-hidden="true"></span>À faire</span></td>
+<td><a href="0013-fiche-projet.html">dev-cli</a><span class="sub">projet · build</span></td>
+<td>La CI clippy est en échec.<span class="sub">main · a17e0bd</span></td>
+<td>Forgejo</td>
+<td class="end"><a class="ctl" href="#forge">Voir sur la forge</a></td>
+</tr>
+<tr>
+<td><span class="st todo"><span class="mx c" aria-hidden="true"></span>À faire</span></td>
+<td><a href="0013-fiche-projet.html">weebodevimage</a><span class="sub">projet · déploiement</span></td>
+<td>Une Application Argo CD est dégradée.<span class="sub">che-user-batleforc-test</span></td>
+<td>Argo CD</td>
+<td class="end"><a class="ctl" href="0013-fiche-projet.html">Voir le déploiement</a></td>
+</tr>
+<tr>
+<td><span class="st watch"><span class="mx" aria-hidden="true"></span>À surveiller</span></td>
+<td><a href="#ws">weebo-portail</a><span class="sub">workspace</span></td>
+<td>Le volume est presque plein.<span class="sub">93 %</span></td>
+<td>Che</td>
+<td class="end"><a class="ctl" href="#ouvrir">Ouvrir</a></td>
+</tr>
+<tr>
+<td><span class="st watch"><span class="mx" aria-hidden="true"></span>À surveiller</span></td>
+<td><a href="#ws">weebo-si</a><span class="sub">workspace</span></td>
+<td>Le devfile suit une version dépassée du contrat de plateforme.<span class="sub">arrêté depuis longtemps : son volume retient de la place</span></td>
+<td>Che</td>
+<td class="end"><a class="ctl" href="#demarrer">Démarrer</a></td>
+</tr>
+<tr>
+<td><span class="st watch"><span class="mx" aria-hidden="true"></span>À surveiller</span></td>
+<td><a href="0013-fiche-projet.html">weebodevimage</a><span class="sub">projet · code</span></td>
+<td>Un outil ou une image est demandé en « latest », sans version fixée.<span class="sub">node</span></td>
+<td>mise.toml</td>
+<td class="end"><a class="ctl" href="0013-fiche-projet.html">Voir le contrôle</a></td>
+</tr>
+<tr>
+<td><span class="st watch"><span class="mx" aria-hidden="true"></span>À surveiller</span></td>
+<td><a href="0013-fiche-projet.html">weebo-portail</a><span class="sub">projet · code</span></td>
+<td>Deux emplacements ne sont pas au même commit, un miroir est en retard.</td>
+<td>Forgejo, GitHub</td>
+<td class="end"><a class="ctl" href="0013-fiche-projet.html">Voir le contrôle</a></td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<h2 class="sec px" id="workspaces">Mes workspaces <span class="ct">4 · 1 en marche</span></h2>
+<div class="wrap">
+<table>
+<thead>
+<tr><th>État</th><th>Workspace</th><th>Projet lié</th><th>Volume</th><th class="end">Geste</th></tr>
+</thead>
+<tbody>
+<tr>
+<td><span class="st todo"><span class="mx c" aria-hidden="true"></span>En échec</span></td>
+<td><a href="#ws">weebodevimagekubedock</a></td>
+<td><a href="0013-fiche-projet.html">weebodevimage</a></td>
+<td>41 %</td>
+<td class="end"><a class="ctl" href="#demarrer">Démarrer</a></td>
+</tr>
+<tr>
+<td><span class="st ok"><span class="mx" aria-hidden="true"></span>En marche</span></td>
+<td><a href="#ws">weebo-portail</a></td>
+<td><a href="0013-fiche-projet.html">weebo-portail</a></td>
+<td><span class="watch">93 %</span></td>
+<td class="end"><a class="ctl" href="#ouvrir">Ouvrir</a></td>
+</tr>
+<tr>
+<td><span class="st off"><span class="mx c" aria-hidden="true"></span>Démarrage</span></td>
+<td><a href="#ws">weebo-dotfiles-che</a></td>
+<td><span class="sub">aucun projet déclaré</span></td>
+<td>41 %</td>
+<td class="end"><a class="ctl" href="#ouvrir">Ouvrir</a></td>
+</tr>
+<tr>
+<td><span class="st off"><span class="mx c" aria-hidden="true"></span>Arrêté</span></td>
+<td><a href="#ws">weebo-si</a></td>
+<td><span class="sub">aucun projet déclaré</span></td>
+<td>41 %</td>
+<td class="end"><a class="ctl" href="#demarrer">Démarrer</a></td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<h2 class="sec px" id="briques">Briques de la plateforme <span class="ct">3 · 1 à voir</span></h2>
+<div class="wrap">
+<table>
+<thead>
+<tr><th>État</th><th>Brique</th><th>Sync</th><th>Santé</th><th>Révision déployée</th></tr>
+</thead>
+<tbody>
+<tr>
+<td><span class="st todo"><span class="mx c" aria-hidden="true"></span>À voir</span></td>
+<td><a href="#brique">Monitoring</a></td>
+<td>OutOfSync</td>
+<td>Degraded</td>
+<td><span class="sub">en retard sur develop</span></td>
+</tr>
+<tr>
+<td><span class="st ok"><span class="mx" aria-hidden="true"></span>Sain</span></td>
+<td><a href="#brique">Forgejo</a></td>
+<td>Synced</td>
+<td>Healthy</td>
+<td><span class="sub">= develop</span></td>
+</tr>
+<tr>
+<td><span class="st ok"><span class="mx" aria-hidden="true"></span>Sain</span></td>
+<td><a href="#brique">Eclipse Che</a></td>
+<td>Synced</td>
+<td>Healthy</td>
+<td><span class="sub">= develop</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+</main>
+</div>
+</div>
+</body>
+</html>
