@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RFC 0014 : le graphe</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&amp;family=Silkscreen:wght@400;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.pg{--ground:oklch(0.97 0.008 18);--raised:oklch(0.935 0.01 18);--sunk:oklch(0.99 0.004 18);--ink:oklch(0.2 0.022 20);--dim:oklch(0.44 0.04 25);--soft:oklch(0.8 0.02 25);--strong:oklch(0.62 0.05 25);--accent:oklch(0.52 0.21 25);--accent-ink:oklch(0.99 0.004 18);--copper:oklch(0.5 0.12 52);background:var(--ground);color:var(--ink);font-family:"JetBrains Mono",ui-monospace,monospace;font-size:13px;line-height:1.5;min-height:1000px}
+.pg a{color:var(--accent);text-underline-offset:3px}
+.pg a:hover{color:var(--ink)}
+.px{font-family:"Silkscreen",monospace;font-weight:400;letter-spacing:.04em;text-transform:uppercase}
+.meta{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.mast{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding:12px 24px;border-bottom:1px solid var(--strong)}
+.brand{font-size:24px;line-height:1;margin:0}
+.nav,.seg{display:flex;border:1px solid var(--strong)}
+.pg .nav a,.seg button{padding:12px;font:inherit;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);text-decoration:none;background:none;border:0;border-right:1px solid var(--strong);white-space:nowrap}
+.pg .nav a:last-child,.seg button:last-child{border-right:0}
+.pg .nav a.cur,.seg button[aria-pressed="true"]{background:var(--ink);color:var(--ground);font-weight:700}
+.find{flex:1 1 280px;display:flex;align-items:center;gap:12px;border:1px solid var(--strong);padding:0 12px;background:var(--sunk)}
+.find input{flex:1;min-width:0;border:0;background:none;font:inherit;font-size:15px;color:var(--ink);padding:12px 0}
+.kbd{border:1px solid var(--soft);padding:0 4px;font-size:12px;color:var(--dim);white-space:nowrap}
+.pg .ctl{border:1px solid var(--strong);background:none;color:var(--ink);font:inherit;font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding:12px;text-decoration:none;display:inline-block;white-space:nowrap}
+.head{padding:40px 24px 24px;border-bottom:1px dashed var(--soft)}
+.title{font-size:40px;line-height:1;margin:0 0 16px}
+.facts{margin:0;max-width:72ch;font-size:15px}
+.sheet{display:flex;flex-wrap:wrap;align-items:flex-start}
+.bay{flex:1 1 232px;max-width:100%;border-right:1px solid var(--soft);padding-bottom:24px}
+.bay h2{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);font-weight:400;margin:0;padding:24px 24px 8px}
+.pg .bay a{display:flex;gap:12px;padding:8px 24px;color:var(--dim);text-decoration:none;border-left:1px solid transparent;font-size:13px}
+.bay .ct{margin-left:auto;font-variant-numeric:tabular-nums}
+.pg .bay a.sel{color:var(--ink);background:var(--raised);border-left-color:var(--accent)}
+.pg .bay a.sel .n{color:var(--accent)}
+.col{flex:999 1 560px;min-width:0;padding:24px 24px 40px}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.bar .find{flex:1 1 320px}
+.bar select{font:inherit;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink);background:var(--ground);border:1px solid var(--strong);padding:12px}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:820px}
+caption{text-align:left;padding:16px 0 0;color:var(--dim);font-size:12px}
+th{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);text-align:left;font-weight:400;padding:12px 16px 8px 0;border-bottom:1px solid var(--strong);white-space:nowrap}
+td{padding:12px 16px 12px 0;border-bottom:1px dashed var(--soft);vertical-align:top;font-size:15px}
+td:last-child,th:last-child{padding-right:0}
+.grp td{padding-top:24px;border-bottom:1px solid var(--strong);font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.sub{display:block;font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+.st{display:inline-flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.mx{width:17px;height:17px;flex:none;background:currentColor;-webkit-mask-image:linear-gradient(to right,#000 5px,transparent 5px),linear-gradient(to bottom,#000 5px,transparent 5px);-webkit-mask-size:6px 6px;-webkit-mask-composite:source-in;mask-image:linear-gradient(to right,#000 5px,transparent 5px),linear-gradient(to bottom,#000 5px,transparent 5px);mask-size:6px 6px;mask-composite:intersect}
+.mx.c{-webkit-mask-image:linear-gradient(to right,#000 8px,transparent 8px),linear-gradient(to bottom,#000 8px,transparent 8px);-webkit-mask-size:9px 9px;mask-image:linear-gradient(to right,#000 8px,transparent 8px),linear-gradient(to bottom,#000 8px,transparent 8px);mask-size:9px 9px}
+.ok{color:var(--ink)}
+.watch{color:var(--copper)}
+.todo{color:var(--accent)}
+.off{color:var(--dim)}
+
+.graph{border:1px solid var(--soft);background:var(--sunk);overflow-x:auto;margin-top:16px}
+.graph svg{display:block;min-width:820px}
+.graph text{font-family:"JetBrains Mono",monospace;font-size:13px;fill:var(--ink)}
+.graph .lbl{font-size:11px;fill:var(--dim);letter-spacing:.04em}
+.graph .rank{font-size:11px;fill:var(--dim);letter-spacing:.14em;text-transform:uppercase}
+.graph .n rect{fill:var(--ground);stroke:var(--strong)}
+.graph a:focus-visible rect,.graph a:hover rect{stroke:var(--accent);stroke-width:2}
+.graph .n.todo rect{stroke:var(--accent)}
+.graph .n.watch rect{stroke:var(--copper)}
+.graph .n.brick rect{stroke-dasharray:4 3}
+.graph .e{stroke:var(--strong);fill:none}
+.graph .e.k{stroke:var(--dim);stroke-dasharray:3 3}
+.unres{margin:12px 0 0;padding:0;list-style:none}
+.unres li{padding:8px 0;border-bottom:1px dashed var(--soft);font-size:13px}
+.note{max-width:72ch;color:var(--dim);font-size:12px;margin:24px 0 0;padding-top:12px;border-top:1px dashed var(--soft)}
+.state-h{margin:40px 0 0;padding-top:16px;border-top:1px solid var(--strong)}
+.rel dt{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin-top:16px}
+.rel dd{margin:0;padding:8px 0;border-bottom:1px dashed var(--soft);display:flex;justify-content:space-between;gap:16px}
+.rel{max-width:420px;margin:0}
+</style>
+</head>
+<body>
+<div class="pg">
+<header class="mast">
+<p class="brand px">Weebo-SI</p>
+<nav class="nav" aria-label="Navigation principale">
+<a href="0013-accueil.html">Accueil</a>
+<a href="0013-catalogue.html">Catalogue</a>
+<a href="#self-service">Self-service</a>
+</nav>
+<label class="find"><span class="meta">Chercher</span><input type="search" placeholder="un projet, une brique, un workspace, une team"><span class="kbd">Ctrl K</span></label>
+<a href="#compte">max@weebo.internal</a>
+<button type="button" class="ctl">Se déconnecter</button>
+</header>
+
+<section class="head">
+<h1 class="title px">Graphe</h1>
+<p class="facts">4 projets · 3 briques · 7 relations · 1 non résolue · lu avec votre compte</p>
+</section>
+
+<div class="sheet">
+<nav class="bay" aria-label="Mes collections">
+<h2>Vue</h2>
+<a href="0013-accueil.html"><span class="n">Mon périmètre</span></a>
+<a href="#bloque"><span class="n">Ce qui bloque</span><span class="ct">8</span></a>
+<a class="sel" href="#graphe" aria-current="page"><span class="n">Graphe</span></a>
+<h2>Catalogue</h2>
+<a href="0013-catalogue.html"><span class="n">Projets</span><span class="ct">4</span></a>
+<a href="#briques"><span class="n">Briques</span><span class="ct">3</span></a>
+<a href="#workspaces"><span class="n">Workspaces</span><span class="ct">4</span></a>
+<h2>Team weebo</h2>
+<a href="#p"><span class="n">Projets</span><span class="ct">3</span></a>
+<a href="#t"><span class="n">À faire de la team</span></a>
+</nav>
+
+<main class="col">
+<div class="bar">
+<div class="seg" role="group" aria-label="Vue du graphe"><button type="button" aria-pressed="true">Graphe</button><button type="button" aria-pressed="false">Tableau</button></div>
+<label class="meta" style="display:flex;gap:12px;align-items:center">Team <select><option>Toutes</option><option>weebo</option><option>mobile</option></select></label>
+</div>
+
+<div class="graph"><svg viewBox="0 0 880 280" role="img" aria-labelledby="g-title">
+<title id="g-title">Graphe : 4 projets, 3 briques, 7 relations, 1 non résolue</title>
+<defs><marker id="arr" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="currentColor" style="color:var(--strong)"/></marker></defs>
+<text class="rank" x="24" y="24">qui dépend</text><text class="rank" x="320" y="24">utilisé</text><text class="rank" x="616" y="24">briques</text>
+<path class="e" d="M224,66 L320,66" marker-end="url(#arr)"/><text class="lbl" x="232" y="58">dépend de</text>
+<path class="e" d="M224,146 L320,80" marker-end="url(#arr)"/><text class="lbl" x="236" y="128">dépend de</text>
+<path class="e" d="M224,226 L320,226" marker-end="url(#arr)"/><text class="lbl" x="232" y="218">consomme</text>
+<path class="e k" d="M520,66 L616,66" marker-end="url(#arr)"/><text class="lbl" x="526" y="58">déployé par</text>
+<path class="e k" d="M520,226 L616,146" marker-end="url(#arr)"/><text class="lbl" x="530" y="196">a des objets dans</text>
+<path class="e k" d="M520,80 L616,226" marker-end="url(#arr)"/><text class="lbl" x="560" y="120">a des objets dans</text>
+<a class="n watch" href="#" aria-label="weebo-si, projet · À surveiller"><g><rect x="24" y="44" width="200" height="44"/><text x="36" y="63">weebo-si</text><text class="lbl" x="36" y="79">projet · À surveiller</text></g></a>
+<a class="n todo" href="#" aria-label="dev-cli, projet · Refusé"><g><rect x="24" y="124" width="200" height="44"/><text x="36" y="143">dev-cli</text><text class="lbl" x="36" y="159">projet · Refusé</text></g></a>
+<a class="n " href="#" aria-label="app-mobile, mobile · partagé"><g><rect x="24" y="204" width="200" height="44"/><text x="36" y="223">app-mobile</text><text class="lbl" x="36" y="239">mobile · partagé</text></g></a>
+<a class="n todo" href="#" aria-label="weebodevimage, projet · À faire"><g><rect x="320" y="44" width="200" height="44"/><text x="332" y="63">weebodevimage</text><text class="lbl" x="332" y="79">projet · À faire</text></g></a>
+<a class="n watch" href="#" aria-label="weebo-portail, projet · À surveiller"><g><rect x="320" y="204" width="200" height="44"/><text x="332" y="223">weebo-portail</text><text class="lbl" x="332" y="239">projet · À surveiller</text></g></a>
+<a class="n brick" href="#" aria-label="Argo CD, brique · À jour"><g><rect x="616" y="44" width="220" height="44"/><text x="628" y="63">Argo CD</text><text class="lbl" x="628" y="79">brique · À jour</text></g></a>
+<a class="n brick" href="#" aria-label="angos, brique · À jour"><g><rect x="616" y="124" width="220" height="44"/><text x="628" y="143">angos</text><text class="lbl" x="628" y="159">brique · À jour</text></g></a>
+<a class="n brick" href="#" aria-label="forgejo, brique · À jour"><g><rect x="616" y="204" width="220" height="44"/><text x="628" y="223">forgejo</text><text class="lbl" x="628" y="239">brique · À jour</text></g></a>
+</svg></div>
+<p class="meta" style="margin-top:16px">Non résolues · 1</p>
+<ul class="unres">
+<li>app-mobile → <code>mobile/app-mobile-api</code> · consomme l'API · <span class="off">non résolue</span></li>
+</ul>
+<p class="note">Trait plein : relation déclarée dans un catalog-info.yaml. Trait pointillé : lien connu du cluster (Application Argo CD, objet dans une brique). Cadre pointillé : une brique. Le contour d'un nœud reprend son état ; le mot est sous son nom.</p>
+
+<h2 class="meta state-h">Même page, vue Tableau</h2>
+<div class="wrap">
+<table>
+<caption>7 relations · 1 non résolue · triées par état de la cible</caption>
+<thead><tr><th>De</th><th>Relation</th><th>Vers</th><th>État de la cible</th></tr></thead>
+<tbody>
+<tr><td><a href="#">weebo-si</a></td><td>dépend de</td><td><a href="#">weebodevimage</a></td><td><span class="st todo"><span class="mx c"></span>À faire</span></td></tr>
+<tr><td><a href="#">dev-cli</a></td><td>dépend de</td><td><a href="#">weebodevimage</a></td><td><span class="st todo"><span class="mx c"></span>À faire</span></td></tr>
+<tr><td><a href="#">app-mobile</a></td><td>consomme l'API portal-api</td><td><a href="#">weebo-portail</a></td><td><span class="st watch"><span class="mx c"></span>À surveiller</span></td></tr>
+<tr><td><a href="#">app-mobile</a></td><td>consomme l'API</td><td><code>mobile/app-mobile-api</code></td><td><span class="off">non résolue</span></td></tr>
+<tr><td><a href="#">weebodevimage</a></td><td>déployé par</td><td><a href="#">Argo CD</a></td><td><span class="st ok"><span class="mx"></span>À jour</span></td></tr>
+<tr><td><a href="#">weebodevimage</a></td><td>a des objets dans</td><td><a href="#">forgejo</a></td><td><span class="st ok"><span class="mx"></span>À jour</span></td></tr>
+<tr><td><a href="#">weebo-portail</a></td><td>a des objets dans</td><td><a href="#">angos</a></td><td><span class="st ok"><span class="mx"></span>À jour</span></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 class="meta state-h">Fiche de weebodevimage, colonne Objets liés</h2>
+<dl class="rel">
+<dt>Team weebo</dt><dd><a href="#">Ce que la team weebo a à faire</a></dd>
+<dt>Utilise · 2</dt>
+<dd><a href="#">Argo CD</a><span class="sub">brique · déployé par</span></dd>
+<dd><a href="#">forgejo</a><span class="sub">brique · a des objets dans</span></dd>
+<dt>Utilisé par · 2</dt>
+<dd><a href="#">weebo-si</a><span class="sub">projet · dépend de</span></dd>
+<dd><a href="#">dev-cli</a><span class="sub">projet · dépend de</span></dd>
+<dt>Liens · 1</dt><dd><a href="#">Documentation ↗</a></dd>
+</dl>
+
+<h2 class="meta state-h">État vide</h2>
+<p style="max-width:72ch;font-size:15px">Aucune relation : aucun projet lisible ne déclare <code>dependsOn</code>, <code>consumesApis</code> ou <code>providesApis</code>, et aucun n'a d'objet dans une brique. Voir « Décrire son projet » dans le User Guide.</p>
+</main>
+</div>
+</div>
+</body>
+</html>

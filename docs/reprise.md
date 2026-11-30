@@ -74,31 +74,20 @@ design. Les maquettes validées sont dans `docs/rfc/assets/0013-*.html`.
 
 Un commit signé par phase ; pousser quand l'exploitant le dit.
 
-### RFC 0014, à écrire : relations entre composants et page graphe
+### RFC 0014, relations et graphe : acceptée
 
-Demandes de l'exploitant du 2026-11-30, pas encore en RFC :
+`docs/rfc/0014-relations-et-graphe.md`. Relations déclarées
+(`dependsOn`, `consumesApis`, `providesApis`) gardées brutes par
+l'opérateur et résolues par le portail avec la liste de la personne ;
+page Graphe et sa vue Tableau ; détection des technologies dans l'arbre
+du dépôt (profondeur 3, 16 fichiers) et `package.json`. Tracé du graphe
+maison, sans dépendance ; maquette `docs/rfc/assets/0014-graphe.html`.
+Trois phases (§16), aucune commencée.
 
-1. **Relations entre composants** : qui utilise qui, et par quelle
-   interface. L'opérateur ne lit aujourd'hui ni `dependsOn` ni
-   `consumesApis` / `providesApis` des `catalog-info.yaml`. Des liens sont
-   déjà connus sans déclaration : un projet et ses Applications Argo CD,
-   un projet et les briques où il a des objets.
-2. **Une page graphe** de toutes les applications et de leurs
-   dépendances. À comparer dans la RFC : bibliothèque de tracé ou tracé
-   maison ; prévoir une vue en tableau des mêmes relations
-   (accessibilité). Sa place : une entrée de la baie, sous « Vue ».
-3. **Détection récursive** des `Dockerfile`, `Containerfile`,
-   `mise.lock`, `package.json`, etc. Aujourd'hui l'opérateur lit quelques
-   fichiers à la racine ; descendre multiplie les appels aux forges
-   (quotas GitHub et GitLab) : borner profondeur et nombre de fichiers.
-4. **Corrélation déploiement et révision** : comparer la révision déployée
-   au dernier commit ; déclarer weebo-si comme composant d'administration ;
-   un tableau de bord des composants et de leur état (l'accueil de la
-   RFC 0013 en est le socle).
-5. **Lier un workspace à un projet** : rien ne les relie aujourd'hui.
-
-Découpage proposé, non tranché : une RFC pour relations, graphe et
-détection récursive ; une autre pour déploiements et révisions.
+Hors de la 0014, à écrire dans la **RFC 0015** : corrélation
+déploiement et révision (révision déployée contre dernier commit),
+weebo-si comme composant d'administration, tableau de bord des
+composants. Et toujours sans RFC : lier un workspace à un projet.
 
 ## Décisions de l'exploitant à ne pas rediscuter
 
