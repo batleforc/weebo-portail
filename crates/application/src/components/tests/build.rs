@@ -316,6 +316,7 @@ fn brick(name: &str, labels: &[(&str, &str)], repo: &str, project: &str) -> Appl
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect(),
+        annotations: Default::default(),
         sync: None,
         health: None,
     }

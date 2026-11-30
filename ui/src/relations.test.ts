@@ -73,3 +73,20 @@ test("facets are links the cluster knows: one per source, to the brick of that n
     ["objectsIn", { kind: "source", name: "angos" }],
   ]);
 });
+
+test("RFC 0016: a brick declares what it uses, and is used by projects and bricks alike", () => {
+  const dex: Brick = { namespace: "catalog-public", name: "dex", title: "Dex", owner: "platform" };
+  const che: Brick = { namespace: "catalog-public", name: "che", title: "Eclipse Che", owner: "platform", relations: [{ type: "dependsOn", kind: "resource", name: "dex" }, { type: "dependsOn", kind: "resource", name: "absent" }, { type: "dependsOn", kind: "component", team: "weebo", name: "weebodevimage" }] };
+  const image = p("weebodevimage", "weebo", { relations: [{ type: "dependsOn", kind: "resource", name: "che" }] });
+  const edges = resolve([image], [dex, che]);
+  expect(uses(che, edges).map((e) => e.target)).toEqual([
+    { kind: "brick", brick: dex },
+    { kind: "unresolved", written: "absent" },
+    { kind: "project", project: image },
+  ]);
+  expect(usedBy(dex, edges).map((e) => e.from)).toEqual([che]);
+  expect(usedBy(che, edges).map((e) => e.from)).toEqual([image]);
+  // A brick's component reference without a team resolves to nothing: a brick has no team.
+  const lost: Brick = { ...che, relations: [{ type: "dependsOn", kind: "component", name: "weebodevimage" }] };
+  expect(uses(lost, resolve([image], [lost])).map((e) => e.target.kind)).toEqual(["unresolved"]);
+});

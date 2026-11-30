@@ -6,17 +6,25 @@
 // apiserver let the viewer read them (its owner, decision R5): otherwise
 // they say « Réservé ».
 import { computed, nextTick } from "vue";
-import type { BrickDetail } from "../client";
+import type { Brick, BrickDetail, ProjectSummary } from "../client";
 import { needsAttention, safeHref } from "../bricks";
 import { markOf } from "../catalogue";
 import { messages } from "../messages";
-import { brickHref, type BrickTab } from "../route";
+import { brickHref, egoHref, type BrickTab } from "../route";
 import BuildTab from "./BuildTab.vue";
 import DotIcon from "./DotIcon.vue";
 import OperationsTab from "./OperationsTab.vue";
+import RelatedUses from "./RelatedUses.vue";
 import StateMatrix from "./StateMatrix.vue";
 
-const props = defineProps<{ detail: BrickDetail }>();
+// RFC 0016: the lists the session already read, to resolve relations against.
+const props = defineProps<{ detail: BrickDetail; projects?: readonly ProjectSummary[] | undefined; bricks?: readonly Brick[] | undefined }>();
+
+/** The bricks to resolve against, this one as its card read it (with its relations). */
+const known = computed((): Brick[] => [
+  props.detail.brick,
+  ...(props.bricks ?? []).filter((b) => b.namespace !== props.detail.brick.namespace || b.name !== props.detail.brick.name),
+]);
 const t = messages.brick;
 const p = messages.project;
 
@@ -128,6 +136,21 @@ const band = computed((): Cell[] => {
         {{ w }}
       </li>
     </ul>
+  </section>
+
+  <!-- RFC 0016: what the brick uses, by its Application's annotation, and who uses it. -->
+  <section aria-labelledby="brick-related-title">
+    <h3 id="brick-related-title">
+      {{ messages.project.related }}
+    </h3>
+    <p class="see-graph">
+      <a :href="egoHref('brick', detail.brick.namespace, detail.brick.name)">{{ messages.graph.seeGraph }}</a>
+    </p>
+    <RelatedUses
+      :self="detail.brick"
+      :projects="projects ?? []"
+      :bricks="known"
+    />
   </section>
 
   <section
@@ -244,4 +267,5 @@ section[tabindex]:focus { outline: none; }
 section[tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .refused { color: var(--copper); overflow-wrap: anywhere; }
 ul { margin: 0; padding-left: var(--s5); }
+.see-graph { margin: 0 0 var(--s3); font-size: var(--t-meta); }
 </style>

@@ -735,6 +735,8 @@ onBeforeUnmount(() => {
         <BrickCard
           v-else-if="route.page === 'brick' && brick"
           :detail="brick"
+          :projects="bayProjects"
+          :bricks="knownBricks"
         />
         <ProjectCard
           v-else-if="route.page === 'project' && project"

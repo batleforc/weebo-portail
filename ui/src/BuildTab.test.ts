@@ -152,3 +152,33 @@ test("the home page: the failing CI, then what to do on my projects, in the queu
   expect(empty.text()).toContain("Rien ne bloque.");
   expect(empty.text()).not.toContain("La CI est en échec");
 });
+
+test("RFC 0016: a brick's card says what it uses and who uses it, among the lists read, and leads to its graph", async () => {
+  const valkey = { namespace: "catalog-public", name: "angos-valkey", title: "Valkey · angos", owner: "platform", sync: "Synced", health: "Healthy", link: null };
+  api.fetchBricks.mockResolvedValue({ ok: true, value: { items: [valkey], next: null, catalog: { stale: false, updatedAt: null } } });
+  api.fetchProjects.mockResolvedValue({
+    ok: true,
+    value: {
+      items: [{ namespace: "team-weebo", name: "weebo-base", team: "weebo", ready: true, forges: [], shared: false, checks: [], relations: [{ type: "dependsOn", kind: "resource", name: "angos" }] }],
+      truncated: false,
+      catalog: { stale: false, updatedAt: null },
+    },
+  });
+  api.fetchBrick.mockResolvedValue({
+    ok: true,
+    value: {
+      ...brick,
+      warnings: ['catalog.weebo.io/depends-on[1] "X!" is not a valid reference: dropped'],
+      brick: { ...brick.brick, relations: [{ type: "dependsOn", kind: "resource", name: "angos-valkey" }] },
+    },
+  });
+  const card = await at("/briques/catalog-public/angos");
+  const related = card.get("[aria-labelledby='brick-related-title']");
+  expect(related.text()).toContain("Utilise 1");
+  expect(related.text()).toContain("Valkey · angos");
+  expect(related.text()).toContain("Utilisé par 1");
+  expect(related.text()).toContain("weebo/weebo-base");
+  expect(related.findAll("a").map((a) => a.attributes("href"))).toEqual(["/graphe/briques/catalog-public/angos", "/briques/catalog-public/angos-valkey", "/projets/team-weebo/weebo-base"]);
+  // The annotation's dropped reference is a warning of the card.
+  expect(card.text()).toContain("is not a valid reference: dropped");
+});

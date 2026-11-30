@@ -268,6 +268,7 @@ mod tests {
             repo_urls: Vec::new(),
             project: None,
             labels,
+            annotations: Default::default(),
             sync: None,
             health: None,
         }

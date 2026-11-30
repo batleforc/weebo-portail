@@ -386,6 +386,7 @@ fn app(labels: &[(&str, &str)], repo: &str, project: &str) -> ApplicationView {
             .iter()
             .map(|(k, v)| ((*k).into(), (*v).into()))
             .collect(),
+        annotations: Default::default(),
         sync: None,
         health: None,
     }

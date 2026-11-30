@@ -19,7 +19,10 @@ pub mod usage;
 
 use std::collections::BTreeMap;
 
-use catalog_api::{GLOBAL_OWNER, LABEL_OWNER, LABEL_VISIBILITY, ResourceSpec, Source, safe_link};
+use catalog_api::{
+    ANNOTATION_DEPENDS_ON, GLOBAL_OWNER, LABEL_OWNER, LABEL_VISIBILITY, MAX_RELATIONS, Relation,
+    RelationKind, RelationType, ResourceSpec, Source, safe_link,
+};
 
 /// What the domain needs of an Argo CD `Application`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,6 +35,8 @@ pub struct ApplicationView {
     /// `spec.project`: its Argo CD `AppProject` (RFC 0008 §4.2, decision V1).
     pub project: Option<String>,
     pub labels: BTreeMap<String, String>,
+    /// Only `catalog.weebo.io/depends-on` is read (RFC 0016).
+    pub annotations: BTreeMap<String, String>,
     pub sync: Option<String>,
     pub health: Option<String>,
 }
@@ -62,6 +67,62 @@ pub struct ArgocdSettings {
     pub url: String,
 }
 
+/// Most warnings a brick keeps, and the references read at most from an
+/// annotation the Application's author writes (threat T2 of RFC 0016).
+const MAX_RELATION_WARNINGS: usize = 8;
+const MAX_ANNOTATED: usize = 256;
+
+/// RFC 0016 §4.2: the `depends-on` annotation, as references of RFC 0014
+/// (`resource` by default), 32 kept; what is left out is said, never refused.
+fn brick_relations(app: &ApplicationView) -> (Vec<Relation>, Vec<String>) {
+    let Some(raw) = app.annotations.get(ANNOTATION_DEPENDS_ON) else {
+        return (Vec::new(), Vec::new());
+    };
+    let mut relations = Vec::new();
+    let mut warnings = Vec::new();
+    let mut declared = 0_usize;
+    for (i, item) in raw
+        .split(',')
+        .map(str::trim)
+        .take(MAX_ANNOTATED)
+        .enumerate()
+    {
+        if item.is_empty() {
+            continue;
+        }
+        match descriptor::entity_ref(item, RelationKind::Resource) {
+            Some((kind, team, name)) => {
+                declared = declared.saturating_add(1);
+                if relations.len() < MAX_RELATIONS {
+                    relations.push(Relation {
+                        type_: RelationType::DependsOn,
+                        kind,
+                        team,
+                        name,
+                    });
+                }
+            }
+            None => {
+                let shown: String = item.chars().take(64).collect();
+                warnings.push(format!(
+                    "{ANNOTATION_DEPENDS_ON}[{i}] {shown:?} is not a valid reference: dropped"
+                ));
+            }
+        }
+    }
+    if declared > relations.len() {
+        warnings.push(format!(
+            "{declared} relations declared, {} kept",
+            relations.len()
+        ));
+    }
+    warnings.truncate(MAX_RELATION_WARNINGS);
+    for w in &mut warnings {
+        *w = w.chars().take(256).collect();
+    }
+    (relations, warnings)
+}
+
 /// An Application is public only when labelled exactly
 /// `catalog.weebo.io/visibility: public`: the default is closed.
 pub fn brick(app: &ApplicationView, settings: &ArgocdSettings) -> Brick {
@@ -77,6 +138,7 @@ pub fn brick(app: &ApplicationView, settings: &ArgocdSettings) -> Brick {
         settings.namespace,
         app.name
     );
+    let (relations, relation_warnings) = brick_relations(app);
     Brick {
         name: app.name.clone(),
         placement: if public {
@@ -91,6 +153,8 @@ pub fn brick(app: &ApplicationView, settings: &ArgocdSettings) -> Brick {
             sync: app.sync.clone(),
             health: app.health.clone(),
             link: safe_link(&link).map(str::to_owned),
+            relations,
+            relation_warnings,
         },
     }
 }
@@ -116,9 +180,60 @@ mod tests {
                 .iter()
                 .map(|(k, v)| ((*k).into(), (*v).into()))
                 .collect(),
+            annotations: Default::default(),
             sync: Some("OutOfSync".into()),
             health: Some("Healthy".into()),
         }
+    }
+
+    /// RFC 0016 §4.2, T2: the annotation's references, `resource` by
+    /// default; what is left out is said, 32 kept, never a refusal.
+    #[test]
+    fn hostile_brick_annotation_is_bounded() {
+        let mut a = app(&[]);
+        a.annotations.insert(
+            ANNOTATION_DEPENDS_ON.into(),
+            "dex, resource:traefik , component:weebo/weebodevimage,, Resource:Foo!, <script>"
+                .into(),
+        );
+        let b = brick(&a, &settings());
+        let got: Vec<(RelationKind, Option<&str>, &str)> = b
+            .spec
+            .relations
+            .iter()
+            .map(|r| (r.kind, r.team.as_deref(), r.name.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (RelationKind::Resource, None, "dex"),
+                (RelationKind::Resource, None, "traefik"),
+                (RelationKind::Component, Some("weebo"), "weebodevimage"),
+            ]
+        );
+        assert_eq!(b.spec.relation_warnings.len(), 2);
+        assert!(b.spec.relation_warnings[0].contains("[4] \"Resource:Foo!\""));
+        let many = (0..40)
+            .map(|i| format!("b{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        a.annotations.insert(ANNOTATION_DEPENDS_ON.into(), many);
+        let b = brick(&a, &settings());
+        assert_eq!(b.spec.relations.len(), MAX_RELATIONS);
+        assert_eq!(b.spec.relation_warnings, ["40 relations declared, 32 kept"]);
+        let huge = vec!["x!"; 10_000].join(",");
+        a.annotations.insert(ANNOTATION_DEPENDS_ON.into(), huge);
+        let b = brick(&a, &settings());
+        assert!(b.spec.relations.is_empty());
+        assert_eq!(b.spec.relation_warnings.len(), MAX_RELATION_WARNINGS);
+        assert!(
+            b.spec
+                .relation_warnings
+                .iter()
+                .all(|w| w.chars().count() <= 256)
+        );
+        // Without the annotation, nothing: today's brick.
+        assert!(brick(&app(&[]), &settings()).spec.relations.is_empty());
     }
 
     #[test]

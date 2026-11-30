@@ -17,7 +17,15 @@ export type Target =
   | { kind: "source"; name: string }
   | { kind: "unresolved"; written: string };
 
-export type Edge = { from: ProjectSummary; type: Relation; /** The API, for `consumesApi`. */ api?: string; target: Target };
+/** Who declares: a project by its `catalog-info.yaml` (RFC 0014), a brick by its Application's annotation (RFC 0016). */
+export type Declarer = ProjectSummary | Brick;
+
+/** A brick, not a project: only a brick has an owner. */
+export function isBrick(d: Declarer): d is Brick {
+  return "owner" in d;
+}
+
+export type Edge = { from: Declarer; type: Relation; /** The API, for `consumesApi`. */ api?: string; target: Target };
 
 const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
@@ -36,12 +44,13 @@ function provides(p: ProjectSummary, name: string): boolean {
   return (p.apis ?? []).some((a) => same(a, name)) || (p.relations ?? []).some((r) => r.type === "providesApi" && same(r.name, name));
 }
 
-function targets(from: ProjectSummary, r: ProjectRelation, projects: readonly ProjectSummary[], bricks: readonly Brick[]): Target[] {
+function targets(from: Declarer, r: ProjectRelation, projects: readonly ProjectSummary[], bricks: readonly Brick[]): Target[] {
   if (r.kind === "resource") {
-    const b = bricks.find((x) => same(x.name, r.name));
+    const b = bricks.find((x) => x !== from && same(x.name, r.name));
     return b === undefined ? [] : [{ kind: "brick", brick: b }];
   }
-  const team = r.team ?? from.team;
+  // A brick belongs to no team: its component references name theirs.
+  const team = r.team ?? (isBrick(from) ? undefined : from.team);
   const found = projects.filter(
     (p) =>
       p !== from &&
@@ -56,7 +65,8 @@ function targets(from: ProjectSummary, r: ProjectRelation, projects: readonly Pr
 /** Every use among `projects`: one edge per target, one « non résolue » when none; a facet's source once. */
 export function resolve(projects: readonly ProjectSummary[], bricks: readonly Brick[]): Edge[] {
   const edges: Edge[] = [];
-  for (const from of projects) {
+  const declarers: Declarer[] = [...projects, ...bricks];
+  for (const from of declarers) {
     for (const r of from.relations ?? []) {
       // What it provides is said in its Interfaces, not as a use.
       if (r.type === "providesApi") {
@@ -68,7 +78,7 @@ export function resolve(projects: readonly ProjectSummary[], bricks: readonly Br
       edges.push(...all.map((target) => (type === "consumesApi" ? { from, type, api: r.name, target } : { from, type, target })));
     }
     // Several Applications in one source are one link to it.
-    const sources = new Set((from.facets ?? []).map((f) => f.source));
+    const sources = new Set((isBrick(from) ? [] : (from.facets ?? [])).map((f) => f.source));
     for (const source of sources) {
       const brick = bricks.find((b) => same(b.name, source));
       edges.push({
@@ -81,12 +91,12 @@ export function resolve(projects: readonly ProjectSummary[], bricks: readonly Br
   return edges;
 }
 
-/** The edges `project` declares or is known by. */
-export function uses(project: ProjectSummary, edges: readonly Edge[]): Edge[] {
-  return edges.filter((e) => e.from === project);
+/** The edges `d` declares or is known by. */
+export function uses(d: Declarer, edges: readonly Edge[]): Edge[] {
+  return edges.filter((e) => e.from === d);
 }
 
-/** The edges that lead to `project`: only from projects the viewer lists. */
-export function usedBy(project: ProjectSummary, edges: readonly Edge[]): Edge[] {
-  return edges.filter((e) => e.target.kind === "project" && e.target.project === project);
+/** The edges that lead to `d`: only from what the viewer lists. */
+export function usedBy(d: Declarer, edges: readonly Edge[]): Edge[] {
+  return edges.filter((e) => (e.target.kind === "project" && e.target.project === d) || (e.target.kind === "brick" && e.target.brick === d));
 }

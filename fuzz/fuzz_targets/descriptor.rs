@@ -29,6 +29,27 @@ fuzz_target!(|data: &[u8]| {
         }
         Err(_) => {}
     }
+    // RFC 0016 T2: the same bytes as an Application's `depends-on`.
+    if let Ok(text) = std::str::from_utf8(data) {
+        let app = catalog_domain::ApplicationView {
+            name: "a".into(),
+            namespace: "argocd".into(),
+            repo_urls: Vec::new(),
+            project: None,
+            labels: Default::default(),
+            annotations: [(catalog_api::ANNOTATION_DEPENDS_ON.to_owned(), text.to_owned())].into(),
+            sync: None,
+            health: None,
+        };
+        let settings = catalog_domain::ArgocdSettings {
+            namespace: "argocd".into(),
+            url: "https://argo.example".into(),
+        };
+        let b = catalog_domain::brick(&app, &settings);
+        assert!(b.spec.relations.len() <= catalog_api::MAX_RELATIONS);
+        assert!(b.spec.relation_warnings.len() <= 8);
+        assert!(b.spec.relation_warnings.iter().all(|w| w.chars().count() <= 256));
+    }
     if let Ok(text) = std::str::from_utf8(data)
         && let Ok(slug) = Slug::parse(text)
     {

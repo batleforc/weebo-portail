@@ -7,7 +7,7 @@
 // href comes from a listed project or brick, or from `route.ts`.
 import { computed } from "vue";
 import type { Brick, ProjectSummary } from "../client";
-import { type GroupNode, overview, projectLabel, relationWord, rowsOf, stateWord, touchesGroup } from "../graph";
+import { type GroupNode, overview, declarerLabel, relationWord, rowsOf, stateWord, touchesGroup } from "../graph";
 import { layout } from "../layout";
 import { messages } from "../messages";
 import { resolve } from "../relations";
@@ -233,7 +233,7 @@ function pickBy(event: Event): void {
           v-for="(e, k) in unresolved"
           :key="k"
         >
-          {{ projectLabel(e.from) }} → <code>{{ e.target.kind === 'unresolved' ? e.target.written : '' }}</code> · {{ relationWord(e) }} · <span class="off">{{ t.unresolved }}</span>
+          {{ declarerLabel(e.from) }} → <code>{{ e.target.kind === 'unresolved' ? e.target.written : '' }}</code> · {{ relationWord(e) }} · <span class="off">{{ t.unresolved }}</span>
           <span class="help">{{ messages.project.unresolvedHelp }}</span>
         </li>
       </ul>

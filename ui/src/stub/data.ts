@@ -1,6 +1,7 @@
 // Stub answers for `task ui:stub` (vite --mode stub): the dashboard without
 // a cluster. Loaded by vite.config.ts only, never bundled into the app.
 // Typed against the generated client, so a contract change breaks vue-tsc here.
+import { weeboBricks, weeboProjects } from "./weebo";
 import type {
   BrickDetail,
   BrickPage,
@@ -132,14 +133,11 @@ export const home: HomeBlocks = {
 
 const fresh = { stale: false, updatedAt: NOW };
 
+// The platform's 61 bricks and the public projects (`weebo.ts`).
 export const bricks: BrickPage = {
   catalog: fresh,
   next: null,
-  items: [
-    { namespace: "catalog-public", name: "forgejo", title: "Forgejo", owner: "platform", sync: "Synced", health: "Healthy", link: "https://git.weebo.poc" },
-    { namespace: "catalog-public", name: "che", title: "Eclipse Che", owner: "platform", sync: "Synced", health: "Healthy", link: CHE },
-    { namespace: "catalog-public", name: "monitoring", title: "Monitoring", owner: "platform", sync: "OutOfSync", health: "Degraded", link: null },
-  ],
+  items: weeboBricks,
 };
 
 export function brick(name: string): BrickDetail | undefined {
@@ -160,7 +158,12 @@ export const projects: ProjectPage = {
       descriptorName: "WeeboDevImage",
       system: "weebo-dev",
       facets: [{ source: "argocd", name: "weebodevimage" }],
-      relations: [{ type: "dependsOn", kind: "resource", name: "forgejo" }, { type: "dependsOn", kind: "component", team: "mobile", name: "app-mobile" }],
+      relations: [
+        { type: "dependsOn", kind: "resource", name: "forgejo" },
+        { type: "dependsOn", kind: "component", name: "weebo-base" },
+        { type: "dependsOn", kind: "component", team: "batlehub", name: "batlehub" },
+        { type: "dependsOn", kind: "component", team: "mobile", name: "app-mobile" },
+      ],
     },
     {
       namespace: "team-weebo", name: "weebo-portail", title: "Weebo Portail", team: "weebo", forges: ["forgejo"], ready: true, reason: null, shared: false,
@@ -175,6 +178,7 @@ export const projects: ProjectPage = {
       namespace: "team-weebo", name: "dev-cli", title: "dev-cli", team: "weebo", forges: [], ready: false, reason: "OwnerNotConfirmed", shared: false,
       description: null, type: null, lifecycle: null, head: null, checks: [], build: { statuses: 1, failed: 1, pending: 0 },
     },
+    ...weeboProjects,
   ],
 };
 

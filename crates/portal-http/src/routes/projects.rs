@@ -131,7 +131,7 @@ pub enum RelationKindView {
 
 impl ProjectRelation {
     /// `None` for a value this portal does not know (a newer operator's).
-    fn of(r: &catalog_api::Relation) -> Option<Self> {
+    pub(crate) fn of(r: &catalog_api::Relation) -> Option<Self> {
         Some(Self {
             type_: match r.type_ {
                 RelationType::DependsOn => RelationTypeView::DependsOn,

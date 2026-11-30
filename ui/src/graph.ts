@@ -7,7 +7,7 @@ import { needsAttention } from "./bricks";
 import { buildMark, codeMark, deployMark, isMine, type Mark } from "./catalogue";
 import type { Brick, ProjectSummary } from "./client";
 import { messages } from "./messages";
-import { type Edge, declared } from "./relations";
+import { type Declarer, type Edge, declared, isBrick } from "./relations";
 import { brickHref, egoHref, graphHref, projectHref, type GraphBy } from "./route";
 
 /** Most nodes per column of the centred view (RFC 0015 decision 4). */
@@ -42,6 +42,16 @@ function projectNode(p: ProjectSummary): GraphNode {
 
 function brickNode(b: Brick): GraphNode {
   return { key: `b:${b.namespace}/${b.name}`, label: b.title, nature: "brick", state: needsAttention(b) ? "watch" : "ok", href: brickHref(b.namespace, b.name) };
+}
+
+/** Who declares an edge, as a node: a project, or a brick (RFC 0016). */
+function declarerNode(d: Declarer): GraphNode {
+  return isBrick(d) ? brickNode(d) : projectNode(d);
+}
+
+/** A declarer's name in words: a project as `projectLabel`, a brick by its title. */
+export function declarerLabel(d: Declarer): string {
+  return isBrick(d) ? d.title : projectLabel(d);
 }
 
 /** Where an edge leads, as a node; `undefined` for a reference that does not resolve. */
@@ -124,14 +134,16 @@ export function overview(projects: readonly ProjectSummary[], edges: readonly Ed
   }
   const counted = new Map<string, { from: number; to: number; count: number; declared: boolean }>();
   let unresolved = 0;
+  const brickNodeOf = (b: Brick): number => add({ ...brickNode(b), href: egoHref("brick", b.namespace, b.name), projects: 0, internal: 0, action: 0 });
   for (const e of edges) {
-    const from = add(groupNode(groupOf(e.from, by)));
+    // A brick that declares is its own node; a project, its group.
+    const from = isBrick(e.from) ? brickNodeOf(e.from) : add(groupNode(groupOf(e.from, by)));
     const t = targetNode(e);
     if (t === undefined) {
       unresolved += 1;
       continue;
     }
-    if (e.target.kind === "project" && groupOf(e.target.project, by) === groupOf(e.from, by)) {
+    if (!isBrick(e.from) && e.target.kind === "project" && groupOf(e.target.project, by) === groupOf(e.from, by)) {
       const n = nodes[from];
       if (n !== undefined) {
         n.internal += 1;
@@ -141,7 +153,9 @@ export function overview(projects: readonly ProjectSummary[], edges: readonly Ed
     const to =
       e.target.kind === "project"
         ? add(groupNode(groupOf(e.target.project, by)))
-        : add({ ...t, ...(e.target.kind === "brick" ? { href: egoHref("brick", e.target.brick.namespace, e.target.brick.name) } : {}), projects: 0, internal: 0, action: 0 });
+        : e.target.kind === "brick"
+          ? brickNodeOf(e.target.brick)
+          : add({ ...t, projects: 0, internal: 0, action: 0 });
     const key = `${String(from)}>${String(to)}>${String(declared(e))}`;
     const link = counted.get(key) ?? { from, to, count: 0, declared: declared(e) };
     link.count += 1;
@@ -195,9 +209,9 @@ export function ego(centre: Centre, edges: readonly Edge[], depth: 1 | 2): Ego {
       if (t === undefined) {
         continue;
       }
-      const from = projectNode(e.from);
+      const from = declarerNode(e.from);
       if (left.has(t.key) && !placed.has(from.key)) {
-        users.set(from.key, { ...from, href: egoOf(from, e.from) });
+        users.set(from.key, { ...from, href: egoOf(e.from) });
         pending.push({ from: from.key, to: t.key, declared: declared(e), edge: e });
       }
       if (right.has(from.key) && !placed.has(t.key)) {
@@ -218,20 +232,21 @@ export function ego(centre: Centre, edges: readonly Edge[], depth: 1 | 2): Ego {
     links.push(...pending.filter((k) => (drawn.has(k.from) || placed.has(k.from)) && (drawn.has(k.to) || placed.has(k.to))));
     columns.push({ side: "left", level, ...l }, { side: "right", level, ...r });
     left = new Set(l.nodes.map((n) => n.key));
-    right = new Set(r.nodes.filter((n) => n.nature === "project").map((n) => n.key));
+    // Projects and bricks declare what they use; a source does not.
+    right = new Set(r.nodes.filter((n) => n.nature === "project" || n.nature === "brick").map((n) => n.key));
   }
   const order = (x: Column): number => (x.side === "left" ? -x.level : x.level);
   return {
     centre: centreNode,
     columns: columns.sort((a, b) => order(a) - order(b)),
     links,
-    unresolved: centre.kind === "project" ? edges.filter((e) => e.from === centre.project && e.target.kind === "unresolved") : [],
+    unresolved: edges.filter((e) => e.from === (centre.kind === "project" ? centre.project : centre.brick) && e.target.kind === "unresolved"),
   };
 }
 
 /** A neighbour's link recentres on it. */
-function egoOf(n: GraphNode, p: ProjectSummary): string | undefined {
-  return n.nature === "project" ? egoHref("project", p.namespace, p.name) : undefined;
+function egoOf(d: Declarer): string {
+  return egoHref(isBrick(d) ? "brick" : "project", d.namespace, d.name);
 }
 
 function egoOfTarget(e: Edge): string | undefined {
@@ -246,12 +261,12 @@ function egoOfTarget(e: Edge): string | undefined {
 export function touchesCentre(e: Edge, centre: Centre): boolean {
   return centre.kind === "project"
     ? e.from === centre.project || (e.target.kind === "project" && e.target.project === centre.project)
-    : e.target.kind === "brick" && e.target.brick.namespace === centre.brick.namespace && e.target.brick.name === centre.brick.name;
+    : e.from === centre.brick || (e.target.kind === "brick" && e.target.brick.namespace === centre.brick.namespace && e.target.brick.name === centre.brick.name);
 }
 
 /** Whether an edge touches a group of the overview: its declarer, or a project it leads to. */
 export function touchesGroup(e: Edge, by: GraphBy, group: string): boolean {
-  return groupOf(e.from, by) === group || (e.target.kind === "project" && groupOf(e.target.project, by) === group);
+  return (!isBrick(e.from) && groupOf(e.from, by) === group) || (e.target.kind === "project" && groupOf(e.target.project, by) === group);
 }
 
 // --- Words ------------------------------------------------------------------
@@ -274,7 +289,7 @@ export const KIND: Record<State, "attention" | "stale" | "ok" | undefined> = { t
 export type Row = { edge: Edge; from: GraphNode; to: GraphNode | undefined };
 
 export function rowsOf(edges: readonly Edge[], keep: (e: Edge) => boolean = () => true): Row[] {
-  return edges.filter(keep).map((edge) => ({ edge, from: projectNode(edge.from), to: targetNode(edge) }));
+  return edges.filter(keep).map((edge) => ({ edge, from: declarerNode(edge.from), to: targetNode(edge) }));
 }
 
 /** The order of « État, urgents d'abord »: the target's state; an unresolved reference after what to watch. */

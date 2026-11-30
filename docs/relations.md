@@ -70,6 +70,22 @@ dans »).
 - Passer d'une vue à l'autre ne relit rien ; le focus va au contenu quand
   le centre change ou que le lien cliqué disparaît.
 
+## Relations des briques (RFC 0016 phase 1)
+
+- Une brique déclare ce qu'elle utilise par l'annotation
+  `catalog.weebo.io/depends-on` de son Application Argo CD :
+  `"dex, resource:traefik, component:weebo/weebodevimage"` (`resource` par
+  défaut, 32 au plus). L'opérateur la lit avec les droits qu'il a déjà et
+  l'écrit dans `Resource.spec.relations` ; les références écartées vont dans
+  `spec.relationWarnings` (la status de la brique est à la passe Build), et
+  la fiche de la brique les montre parmi ses avertissements.
+- `GET /api/v1/resources` rend `relations` par brique ; `relations.ts`
+  résout projets **et** briques comme déclarants. La fiche d'une brique a
+  « Utilise » / « Utilisé par » (`RelatedUses.vue`, partagé avec la fiche
+  d'un projet) et « Voir le graphe ».
+- Une référence `component:` d'une brique doit nommer sa team : une brique
+  n'en a pas.
+
 ## Compatibilité
 
 `RelationType`, `RelationKind` et `TechSource` ont une valeur `Unknown`

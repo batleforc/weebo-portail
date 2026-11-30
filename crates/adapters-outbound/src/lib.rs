@@ -181,6 +181,7 @@ impl ApplicationSource for ArgoApplications {
                     .and_then(serde_json::Value::as_str)
                     .map(str::to_owned),
                 labels: app.labels().clone(),
+                annotations: app.annotations().clone(),
                 sync: status_field(app, "sync"),
                 health: status_field(app, "health"),
             })

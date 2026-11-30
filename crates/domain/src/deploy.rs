@@ -152,6 +152,7 @@ mod tests {
             repo_urls: vec![repo.into()],
             project: None,
             labels: BTreeMap::new(),
+            annotations: Default::default(),
             sync: Some(sync.into()),
             health: Some(health.into()),
         }

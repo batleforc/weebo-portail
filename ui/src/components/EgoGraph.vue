@@ -6,7 +6,7 @@
 // text whether it is absent or unreadable, and no request (T3).
 import { computed } from "vue";
 import type { Brick, ProjectSummary } from "../client";
-import { type Centre, type GraphNode, ego, projectLabel, relationWord, rowsOf, stateWord, touchesCentre } from "../graph";
+import { type Centre, type GraphNode, ego, declarerLabel, relationWord, rowsOf, stateWord, touchesCentre } from "../graph";
 import { messages } from "../messages";
 import { resolve } from "../relations";
 import { navigate } from "../navigation";
@@ -272,7 +272,7 @@ function pickDepth(event: Event): void {
             v-for="(e, k) in view.unresolved"
             :key="k"
           >
-            {{ projectLabel(e.from) }} → <code>{{ e.target.kind === 'unresolved' ? e.target.written : '' }}</code> · {{ relationWord(e) }} · <span class="off">{{ t.unresolved }}</span>
+            {{ declarerLabel(e.from) }} → <code>{{ e.target.kind === 'unresolved' ? e.target.written : '' }}</code> · {{ relationWord(e) }} · <span class="off">{{ t.unresolved }}</span>
             <span class="help">{{ messages.project.unresolvedHelp }}</span>
           </li>
         </ul>

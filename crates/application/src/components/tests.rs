@@ -743,6 +743,7 @@ fn app(name: &str, namespace: &str, target: &str, health: &str) -> ApplicationVi
         repo_urls: Vec::new(),
         project: None,
         labels: [(catalog_api::LABEL_COMPONENT.to_owned(), target.to_owned())].into(),
+        annotations: Default::default(),
         sync: Some("OutOfSync".into()),
         health: Some(health.into()),
     }

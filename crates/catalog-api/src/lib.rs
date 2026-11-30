@@ -63,7 +63,22 @@ pub struct ResourceSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex(pattern = r"^https://"), length(max = 2048))]
     pub link: Option<String>,
+    /// RFC 0016: what the brick uses, from the `catalog.weebo.io/depends-on`
+    /// annotation of its Application, as written (resolved by the portal
+    /// against what the viewer reads).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 32))]
+    pub relations: Vec<Relation>,
+    /// The references of that annotation left out, each said. In the spec,
+    /// which this pass owns alone: the status is the Build pass's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 8), inner(length(max = 256)))]
+    pub relation_warnings: Vec<String>,
 }
+
+/// RFC 0016 §4.1: on an Argo CD Application, the bricks and projects it
+/// uses, `[<kind>:][<team>/]<name>, …` (`resource` by default).
+pub const ANNOTATION_DEPENDS_ON: &str = "catalog.weebo.io/depends-on";
 
 /// What the operator says of a brick beyond its spec (RFC 0008 §4.3): its
 /// warnings, `OwnerNotConfirmed` when the repository of a brick labelled

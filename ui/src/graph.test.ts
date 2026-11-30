@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Brick, ProjectSummary } from "./client";
-import { MAX_SIDE, ego, overview, projectState, rowAction, rowsOf, touchesGroup } from "./graph";
+import { MAX_SIDE, ego, overview, projectState, rowAction, rowsOf, touchesCentre, touchesGroup } from "./graph";
 import { resolve } from "./relations";
 
 const p = (name: string, team: string, over: Partial<ProjectSummary> = {}): ProjectSummary => ({
@@ -111,4 +111,28 @@ test("a row asks for something when its target does or does not resolve", () => 
     ["mobile/app-mobile", undefined, true],
   ]);
   expect(projectState(p("x", "weebo", { ready: false }))).toBe("refused");
+});
+
+test("RFC 0016: centred on a brick, the bricks it uses on the right, its users on the left; the overview draws a declaring brick as itself", () => {
+  const dex: Brick = { ...forgejo, name: "dex", title: "Dex" };
+  const che: Brick = { ...forgejo, name: "che", title: "Eclipse Che", relations: [{ type: "dependsOn", kind: "resource", name: "dex" }] };
+  const user = p("weebo-che-project", "weebo", { relations: [{ type: "dependsOn", kind: "resource", name: "che" }] });
+  const e = resolve([user], [dex, che]);
+  const v = ego({ kind: "brick", brick: che }, e, 2);
+  expect(v.columns.map((c) => [c.side, c.level, c.nodes.map((n) => [n.label, n.href])])).toEqual([
+    ["left", 2, []],
+    ["left", 1, [["weebo-che-project", "/graphe/team-weebo/weebo-che-project"]]],
+    ["right", 1, [["Dex", "/graphe/briques/catalog-public/dex"]]],
+    ["right", 2, []],
+  ]);
+  const o = overview([user], e, "team");
+  const name = (i: number): string => o.nodes[i]?.label ?? "";
+  expect(o.links.map((l) => [name(l.from), name(l.to), l.count])).toEqual([
+    ["weebo", "Eclipse Che", 1],
+    ["Eclipse Che", "Dex", 1],
+  ]);
+  expect(rowsOf(e, (x) => touchesCentre(x, { kind: "brick", brick: che })).map((r) => [r.from.label, r.to?.label])).toEqual([
+    ["weebo-che-project", "Eclipse Che"],
+    ["Eclipse Che", "Dex"],
+  ]);
 });

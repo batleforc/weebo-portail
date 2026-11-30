@@ -1510,6 +1510,13 @@
           "owner": {
             "type": "string"
           },
+          "relations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectRelation"
+            },
+            "description": "RFC 0016: what it uses, from its Application's annotation, as\nwritten; the browser resolves them like a project's."
+          },
           "sync": {
             "type": [
               "string",

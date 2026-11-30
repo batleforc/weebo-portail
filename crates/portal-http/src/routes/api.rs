@@ -70,6 +70,10 @@ pub struct Brick {
     pub health: Option<String>,
     /// `https://` only (threat T9).
     pub link: Option<String>,
+    /// RFC 0016: what it uses, from its Application's annotation, as
+    /// written; the browser resolves them like a project's.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub relations: Vec<crate::routes::projects::ProjectRelation>,
 }
 
 /// How fresh the catalog is: the index heartbeat (RFC 0007 §5.4).
@@ -119,6 +123,12 @@ impl From<&Resource> for Brick {
                 .as_deref()
                 .and_then(safe_link)
                 .map(str::to_owned),
+            relations: r
+                .spec
+                .relations
+                .iter()
+                .filter_map(crate::routes::projects::ProjectRelation::of)
+                .collect(),
         }
     }
 }
@@ -301,10 +311,12 @@ pub async fn get_resource(
     Ok(Json(BrickDetail {
         brick: Brick::from(&r),
         namespace,
+        // RFC 0016: the references of its annotation left out, with the rest.
         warnings: r
             .status
             .iter()
             .flat_map(|s| s.conditions.iter().map(|c| c.message.clone()))
+            .chain(r.spec.relation_warnings.iter().cloned())
             .collect(),
         global,
         build,
@@ -348,6 +360,37 @@ mod tests {
 
     use super::*;
 
+    /// RFC 0016: a brick's relations leave as written; a value this portal
+    /// does not know (a newer operator's) is left out, never a failure.
+    #[test]
+    fn a_bricks_relations_leave_as_written() {
+        let mut r = Resource::new(
+            "che",
+            ResourceSpec {
+                source: Source::Argocd,
+                title: "che".into(),
+                owner: "weebo_moderator".into(),
+                sync: None,
+                health: None,
+                link: None,
+                relations: Vec::new(),
+                relation_warnings: Vec::new(),
+            },
+        );
+        let json = serde_json::to_value(Brick::from(&r)).unwrap();
+        assert!(json.get("relations").is_none());
+        r.spec.relations = serde_json::from_value(serde_json::json!([
+            {"type": "DependsOn", "kind": "Resource", "name": "dex"},
+            {"type": "DependsOn", "kind": "System", "name": "x"}
+        ]))
+        .unwrap();
+        let json = serde_json::to_value(Brick::from(&r)).unwrap();
+        assert_eq!(
+            json["relations"],
+            serde_json::json!([{"type": "dependsOn", "kind": "resource", "name": "dex"}])
+        );
+    }
+
     /// T9: whatever reached the object, the API only hands out https links.
     #[test]
     fn a_non_https_link_never_leaves_the_api() {
@@ -360,6 +403,8 @@ mod tests {
                 sync: None,
                 health: None,
                 link: Some("javascript:alert(1)".into()),
+                relations: Vec::new(),
+                relation_warnings: Vec::new(),
             },
         );
         assert_eq!(Brick::from(&r).link, None);
