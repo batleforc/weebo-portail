@@ -48,6 +48,15 @@ tasks:
     cmds:
       - mise exec -- cargo run -q -p crdgen -- --out deploy/crd --out deploy/charts/weebo-portail/crds
 
+  crds:vendor:
+    desc: "Copy weebo-forgejo's ForgejoOrganization and ForgejoRepository CRDs into crates/domain/tests/fixtures/crds (WEEBO_FORGEJO_DIR, default ../weebo-si-operator/weebo-forgejo); the drift test compares them when that checkout exists"
+    vars:
+      SRC: '{{.WEEBO_FORGEJO_DIR | default (print .ROOT_DIR "/../weebo-si-operator/weebo-forgejo")}}'
+    cmds:
+      - cp "{{.SRC}}/deploy/crd/forgejoorganization.yaml" crates/domain/tests/fixtures/crds/forgejoorganizations.forgejo.weebo.io.yaml
+      - cp "{{.SRC}}/deploy/crd/forgejorepository.yaml" crates/domain/tests/fixtures/crds/forgejorepositories.forgejo.weebo.io.yaml
+      - git -C "{{.SRC}}" describe --tags --always
+
   audit:rust:
     desc: "RUSTSEC advisories of Cargo.lock (cargo audit, no suppression)"
     cmds:

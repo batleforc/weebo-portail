@@ -21,8 +21,8 @@ use serde_json::Value;
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 /// `(vendored copy, its source in this repository)`. `ForgejoOrganization`
-/// is weebo-forgejo's `deploy/crd/forgejoorganization.yaml` (copied at
-/// `5f9b486`, unchanged since): another repository, no drift test here.
+/// and `ForgejoRepository` come from weebo-forgejo: see
+/// [`FROM_WEEBO_FORGEJO`].
 const VENDORED: &[(&str, Option<&str>)] = &[
     (
         "crates/domain/tests/fixtures/crds/components.catalog.weebo.io.yaml",
@@ -100,6 +100,40 @@ fn vendored_crds_have_not_drifted() {
             read(copy),
             read(source),
             "{copy} is stale: copy {source} again"
+        );
+    }
+}
+
+/// `(vendored copy, its path in weebo-forgejo)`, refreshed by
+/// `task crds:vendor` (identical to weebo-forgejo v0.12.1).
+const FROM_WEEBO_FORGEJO: &[(&str, &str)] = &[
+    (
+        "crates/domain/tests/fixtures/crds/forgejoorganizations.forgejo.weebo.io.yaml",
+        "deploy/crd/forgejoorganization.yaml",
+    ),
+    (
+        "crates/domain/tests/fixtures/crds/forgejorepositories.forgejo.weebo.io.yaml",
+        "deploy/crd/forgejorepository.yaml",
+    ),
+];
+
+/// The copies match a checkout of weebo-forgejo when one is found
+/// (`WEEBO_FORGEJO_DIR`, else `../weebo-si-operator/weebo-forgejo` beside
+/// this repository). Without one, as in CI, there is nothing to compare:
+/// it says so and passes.
+#[test]
+fn crds_vendored_from_weebo_forgejo_have_not_drifted() {
+    let dir = std::env::var("WEEBO_FORGEJO_DIR")
+        .unwrap_or_else(|_| format!("{ROOT}/../weebo-si-operator/weebo-forgejo"));
+    if !std::path::Path::new(&dir).join("deploy/crd").is_dir() {
+        eprintln!("no weebo-forgejo checkout at {dir}: drift not checked");
+        return;
+    }
+    for (copy, source) in FROM_WEEBO_FORGEJO {
+        let upstream = std::fs::read_to_string(format!("{dir}/{source}")).unwrap();
+        assert!(
+            read(copy) == upstream,
+            "{copy} differs from weebo-forgejo's {source}: `task crds:vendor`, then check the offers"
         );
     }
 }
