@@ -11,6 +11,7 @@ use anyhow::bail;
 use catalog_adapters_outbound::alerts::{Auth, HttpAlertSource};
 use catalog_application::components::AlertsSettings;
 use catalog_domain::alerts::{AttachRule, MAX_SOURCES, SourceKind, source_id_ok, source_url_ok};
+use catalog_domain::interfaces::host;
 use serde::Deserialize;
 
 use super::Config;
@@ -112,10 +113,11 @@ pub(super) fn feature(config: &Config) -> anyhow::Result<Option<&AlertsFeature>>
         {
             bail!("{at}.webhook_auth: hmac or bearer");
         }
-        if s.namespaces.as_ref().is_some_and(Vec::is_empty)
-            || s.link_hosts.iter().any(|h| h.trim().is_empty())
-        {
+        if s.namespaces.as_ref().is_some_and(Vec::is_empty) {
             bail!("{at}.namespaces: omit it or name one namespace");
+        }
+        if let Some(h) = s.link_hosts.iter().find(|h| !host(h)) {
+            bail!("{at}.link_hosts: {h:?} is not a host name (no scheme, port, path nor @)");
         }
         if needs_token(kind) && s.token_file.is_none() {
             bail!("{at}.token_file: required for {}", s.kind);
@@ -310,6 +312,20 @@ link_hosts = ["alertmanager.weebo.poc"]
             error(&format!("{AM}namespaces = []\n")),
             "features.alerts.sources[am].namespaces: omit it or name one namespace"
         );
+        // An empty entry, or a URL where a host name is due, names `link_hosts`.
+        for bad in [
+            "",
+            "https://alertmanager.weebo.poc",
+            "am.weebo.poc:443",
+            "x@am.weebo.poc",
+        ] {
+            assert_eq!(
+                error(&AM.replace("\"alertmanager.weebo.poc\"]", &format!("{bad:?}]"))),
+                format!(
+                    "features.alerts.sources[am].link_hosts: {bad:?} is not a host name (no scheme, port, path nor @)"
+                )
+            );
+        }
         assert_eq!(
             error(&AM.replace("token_file = \"/run/secrets/alerts/am\"\n", "")),
             "features.alerts.sources[am].token_file: required for alertmanager"

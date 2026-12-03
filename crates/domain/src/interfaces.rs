@@ -395,8 +395,9 @@ pub struct RouteView {
     pub hosts: Vec<String>,
 }
 
-/// A lower-case host name: labels of 1 to 63, 253 at most, no wildcard.
-fn host(s: &str) -> bool {
+/// A host name: labels of 1 to 63 (letters, digits, `-`), 253 at most, no
+/// wildcard, no scheme, port, path nor `@`. Shared with RFC 0019 `link_hosts`.
+pub fn host(s: &str) -> bool {
     s.len() <= 253
         && s.split('.').all(|l| {
             !l.is_empty()
