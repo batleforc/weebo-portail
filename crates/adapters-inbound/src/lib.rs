@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use catalog_api::Source;
 use catalog_application::alerts::{AlertSource, read_all};
 use catalog_application::components::{
     ComponentPass, ComponentStore, Forge, MirrorSource, ObjectSource, ObjectsRead, RouteSource,
@@ -26,6 +27,7 @@ pub const COMPONENT: &str = "catalog-pass";
 /// `weebo_catalog_selfservice_offers{state}` (RFC 0010 §10.1). No-ops until
 /// the kit's telemetry installs a provider (`WEEBO_METRICS_ADDR` or OTLP).
 struct PassMetrics {
+    source_up: Gauge<u64>,
     alert_up: Gauge<u64>,
     alerts_firing: Gauge<u64>,
     alerts_unmatched: Gauge<u64>,
@@ -39,6 +41,13 @@ impl PassMetrics {
     fn new() -> Self {
         let meter = opentelemetry::global::meter("catalog-operator");
         Self {
+            // RFC 0007 §10.1 `catalog_source_up` and `catalog_forge_up` in
+            // one: `source` is a beat of the configuration (a forge's id,
+            // argocd, a brick source, longhorn, self-service, alerts:<id>).
+            source_up: meter
+                .u64_gauge("weebo_catalog_source_up")
+                .with_description("1 when the source answered this pass")
+                .build(),
             // RFC 0019 §10.1: `source` is a configured id, 8 at most.
             alert_up: meter
                 .u64_gauge("weebo_catalog_alert_source_up")
@@ -258,6 +267,11 @@ pub async fn run<A, C, S, F, M, E, U, O, R, P, G, L>(
             beats.push(catalog_application::self_service::BEAT.to_owned());
         }
         let report = pass.run_listed(now, &beats, apps).await;
+        for (source, up) in sources_up(pass.configured_beats(), &beats, report.source_ok) {
+            metrics
+                .source_up
+                .record(u64::from(up), &[KeyValue::new("source", source)]);
+        }
         // The whole tick: the one an alert on a late catalog watches.
         metrics.record("catalog", report.source_ok && report.index_written, started);
         for error in &report.errors {
@@ -274,6 +288,45 @@ pub async fn run<A, C, S, F, M, E, U, O, R, P, G, L>(
             index_written = report.index_written,
             errors = report.errors.len(),
             "catalog pass done"
+        );
+    }
+}
+
+/// Each configured source and whether it answered this pass: in `beats`,
+/// or `argocd` when the Applications were read.
+fn sources_up<'a>(
+    configured: impl Iterator<Item = &'a String>,
+    beats: &[String],
+    argocd_ok: bool,
+) -> Vec<(String, bool)> {
+    configured
+        .map(|s| {
+            let up = beats.contains(s) || (s == Source::Argocd.as_str() && argocd_ok);
+            (s.clone(), up)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod source_up_tests {
+    use super::sources_up;
+
+    #[test]
+    fn a_source_is_up_when_it_beat_this_pass() {
+        let configured = ["argocd", "forgejo", "github", "longhorn"].map(String::from);
+        let beats = ["forgejo".to_owned()];
+        assert_eq!(
+            sources_up(configured.iter(), &beats, true),
+            [
+                ("argocd".to_owned(), true),
+                ("forgejo".to_owned(), true),
+                ("github".to_owned(), false),
+                ("longhorn".to_owned(), false),
+            ]
+        );
+        assert!(
+            !sources_up(configured.iter(), &[], false)[0].1,
+            "argocd unread"
         );
     }
 }

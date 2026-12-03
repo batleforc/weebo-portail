@@ -87,6 +87,11 @@ impl<A: ApplicationSource, C: CatalogStore> CatalogPass<A, C> {
         self
     }
 
+    /// The beats this configuration writes (empty before [`Self::with_beats`]).
+    pub fn configured_beats(&self) -> impl Iterator<Item = &String> {
+        self.beats.iter().flatten()
+    }
+
     /// One pass: the Applications become bricks, bricks whose Application is
     /// gone (or moved between public and unclaimed) are deleted, then the
     /// index is written with this source's beat, and the beats of the
