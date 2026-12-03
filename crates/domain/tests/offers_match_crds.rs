@@ -3,6 +3,8 @@
 //! CRD's schema, with a compatible type, and covers the CRD's required
 //! fields on the way. The CRDs are vendored copies under
 //! `tests/fixtures/crds/`, each checked against its source (drift).
+//! RFC 0012 §4.3, §14: every path we ship (the chart's test values) names
+//! offers we ship, and sets only fields those offers have.
 
 #![expect(
     clippy::unwrap_used,
@@ -12,6 +14,7 @@
 )]
 
 use catalog_api::self_service::{FieldType, SelfServiceOfferSpec};
+use catalog_domain::paths::{PathSpec, check_path};
 use catalog_domain::self_service::check_offer;
 use serde_json::Value;
 
@@ -190,4 +193,48 @@ fn the_gate_refuses_a_broken_offer() {
         required.contains(&"locations") && required.contains(&"slug"),
         "{required:?}"
     );
+}
+
+/// The paths of the chart's test values (the one of values.yaml's comment).
+fn paths() -> Vec<PathSpec> {
+    let values: Value =
+        serde_saphyr::from_str(&read("deploy/charts/weebo-portail/tests/values-paths.yaml"))
+            .unwrap();
+    serde_json::from_value(values["selfService"]["paths"].clone()).unwrap()
+}
+
+/// What a path sets that its offers do not have: an unknown offer, or a
+/// value on a field path the offer does not declare (the render would
+/// refuse it `invalid_field`, RFC 0012 §4.3).
+fn misses(path: &PathSpec, offers: &[SelfServiceOfferSpec]) -> Vec<String> {
+    let mut out = Vec::new();
+    for step in &path.steps {
+        let Some(offer) = offers.iter().find(|o| o.id == step.offer) else {
+            out.push(format!("{}: no offer {}", path.id, step.offer));
+            continue;
+        };
+        for key in step.values.keys() {
+            if !offer.fields.iter().any(|f| f.path == *key) {
+                out.push(format!("{}: {} has no field {key}", path.id, offer.id));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn every_shipped_path_matches_its_offers() {
+    let (paths, offers) = (paths(), offers());
+    assert!(!paths.is_empty(), "the test values ship nouveau-projet");
+    for p in &paths {
+        check_path(p).unwrap();
+        assert_eq!(misses(p, &offers), Vec::<String>::new());
+    }
+    // The gate can fail: a field the offer lacks, an offer that is not shipped.
+    let mut broken = paths[0].clone();
+    broken.steps[0]
+        .values
+        .insert("spec.nope".into(), "{name}".into());
+    broken.steps[1].offer = "nope".into();
+    assert_eq!(misses(&broken, &offers).len(), 2);
 }
