@@ -1,0 +1,22 @@
+# The portal's own descriptor (RFC 0007 §4.1), with its relations
+# (RFC 0014 §6.P.0): read once weebo-portail is declared by team weebo.
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: weebo-portail
+  description: Portail de la plateforme Weebo et son opérateur de catalogue.
+  links:
+    - url: https://github.com/batleforc/weebo-portail
+      title: Repo
+      icon: github
+spec:
+  type: service
+  lifecycle: experimental
+  owner: weebo
+  system: weebo-dev
+  # Bricks of the platform, by their Argo CD Application (RFC 0014 §4.1).
+  dependsOn:
+    - resource:auth
+    - resource:forgejo
+  providesApis:
+    - portal-api

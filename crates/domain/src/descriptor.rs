@@ -435,6 +435,13 @@ mod tests {
         assert_eq!(p.hints.eol, [("rust".to_owned(), "1.84".to_owned())]);
         let p = parse(WEEBO4.as_bytes()).unwrap();
         assert_eq!(p.descriptor.unwrap().links.len(), 6);
+        // This repository's own (RFC 0014 §6.P.0): its three relations kept.
+        let p = parse(include_bytes!("../../../catalog-info.yaml")).unwrap();
+        assert_eq!(p.owner.as_deref(), Some("weebo"));
+        assert_eq!(
+            (p.hints.relations.len(), p.hints.relations_declared),
+            (3, 3)
+        );
     }
 
     /// RFC 0007 §4.2: the two annotations name other locations; anything
