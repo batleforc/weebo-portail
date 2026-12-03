@@ -21,6 +21,7 @@ mention `(admin)`.
 | 0.2 | `kubectl -n portal get lease catalog-operator -o jsonpath='{.spec.holderIdentity}'` (admin) | le nom du pod de l'opérateur ; `weebo_catalog_leader` vaut 1 sur `/metrics` |
 | 0.3 | `kubectl -n portal scale deploy catalog-operator --replicas=2` (admin), attendre 1 min, journaux du second pod | « waiting for the leader lease », aucune passe ; revenir à 1 réplique |
 | 0.4 | `curl -s <pod opérateur>:9090/metrics \| grep weebo_catalog_source_up` | une ligne par source configurée, à 1 |
+| 0.4b | même `curl`, sur l'opérateur puis sur le portail, après une connexion et un « Vérifier le clone » | `weebo_catalog_components{ready="true"}` = le nombre de `Component` prêts ; `weebo_catalog_grants` > 0 ; `weebo_catalog_checks` ; `weebo_portal_logins_total{result="success"}`, `weebo_portal_kube_requests_total`, `weebo_portal_log_reads_total`, `weebo_portal_diagnostics_total` ; aucun nom de personne, de team ou de projet dans les étiquettes |
 | 0.5 | weebo-forgejo : ses deux exceptions d'audit expirent le **2026-12-05** (RUSTSEC-2026-0620, CVE-2026-137898) | décider : version corrigée, ou nouvelle date datée et justifiée |
 
 ## RFC 0007 — portail et catalogue
@@ -85,7 +86,7 @@ Sondes « à confirmer » (§15), avant les observations :
 | --- | --- | --- |
 | Che | ouvrir le lien d'un workspace arrêté | le préfixe `/dashboard/` de Che est le bon |
 | Longhorn | `kubectl get volumes.longhorn.io -A` (admin) | servi en `v1beta2` (sinon « inconnu ») |
-| 1 | nombre de workspaces de l'accueil | = `kubectl get dw -n dev-ws-<moi>` |
+| 1 | nombre de workspaces de l'accueil | = `kubectl get dw -n dev-ws-<moi>` ; sous chaque nom, « dépôt : » suivi de l'adresse que clone le workspace, sans identifiant ni lien |
 | 2 | un workspace en `FailedMount` | `volume-mount-failed` et le message brut |
 | 3 | remplir un volume, redémarrer, « Vérifier le clone » | `clone-volume-full` ; l'audit montre `get pods/log` au nom de la personne ; **garder le vrai log** comme fixture et graine de fuzz |
 | 4 | même volume avant l'échec | `workspace-volume` « à surveiller » |
@@ -150,6 +151,7 @@ Puis écrire le §18 de la RFC 0011.
 | 4 | `mobile` | aucune ligne ni compte pour un projet de `weebo` |
 | 5 | `/projets` et `/briques` | la bonne facette |
 | 6 | sur une fiche, la cellule Déploiement | saute à sa section ; le fil d'Ariane reste collé |
+| thème | « Thème » dans l'en-tête : Sombre, recharger, puis Système et changer le thème du poste | Sombre tient au rechargement sans éclair clair ; en Système, la page suit le poste sans recharger ; Échap rend le focus au bouton |
 | lecteur | Orca sur la liste et une fiche | compte inconnu et « non jugé » dits ; région `status` du filtre annoncée |
 
 ## RFC 0014 — relations et graphe

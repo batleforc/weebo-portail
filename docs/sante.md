@@ -89,7 +89,8 @@ flowchart LR
 - **Le namespace d'une team est `team-<nom>`** (convention de
   `catalog-teams` dans weebo-si) : la route `todo` ne lit pas l'index pour
   le retrouver.
-- **Pas de métrique `catalog_checks`** (§10.1), comme les métriques du lot 1.
+- **`weebo_catalog_checks{check,value}`** (§10.1) depuis le 2026-12-03 :
+  les contrôles du `Component` seulement, jamais ceux du Build.
 - **L'heure de lecture** : la fiche n'affiche
   pas encore la date de lecture de la forge ; la page « à faire » montre
   le battement de l'index en pied de page.

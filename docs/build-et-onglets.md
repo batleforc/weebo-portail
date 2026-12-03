@@ -160,7 +160,7 @@ Réponses enregistrées : `crates/testkit/fixtures/forgejo/statuses.json`,
 - **Bloc 3 absent** quand aucun `CatalogBuild` n'est lisible, faute de
   savoir côté portail si la source est allumée. Les projets partagés par nom
   n'entrent pas dans « mes projets » ; l'adresse du dépôt d'un workspace
-  n'est pas encore affichée dans le bloc 1.
+  s'affiche en texte dans le bloc 1 depuis le 2026-12-03.
 - **`[catalog] platform_namespace` côté portail** : la RFC ne donne au
   portail aucune configuration nouvelle, mais il doit savoir où lire le
   Build d'une brique globale.

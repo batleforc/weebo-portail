@@ -75,8 +75,11 @@ La phase 4 ne cite aucune observation de §6.P.
   groupe, kind, pluriel, noms courts, `v1alpha1`, sous-ressource `status`,
   `status.conditions` typé comme en amont, clés requises de `spec`
   gardées ; le reste de `spec` non vérifié, pas de colonnes d'affichage.
-- **Pas de colonne `angos` dans la liste des projets** (maquette §4.5) :
-  seule la fiche montre les briques.
+- **Pas de colonne `angos` dans la liste des projets** (maquette §4.5 de
+  la RFC 0007) : la liste a été redessinée par la RFC 0013 (maquettes
+  validées le 2026-11-30), dont la colonne Déploiement porte le contrôle
+  `objects`, donc l'état angos ; une colonne par brique n'y revient pas.
+  La fiche montre les briques.
 - **Pas de lien** vers angos, BatleHub ou Authentik dans la facette : aucune
   URL d'interface n'est configurée pour ces briques.
 - Ces CR ne deviennent pas des `Resource` : la RFC n'en fait que des

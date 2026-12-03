@@ -116,11 +116,19 @@ démarrage), les tests du portail fournissent un `ClientSource` déjà usurpé.
   `Recreate` : une seconde réplique attendrait sans écrire.
 - **Une `Application` qui déploie un projet connu** reste un `Resource` :
   les projets arrivent au lot 2.
-- **Métriques `catalog_*` et `portal_*`** (§10.1) : pas encore exposées.
-  Les logs du portail nomment le gabarit de route, jamais le chemin.
+- **Métriques `catalog_*` et `portal_*`** (§10.1) : exposées depuis le
+  2026-12-03 (`docs/metriques.md`), `catalog_source_up` et
+  `catalog_forge_up` en une seule série ; reste
+  `catalog_forge_requests_total`. Les logs du portail nomment le gabarit
+  de route, jamais le chemin.
 - **Pas de cache par session** (§6.3) et un client Kubernetes par requête
   (`shortcut:` dans `relay.rs`).
-- **Thème** : suit le système (`prefers-color-scheme`), sans sélecteur.
+- **Thème** (depuis le 2026-12-03) : sélecteur Système / Clair / Sombre
+  dans l'en-tête (`ThemeMenu.vue`), règle « Stored Preference » du système
+  de design : la préférence est gardée dans le navigateur, jamais sa
+  valeur résolue, et `public/theme.js` la pose sur `<html>` avant le
+  premier affichage (un fichier et non un script en ligne : la CSP est
+  `script-src 'self'`).
 - **Client HeyApi** : les fichiers générés portent `// @ts-nocheck`
   (option `output.header`), car le runtime axios de HeyApi 0.99 ne compile
   pas sous `exactOptionalPropertyTypes`. Notre code garde l'option, et

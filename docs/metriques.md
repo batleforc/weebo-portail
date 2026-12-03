@@ -23,6 +23,19 @@ collecteur ; chaque pair n'atteint que ce port.
 | `weebo_portal_http_request_duration_seconds` | `route` | sa durée |
 | `weebo_portal_selfservice_pull_requests_total` | `target`, `outcome` | une demande du self-service revenue de Forgejo (RFC 0012) : `target` est l'identifiant de l'offre ou du parcours, `outcome` l'issue (`ok`, `already`, `exists`, `denied`, `forge_down`…) |
 | `weebo_catalog_component_ready_delay_seconds` | aucune | du `creationTimestamp` d'un `Component` à la passe qui le confirme pour la première fois (son descripteur lu) |
+| `weebo_catalog_components` | `ready` | projets déclarés, `true` ou `false` (RFC 0007 §10.1) ; non mis à jour quand la liste des `Component` échoue |
+| `weebo_catalog_grants` | aucune | `RoleBinding` que l'opérateur tient dans les namespaces de team (lecteurs, partages, onglets) ; non mis à jour quand les droits restent inchangés (liste des utilisateurs ou des teams en échec) |
+| `weebo_catalog_checks` | `check`, `value` | projets par contrôle du `Component` et valeur (`todo`, `watch`, `unknown`, `ok`) (RFC 0008 §10.1) ; un contrôle disparu de tous les projets retombe à 0 |
+| `weebo_catalog_eol_up` | aucune | 1 quand la dernière lecture de la source de fin de vie a répondu (RFC 0008 §10.1) ; absente tant que rien n'a été lu |
+| `weebo_catalog_eol_last_sync_seconds` | aucune | heure Unix de la dernière réponse de cette source : son âge, `time() - …`, tient lieu de battement |
+| `weebo_portal_logins_total` | `result` | un retour de connexion (RFC 0007 §10.1) : `success`, `denied` (refusé par la personne chez Dex), `invalid` (sans code, état ou cookie, ou session trop grosse), `refused` (jeton refusé), `error` (Dex n'a pas répondu à l'échange) |
+| `weebo_portal_kube_requests_total` | `verb`, `status` | une requête à l'apiserver au nom de la personne : `verb` vaut `get`, `list`, `create` ; `status` est le code HTTP, ou `error` sans réponse |
+| `weebo_portal_log_reads_total` | `status` | un « Vérifier le clone » passé le limiteur (RFC 0009 §10.1) : `read`, `refused`, `gone`, `no_clone`, `not_found`, `error` |
+| `weebo_portal_diagnostics_total` | `diagnostic` | un log de clone lu, par diagnostic reconnu, ou `none` : ce qui ne se reconnaît pas encore |
+
+Toutes les étiquettes sont des ensembles fermés écrits dans le code : ni
+personne, ni team, ni projet, ni workspace. `check` est un nom de contrôle
+de l'opérateur (`argocd`, `runtime-eol`…), jamais celui d'un statut de CI.
 
 `route` est le gabarit de la route (`/api/v1/components/{namespace}/{name}`),
 ou `static` : jamais le chemin ni la requête (menace T16), donc ni nom de
@@ -86,13 +99,25 @@ avant de les poser, rien n'a été essayé sur le cluster.
 | Passe en échec | `increase(weebo_catalog_pass_total{result="error"}[30m]) > 2` | une forge, Argo CD ou Longhorn ne répond plus |
 | Connexion cassée | `sum(rate(weebo_portal_http_requests_total{route="/auth/callback",status=~"5.."}[10m])) > 0` | Dex refuse l'échange. Le retour de Forgejo (`/auth/forgejo/callback`) répond toujours `303` : il ne se voit pas ici, mais à la ligne suivante |
 | Identifiants OAuth2 de Forgejo refusés | `sum(increase(weebo_portal_selfservice_pull_requests_total{outcome="invalid_client"}[15m])) > 0` | avertissement (RFC 0010 §10.1) : l'application OAuth2 du portail a été supprimée ou son secret changé ; toute demande échoue jusqu'à ce qu'elle soit recréée (`docs/self-service.md`) |
+| Dex en panne | `sum(increase(weebo_portal_logins_total{result="error"}[15m])) > 0` | RFC 0007 §10.2 : aucune nouvelle session tant que Dex ne répond pas |
+| Apiserver injoignable | `sum(rate(weebo_portal_kube_requests_total{status="error"}[10m])) > 0` | le portail n'affiche plus rien : il n'a pas de copie |
+| Fin de vie trop vieille | `time() - weebo_catalog_eol_last_sync_seconds > 7 * 86400` | au-delà d'`eol_max_age` (7 jours par défaut), `runtime-eol` vaut « inconnu » partout |
 | Portail en erreur | `sum(rate(weebo_portal_http_requests_total{status=~"5.."}[10m])) / sum(rate(weebo_portal_http_requests_total[10m])) > 0.05` | l'apiserver ou le relais ne répond plus |
 
 ## Non couvert
 
-- Aucune métrique par appel de forge (weebo-forgejo en a : `metered.rs`).
-- Les compteurs de passes de l'opérateur ne sont pas vérifiés par un test ;
-  le délai de confirmation l'est dans `application`
-  (`the_first_confirmation_reports_its_delay_once`), pas son export.
+- Aucune métrique par appel de forge (weebo-forgejo en a : `metered.rs`) :
+  ni `catalog_forge_requests_total` (RFC 0007), ni
+  `catalog_file_errors_total`, ni `catalog_status_writes_total` (RFC 0008),
+  ni `catalog_workspace_usage_last_sync_seconds` (RFC 0009).
+- Les séries de l'opérateur ne sont pas vérifiées à l'export ; ce qu'elles
+  comptent l'est dans `application` (`the_first_confirmation_reports_its_delay_once`,
+  `shares_follow_the_declaration_and_survive_a_failed_listing`,
+  `the_argocd_check_follows_the_applications_of_confirmed_projects`,
+  `a_cut_source_keeps_its_last_answer_until_max_age`). Celles du portail
+  le sont dans `portal-http/tests/metrics.rs`.
+- `verb` de `weebo_portal_kube_requests_total` se déduit de la méthode et
+  de `limit=` (toute liste du relais en pose un) : un raccourci noté
+  `shortcut:` dans `relay.rs`.
 - Le journal du portail n'est en JSON qu'avec `LOG_FORMAT=json` (le chart
   le pose) ; hors chart, il est en texte.

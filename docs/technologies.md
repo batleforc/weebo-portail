@@ -144,11 +144,14 @@ Fuzz : `task fuzz TARGET=mise_toml|mise_lock|containerfile|eol`.
 - **L'annotation ne nomme que des produits de la table** : un nom choisi
   par un contributeur ne part jamais vers la source (RFC §9).
 - **Fin de vie sans date** : « à surveiller », jamais « à faire ».
-- **Pas de métriques** `catalog_eol_up`, `catalog_file_errors_total`
-  (reportées comme les autres `catalog_*`) ; les échecs vont dans les
+- **Métriques** `weebo_catalog_eol_up` et
+  `weebo_catalog_eol_last_sync_seconds` depuis le 2026-12-03 ; pas encore
+  de `catalog_file_errors_total` : les échecs de lecture vont dans les
   erreurs de la passe (journal).
 - **Pas de battement** `endoflife` dans `catalog-index` : une source de fin
-  de vie muette ne doit pas faire passer tout le catalogue pour périmé.
+  de vie muette ne doit pas faire passer tout le catalogue pour périmé. La
+  RFC n'en demande pas (§6.6 ne date que les forges) ; son âge se lit dans
+  `weebo_catalog_eol_last_sync_seconds` (RFC §10.1).
 - **`show_eol`** est une configuration du portail, que la RFC ne prévoit pas
   (« le portail n'a aucune configuration nouvelle ») : c'est le garde de la
   licence.

@@ -124,10 +124,16 @@ identités par utilisateur sont usurpées **dans testkit seulement**.
 - **Rattachement d'un événement** par le nom de l'objet (`<devworkspaceId>`
   ou `<devworkspaceId>-…`) : la RFC ne dit pas comment un événement du
   namespace est attribué à un workspace.
-- **Pas de métrique** `portal_diagnostics_total` (§10.1), comme les
-  métriques des lots précédents.
+- **Métriques** `weebo_portal_diagnostics_total{diagnostic}` et
+  `weebo_portal_log_reads_total{status}` (§10.1) depuis le 2026-12-03 :
+  elles comptent « Vérifier le clone » ; un diagnostic tiré du message ou
+  des événements d'un workspace n'est pas compté.
 - **Adresse du dépôt d'un workspace** (« un workspace sur un dépôt que je
-  ne peux pas lire ») : sert au bloc « À faire sur mes projets », lot 7.
+  ne peux pas lire ») : sert au bloc « À faire sur mes projets », lot 7, et
+  s'affiche en texte sous le nom du workspace dans « Mes workspaces »
+  (`Workspace.repos`, `host/owner/repo`, sans identifiants) depuis le
+  2026-12-03. Jamais un lien, même vers un projet lisible : rien ne relie
+  encore un workspace à une fiche (RFC 0013 §18).
 
 ## Hypothèses prises (faits « à confirmer »)
 

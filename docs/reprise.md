@@ -30,6 +30,19 @@ Spectral (`task openapi:lint`), alerte `invalid_client` écrite, tests T2
 et `every_shipped_path_matches_its_offers`, `catalog-info.yaml` de ce
 dépôt.
 
+Seconde passe du même jour : les métriques §10.1 des RFC 0007 à 0009
+(`components`, `grants`, `checks`, `eol_up`, `eol_last_sync_seconds`,
+`logins`, `kube_requests`, `log_reads`, `diagnostics` ;
+`docs/metriques.md`), le sélecteur de thème (Système / Clair / Sombre), le
+dépôt d'un workspace dans « Mes workspaces », et le test de dérive des CRD
+de weebo-forgejo (`crds_vendored_from_weebo_forgejo_have_not_drifted`,
+`task crds:vendor` ; il ne compare que là où un clone de weebo-forgejo
+existe, jamais en CI). Écartés, avec leur raison dans les pages de lot :
+la colonne `angos` (remplacée par la colonne Déploiement de la RFC 0013) et
+un battement `endoflife` dans l'index (décision de `docs/technologies.md`).
+Reste non émis : `catalog_forge_requests_total`, `catalog_file_errors_total`,
+`catalog_status_writes_total`, `catalog_workspace_usage_last_sync_seconds`.
+
 1. **Publier le brouillon de release v0.4.0** sur GitHub (images et chart
    sont déjà sur `ghcr.io` ; `docs/release.md`).
 2. **Fusionner `feat/portal-paths` de weebo-si dans `develop`** : c'est la phase 3 de la RFC 0012 (chart 0.4.0, parcours
