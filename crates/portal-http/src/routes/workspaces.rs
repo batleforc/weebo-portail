@@ -12,6 +12,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use catalog_api::SOURCE_LONGHORN;
 use catalog_api::clone_log::{CLONE_CONTAINER, WORKSPACE_ID_LABEL};
+use futures::StreamExt;
 use jiff::{SignedDuration, Timestamp};
 use k8s_openapi::api::core::v1::Event;
 use kube::ResourceExt;
@@ -433,6 +434,8 @@ pub struct HomeAlert {
 const ALERT_READS: usize = 100;
 /// Most alert lines of the block.
 const ALERT_LINES: usize = 50;
+/// Alert lists read at once.
+const ALERT_CONCURRENCY: usize = 8;
 
 /// Most apiserver reads one home page costs.
 // shortcut: tries every team namespace of the index, as /components does
@@ -583,13 +586,20 @@ async fn home_alerts(
 ) -> Result<HomeAlerts, ApiError> {
     let mut out = HomeAlerts::default();
     let mut silent = BTreeSet::new();
-    let namespaces = teams.iter().map(String::as_str).chain([platform]);
-    for (read, ns) in namespaces.enumerate() {
-        if read >= ALERT_READS {
-            out.truncated = true;
-            break;
-        }
-        let list = match catalog.list_operations(ns).await {
+    // Owned: a `&str` borrowed across the stream is not `Send` enough for axum.
+    let namespaces: Vec<String> = teams.iter().cloned().chain([platform.to_owned()]).collect();
+    out.truncated = namespaces.len() > ALERT_READS;
+    // A few lists at once, in order: 100 one after the other made the home slow.
+    let lists: Vec<_> = futures::stream::iter(namespaces.into_iter().take(ALERT_READS))
+        .map(|ns| async move {
+            let list = catalog.list_operations(&ns).await;
+            (ns, list)
+        })
+        .buffered(ALERT_CONCURRENCY)
+        .collect()
+        .await;
+    for (ns, list) in lists {
+        let list = match list {
             Ok(l) => l.items,
             Err(e) => {
                 refused_or(&e)?;
@@ -618,6 +628,20 @@ async fn home_alerts(
             );
         }
     }
+    // As the tab (`domain::alerts::bound`): critical first, then the oldest; then cut.
+    let rank = |a: &HomeAlert| match a.alert.severity {
+        AlertLevel::Critical => 0,
+        AlertLevel::Warning => 1,
+        AlertLevel::Unknown | AlertLevel::Info => 2,
+    };
+    out.items.sort_by(|a, b| {
+        (rank(a), &a.alert.since, &a.namespace, &a.name).cmp(&(
+            rank(b),
+            &b.alert.since,
+            &b.namespace,
+            &b.name,
+        ))
+    });
     out.truncated |= out.items.len() > ALERT_LINES;
     out.items.truncate(ALERT_LINES);
     out.silent = silent.into_iter().collect();

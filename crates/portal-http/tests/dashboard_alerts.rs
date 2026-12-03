@@ -1,7 +1,8 @@
 //! RFC 0019 §6.3, without a cluster: `/me/dashboard` reads the alerts
 //! **after** the projects and the builds, on a budget of its own, so the
 //! existing blocks lose nothing; `info` never enters the block; a refused
-//! list gives no alert from there.
+//! list gives no alert from there; the block is sorted (critical, then the
+//! oldest) before it is cut.
 
 #![expect(
     clippy::unwrap_used,
@@ -61,6 +62,13 @@ fn recorder(seen: Seen) -> kube::Client {
                 return Ok(r);
             }
             if path.ends_with("/catalogoperations") {
+                // The last namespace read holds the oldest critical; every one
+                // has an older warning, which still comes after any critical.
+                let since = if ns == "team-t098" {
+                    "2026-11-29T00:00:00Z"
+                } else {
+                    "2026-11-30T09:12:00Z"
+                };
                 return ok(serde_json::json!({
                     "apiVersion": "catalog.weebo.io/v1alpha1", "kind": "CatalogOperationsList",
                     "metadata": {},
@@ -70,7 +78,8 @@ fn recorder(seen: Seen) -> kube::Client {
                         "spec": { "target": { "kind": "Component", "namespace": ns, "name": "app" } },
                         "status": {
                             "alerts": [
-                                { "source": "am", "name": "HighErrorRate", "severity": "critical", "since": "2026-11-30T09:12:00Z" },
+                                { "source": "am", "name": "HighErrorRate", "severity": "critical", "since": since },
+                                { "source": "am", "name": "DiskFilling", "severity": "warning", "since": "2026-11-01T00:00:00Z" },
                                 { "source": "am", "name": "JustSaying", "severity": "info", "since": "2026-11-30T09:12:00Z" }
                             ],
                             "alertConditions": [{ "type": "AlertSourceUnreachable", "status": "True",
@@ -125,10 +134,12 @@ async fn alerts_never_shrink_the_existing_blocks() {
     assert_eq!(items.len(), 50, "a home page, not a report");
     assert!(
         items.iter().all(|a| a["alert"]["severity"] == "critical"),
-        "info never"
+        "info never; a critical before an older warning"
     );
     assert_eq!(items[0]["kind"], "project");
-    assert_eq!(items[0]["team"], "t000");
+    // Sorted before the cut: the last namespace read leads with its oldest critical.
+    assert_eq!(items[0]["team"], "t098");
+    assert_eq!(items[1]["team"], "t000");
     assert_eq!(blocks["alerts"]["silent"], serde_json::json!(["gatus"]));
     // A refused list: nothing from there.
     assert!(items.iter().all(|a| a["namespace"] != "team-refused"));
