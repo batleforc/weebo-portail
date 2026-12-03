@@ -480,7 +480,8 @@ nom seulement.
 - **Phase 2, métriques** : le champ de journal (`action="pull_request"`,
   `outcome`) est doublé par
   `weebo_portal_selfservice_pull_requests_total{target,outcome}` (RFC 0012) ;
-  l'alerte `invalid_client` reste à brancher.
+  l'alerte `invalid_client` est écrite dans `docs/metriques.md` (« Alertes
+  à brancher ») ; reste à la poser dans l'outil d'alerte de weebo-si.
 - **Phase 3, `NoForgejoUser`** : refus 409 `no_forgejo_user` au rendu (et
   `offer_closed` au retour de Forgejo), pas une raison affichée dans la liste
   des offres : la calculer par team coûterait une lecture de plus par team à

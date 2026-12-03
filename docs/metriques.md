@@ -16,6 +16,8 @@ collecteur ; chaque pair n'atteint que ce port.
 | --- | --- | --- |
 | `weebo_catalog_pass_total` | `pass`, `result` | une passe de l'opérateur : `components`, `usage`, `offers`, et `catalog` pour le tour entier (`success` : source lue et index écrit) |
 | `weebo_catalog_pass_duration_seconds` | `pass` | sa durée |
+| `weebo_catalog_source_up` | `source` | 1 quand la source a répondu à ce tour, 0 sinon, pour chaque battement de la configuration : `argocd`, l'id de chaque forge, les sources de briques, `longhorn`, `self-service`, `alerts:<id>` (RFC 0007 §10.1 : `catalog_source_up` et `catalog_forge_up` en une seule série) |
+| `weebo_catalog_leader` | aucune | 1 sur la réplique qui tient le `Lease` `catalog-operator` |
 | `weebo_catalog_selfservice_offers` | `state` | paires (offre, team) `open` et `closed` (RFC 0010 §10.1) |
 | `weebo_portal_http_requests_total` | `route`, `method`, `status` | une requête du portail |
 | `weebo_portal_http_request_duration_seconds` | `route` | sa durée |
@@ -80,8 +82,10 @@ avant de les poser, rien n'a été essayé sur le cluster.
 | Alerte | Expression | Pourquoi |
 | --- | --- | --- |
 | Catalogue en retard | `increase(weebo_catalog_pass_total{pass="catalog",result="success"}[30m]) == 0` | trois `resync` (600 s) sans tour réussi : les fiches vieillissent |
+| Source muette | `min by (source) (max_over_time(weebo_catalog_source_up[30m])) == 0` | une forge, Argo CD ou une source de briques n'a pas répondu depuis trois tours (tuile ClickStack de la RFC 0007 §10.1) |
 | Passe en échec | `increase(weebo_catalog_pass_total{result="error"}[30m]) > 2` | une forge, Argo CD ou Longhorn ne répond plus |
-| Connexion cassée | `sum(rate(weebo_portal_http_requests_total{route=~"/auth/.*callback.*",status=~"5.."}[10m])) > 0` | Dex ou Forgejo refuse l'échange (dont `invalid_client`, RFC 0010 §10) |
+| Connexion cassée | `sum(rate(weebo_portal_http_requests_total{route="/auth/callback",status=~"5.."}[10m])) > 0` | Dex refuse l'échange. Le retour de Forgejo (`/auth/forgejo/callback`) répond toujours `303` : il ne se voit pas ici, mais à la ligne suivante |
+| Identifiants OAuth2 de Forgejo refusés | `sum(increase(weebo_portal_selfservice_pull_requests_total{outcome="invalid_client"}[15m])) > 0` | avertissement (RFC 0010 §10.1) : l'application OAuth2 du portail a été supprimée ou son secret changé ; toute demande échoue jusqu'à ce qu'elle soit recréée (`docs/self-service.md`) |
 | Portail en erreur | `sum(rate(weebo_portal_http_requests_total{status=~"5.."}[10m])) / sum(rate(weebo_portal_http_requests_total[10m])) > 0.05` | l'apiserver ou le relais ne répond plus |
 
 ## Non couvert
