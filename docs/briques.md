@@ -109,7 +109,11 @@ démarrage), les tests du portail fournissent un `ClientSource` déjà usurpé.
 - **Chart autonome**, sans `weebo-operator-lib` : la bibliothèque suppose
   un opérateur piloté par ses CR et une dépendance OCI. Le nom de la clé
   `clusterSecrets` est gardé pour la migration.
-- **Pas d'élection de leader** : une réplique, stratégie `Recreate`.
+- **Élection de leader** (depuis le 2026-12-03) : le `Lease` `catalog-operator`
+  du namespace du chart, par `weebo-kit-runtime::leader` ; rôle
+  `catalog-operator-leader` (créer un `Lease`, lire et renouveler le sien
+  seul), jauge `weebo_catalog_leader`. Toujours une réplique, stratégie
+  `Recreate` : une seconde réplique attendrait sans écrire.
 - **Une `Application` qui déploie un projet connu** reste un `Resource` :
   les projets arrivent au lot 2.
 - **Métriques `catalog_*` et `portal_*`** (§10.1) : pas encore exposées.

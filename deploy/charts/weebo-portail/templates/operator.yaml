@@ -353,6 +353,39 @@ subjects:
     name: catalog-operator
     namespace: {{ $ns }}
 ---
+# Leader election: its own Lease only, in the release namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: catalog-operator-leader
+  namespace: {{ $ns }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [create]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    resourceNames: [catalog-operator]
+    verbs: [get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: catalog-operator-leader
+  namespace: {{ $ns }}
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: catalog-operator-leader
+subjects:
+  - kind: ServiceAccount
+    name: catalog-operator
+    namespace: {{ $ns }}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -363,7 +396,8 @@ metadata:
     app.kubernetes.io/name: catalog-operator
 spec:
   replicas: 1
-  # One writer at a time: no leader election in phase 1.
+  # One writer at a time: the Lease catalog-operator (leader election), and
+  # Recreate so a new pod never waits on the old one's lease to get ready.
   strategy:
     type: Recreate
   selector:
@@ -387,6 +421,11 @@ spec:
           image: "{{ .Values.operator.image.repository }}:{{ .Values.operator.image.tag | default .Chart.AppVersion }}"
           args: [--config, /etc/catalog-operator/config.toml]
           env:
+            # The leader Lease's namespace and holder (weebo-kit-runtime).
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
             - name: RUST_LOG
               value: {{ .Values.operator.logLevel | quote }}
             - name: LOG_FORMAT

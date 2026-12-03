@@ -204,6 +204,14 @@ rules:
   - apiGroups: [apiextensions.k8s.io]
     resources: [customresourcedefinitions]
     verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: catalog-operator-leader, namespace: portal }
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, update, delete]
 FIXTURE
   set +e
   "$0" "$fixture" 2>/dev/null
@@ -222,11 +230,12 @@ FIXTURE
   # more than catalogoperations; catalog-selfservice-reader writing (twice:
   # its own rule and the one on every role but the operator's), bound
   # to a User, another role writing an offer's status, the AppProjects
-  # Role deleting, every CRD readable by the operator;
+  # Role deleting, every CRD readable by the operator, the leader Role
+  # writing any Lease;
   # catalog-operator-grants-delete missing and unbound, the Applications
   # read cluster-wide.
-  [ "$n" = 37 ] || { echo "self-test: $n violations in the fixture, expected 37" >&2; exit 1; }
-  echo "self-test: the 37 violations of the fixture are found"
+  [ "$n" = 38 ] || { echo "self-test: $n violations in the fixture, expected 38" >&2; exit 1; }
+  echo "self-test: the 38 violations of the fixture are found"
   exit 0
 fi
 
@@ -325,6 +334,11 @@ violations=$(yq -o=json -I=0 '.' "$1" | jq -rs '
       | select(any((.resources // [])[]; startswith("selfserviceoffers"))
                and any((.verbs // [])[]; . != "get" and . != "list" and . != "watch"))
       | "a role other than catalog-operator writes selfserviceoffers"),
+  require("Role"; "catalog-operator-leader"),
+  (named("Role"; "catalog-operator-leader") | .rules[]
+      | select(.apiGroups != ["coordination.k8s.io"] or .resources != ["leases"]
+               or (.verbs != ["create"] and (.resourceNames != ["catalog-operator"] or any(.verbs[]; . != "get" and . != "update"))))
+      | "catalog-operator-leader grants more than its own Lease"),
   (named("Role"; "catalog-operator-appprojects") | .rules[]
       | select(.apiGroups != ["argoproj.io"] or .resources != ["appprojects"] or .verbs != ["list"])
       | "catalog-operator-appprojects grants more than listing appprojects"),

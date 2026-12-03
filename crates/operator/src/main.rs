@@ -729,6 +729,15 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
         config.catalog.resync_seconds,
     );
     let pass = pass.with_beats(beats);
+    // One writer at a time (RFC 0007 §10.3): a second replica, or an old
+    // pod still stopping, waits here on the Lease `catalog-operator` of
+    // its namespace before any pass.
+    let holder = std::env::var("POD_NAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| FIELD_MANAGER.to_owned());
+    weebo_kit_runtime::leader::register_leader_gauge("catalog-operator", "weebo_catalog");
+    let leadership =
+        weebo_kit_runtime::leader::acquire_leadership(&client, holder, "catalog-operator").await;
     tracing::info!(
         resync = config.catalog.resync_seconds,
         "catalog operator started"
@@ -747,6 +756,7 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
         shutdown,
     )
     .await;
+    leadership.release().await;
     Ok(())
 }
 
