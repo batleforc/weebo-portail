@@ -8,7 +8,7 @@ import { BUILD_CHECKS, CODE_CHECKS, INTERFACE_CHECKS } from "./health";
 export type Mark = "todo" | "watch" | "ok" | "none";
 
 /** The worst of a set of checks: a dimension's mark in a row or in a card's band. */
-export function markOf(checks: readonly ProjectCheck[]): Mark {
+export function markOf(checks: readonly Pick<ProjectCheck, "value">[]): Mark {
   if (checks.some((c) => c.value === "todo")) {
     return "todo";
   }

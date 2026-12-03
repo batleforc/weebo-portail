@@ -1790,6 +1790,22 @@
           }
         }
       },
+      "CheckMark": {
+        "type": "object",
+        "description": "A check in the list: what a row's mark needs, not its reason.",
+        "required": [
+          "name",
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/CheckState"
+          }
+        }
+      },
       "CheckState": {
         "type": "string",
         "description": "`todo`, `watch`, `unknown` or `ok` (RFC 0008 §4.2).",
@@ -3093,9 +3109,9 @@
           "checks": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ProjectCheck"
+              "$ref": "#/components/schemas/CheckMark"
             },
-            "description": "Code, Interfaces and Déploiement; never Build's (RFC 0008 T1)."
+            "description": "Code, Interfaces and Déploiement; never Build's (RFC 0008 T1). Name\nand value only: a row shows a mark, the card says why (RFC 0013 §18)."
           },
           "description": {
             "type": [

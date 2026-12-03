@@ -136,7 +136,7 @@ test("RFC 0013 phase 2: « Mon périmètre » says what it covers and its verdic
   api.fetchWorkspaces.mockResolvedValue(list([failed, ws("weebo-dotfiles-che"), dormant]));
   api.fetchProjects.mockResolvedValue(
     projects([
-      project("weebodevimage", { checks: [{ name: "argocd", value: "todo", reason: "Degraded", message: "" }] }),
+      project("weebodevimage", { checks: [{ name: "argocd", value: "todo" }] }),
       project("quiet"),
       project("app-mobile", { namespace: "team-mobile", team: "mobile", shared: true }),
     ]),

@@ -69,8 +69,9 @@ pub struct ProjectSummary {
     pub system: Option<String>,
     /// The head commit of the first confirmed location.
     pub head: Option<String>,
-    /// Code, Interfaces and Déploiement; never Build's (RFC 0008 T1).
-    pub checks: Vec<ProjectCheck>,
+    /// Code, Interfaces and Déploiement; never Build's (RFC 0008 T1). Name
+    /// and value only: a row shows a mark, the card says why (RFC 0013 §18).
+    pub checks: Vec<CheckMark>,
     /// The Build object's counts; `null`: none, or not readable by the
     /// viewer (another team's project).
     pub build: Option<BuildCounts>,
@@ -646,6 +647,21 @@ impl From<&Check> for ProjectCheck {
     }
 }
 
+/// A check in the list: what a row's mark needs, not its reason.
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckMark {
+    pub name: String,
+    pub value: CheckState,
+}
+
+impl From<&Check> for CheckMark {
+    fn from(c: &Check) -> Self {
+        let ProjectCheck { name, value, .. } = ProjectCheck::from(c);
+        Self { name, value }
+    }
+}
+
 /// One Application that deploys the project.
 #[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -712,7 +728,7 @@ fn summary(
                 s.checks
                     .iter()
                     .filter(|c| show_eol || c.name != RUNTIME_EOL)
-                    .map(ProjectCheck::from)
+                    .map(CheckMark::from)
                     .collect()
             })
             .unwrap_or_default(),

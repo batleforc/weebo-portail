@@ -105,12 +105,12 @@ test("RFC 0013: a row says Code, Build and Déploiement; the list filters, and s
         type: "service",
         head: "3f9c2a1d5e6f7081",
         checks: [
-          { name: "argocd", value: "todo", reason: "Degraded", message: "" },
-          { name: "runtime-pinned", value: "watch", reason: "Unpinned", message: "" },
+          { name: "argocd", value: "todo" },
+          { name: "runtime-pinned", value: "watch" },
         ],
         build: { statuses: 2, failed: 1, pending: 0 },
       }),
-      summary("quiet", { checks: [{ name: "argocd", value: "ok", reason: "SyncedHealthy", message: "" }], build: null }),
+      summary("quiet", { checks: [{ name: "argocd", value: "ok" }], build: null }),
       summary("app-mobile", { namespace: "team-mobile", team: "mobile", shared: true }),
     ]),
   );
@@ -425,7 +425,7 @@ const evilName = "<img src=x onerror=alert(1)>";
 function graphLists(): void {
   api.fetchProjects.mockResolvedValue(
     page([
-      summary("weebodevimage", { checks: [{ name: "argocd", value: "todo", reason: "Degraded", message: "" }] }),
+      summary("weebodevimage", { checks: [{ name: "argocd", value: "todo" }] }),
       summary("weebo-si", { relations: [{ type: "dependsOn", kind: "component", name: "weebodevimage" }, { type: "dependsOn", kind: "resource", name: "forgejo" }] }),
       summary("app-mobile", { namespace: "team-mobile", team: "mobile", shared: true, relations: [{ type: "consumesApi", kind: "api", team: "mobile", name: "app-api" }, { type: "dependsOn", kind: "component", team: "weebo", name: "weebodevimage" }] }),
       summary("lonely", { title: evilName }),

@@ -175,7 +175,7 @@ export const projects: ProjectPage = {
     {
       namespace: "team-weebo", name: "weebodevimage", title: "Weebo Dev Image", team: "weebo", forges: ["forgejo", "github"], ready: true, reason: null, shared: false,
       description: "Image de développement des workspaces Weebo.", type: "service", lifecycle: "production", head: "3f9c2a1d5e6f70819a2b3c4d5e6f708192a3b4c5",
-      checks: [{ name: "argocd", value: "todo", reason: "Degraded", message: "" }, { name: "runtime-pinned", value: "watch", reason: "Unpinned", message: "node" }],
+      checks: [{ name: "argocd", value: "todo" }, { name: "runtime-pinned", value: "watch" }],
       build: { statuses: 2, failed: 1, pending: 0 },
       // RFC 0014: one brick, one unresolved reference.
       descriptorName: "WeeboDevImage",

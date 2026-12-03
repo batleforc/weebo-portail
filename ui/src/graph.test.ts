@@ -16,7 +16,7 @@ const p = (name: string, team: string, over: Partial<ProjectSummary> = {}): Proj
 const argocd: Brick = { namespace: "catalog-public", name: "argocd", title: "Argo CD", owner: "weebo_moderator", sync: "Synced", health: "Healthy" };
 const forgejo: Brick = { namespace: "catalog-public", name: "forgejo", title: "Forgejo", owner: "weebo_moderator", sync: "Synced", health: "Healthy" };
 
-const image = p("weebodevimage", "weebo", { system: "weebo-dev", checks: [{ name: "argocd", value: "todo", reason: "Degraded", message: "" }], facets: [{ source: "argocd", name: "image" }] });
+const image = p("weebodevimage", "weebo", { system: "weebo-dev", checks: [{ name: "argocd", value: "todo" }], facets: [{ source: "argocd", name: "image" }] });
 const si = p("weebo-si", "weebo", { system: "infra", relations: [{ type: "dependsOn", kind: "component", name: "weebodevimage" }, { type: "dependsOn", kind: "resource", name: "forgejo" }] });
 const app = p("app-mobile", "mobile", { namespace: "team-mobile", shared: true, relations: [{ type: "dependsOn", kind: "component", team: "weebo", name: "weebodevimage" }, { type: "consumesApi", kind: "api", team: "mobile", name: "app-api" }] });
 const quiet = p("quiet", "ops");
