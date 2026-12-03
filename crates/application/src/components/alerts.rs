@@ -73,11 +73,17 @@ pub(super) fn attach(
                 projects.insert((w.target.namespace.clone(), w.target.name.clone()), i);
             }
             TargetKind::Resource => {
-                let dest = apps
+                // A brick knows its Application by name only (RFC 0018 §4.2):
+                // two of one name (another Argo CD namespace) is ambiguous,
+                // and the brick takes no alert rather than another's.
+                let mut same = apps
                     .into_iter()
                     .flatten()
-                    .find(|a| a.name == w.target.name)
-                    .and_then(|a| a.destination_namespace.clone());
+                    .filter(|a| a.name == w.target.name);
+                let dest = match (same.next(), same.next()) {
+                    (Some(a), None) => a.destination_namespace.clone(),
+                    _ => None,
+                };
                 if let Some(dest) = dest {
                     bricks.insert((dest, w.target.name.clone()), i);
                 }

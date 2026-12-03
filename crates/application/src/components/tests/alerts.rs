@@ -387,6 +387,68 @@ async fn brick_alert_follows_destination_namespace() {
     assert_eq!(r.alerts[0].unmatched, 1);
 }
 
+/// §4.2: two Applications of one name (two Argo CD namespaces): the brick
+/// cannot tell which one it is, so it takes no alert from either
+/// destination, rather than another team's.
+#[tokio::test]
+async fn brick_with_an_ambiguous_application_takes_no_alert() {
+    const LOWER: &str = "batleforc-org/weebodevimage";
+    let mut f = forge();
+    f.files.insert(LOWER.into(), owner("weebo"));
+    f.repo.lock().unwrap().insert(LOWER.into(), Ok(meta()));
+    let s = store(Vec::new());
+    let app = |namespace: &str, dest: &str| ApplicationView {
+        destination_namespace: Some(dest.into()),
+        name: "dex".into(),
+        namespace: namespace.into(),
+        repo_urls: vec!["https://git.weebo.poc/batleforc-org/WeeboDevImage.git".into()],
+        project: Some("dev".into()),
+        labels: [(LABEL_OWNER.to_owned(), "weebo".to_owned())].into(),
+        annotations: Default::default(),
+        sync: None,
+        health: None,
+    };
+    let apps = [
+        app("argocd", "dex-system"),
+        app("tenant-argocd", "tenant-dex"),
+    ];
+    let mut p = pass(&s, &f, &[("am", SourceKind::Alertmanager)]).with_build(Some(BuildSettings {
+        lint_contexts: vec!["lint".into()],
+        public_namespace: "catalog-public".into(),
+        unclaimed_namespace: "catalog-unclaimed".into(),
+        platform_namespace: "catalog-platform".into(),
+        platform_projects: vec!["infra".into()],
+    }));
+    p.set_alert_reads(vec![read(
+        "am",
+        Ok(vec![
+            am(
+                "DexLatencyHigh",
+                "dex-system",
+                "dex",
+                AlertSeverity::Warning,
+            ),
+            am(
+                "TenantDexDown",
+                "tenant-dex",
+                "dex",
+                AlertSeverity::Critical,
+            ),
+        ]),
+    )]);
+    let r = p
+        .run_with(at("2026-11-30T10:00:00Z"), Some((&apps, &argo())))
+        .await;
+    assert!(r.errors.is_empty(), "{r:?}");
+    let ops = s.operations.lock().unwrap();
+    assert!(ops.contains_key(&("team-weebo".to_owned(), "resource.dex".to_owned())));
+    assert!(
+        ops.values().all(|o| o.status.alerts.is_empty()),
+        "no brick took an alert"
+    );
+    assert_eq!(r.alerts[0].unmatched, 2);
+}
+
 /// §4.2: a failed listing of the CatalogOperations writes none of them:
 /// the previous alerts and their 24 h stay as they are.
 #[tokio::test]
