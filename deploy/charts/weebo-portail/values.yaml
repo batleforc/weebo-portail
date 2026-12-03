@@ -155,10 +155,15 @@ operator:
     #   kind: alertmanager          # alertmanager | grafana | gatus | uptime-kuma
     #   url: http://alertmanager.monitoring.svc:9093
     #   token: true                 # default: true, false for gatus
-    #   linkHosts: [alertmanager.weebo.poc]   # empty: no alert link kept
-    #   namespaces: [team-weebo]    # absent: any team namespace
+    #   linkHosts: [alertmanager.weebo.poc]   # host names only; empty: no alert link kept
+    #   # absent: any team namespace, so a rule's `namespace` label decides
+    #   # the team (RFC 0019 T5, decision 5). Set it on every source whose
+    #   # rules are not reviewed in weebo-si (Grafana UI, Gatus, Uptime Kuma).
+    #   namespaces: [team-weebo]
     #   namespaceLabel: namespace   # alertmanager, grafana
     #   componentLabel: service     # alertmanager, grafana
+    #   # hmac (Grafana): set the contact point's timestamp header too;
+    #   # without it a captured call replays forever (RFC 0019 T3).
     #   webhookAuth: bearer         # hmac (Grafana) | bearer; key <id>-webhook
     #   webhookFrom: monitoring     # required with webhookAuth
   logLevel: info
