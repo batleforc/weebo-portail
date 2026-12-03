@@ -395,6 +395,19 @@ pub struct ComponentReport {
     pub ready_delays: Vec<f64>,
     /// RFC 0019 §10.1: each alert source of this pass.
     pub alerts: Vec<AlertSourceReport>,
+    /// RFC 0007 §10.1 `catalog_components{ready}`: the declared projects,
+    /// ready and not; `None` when they were not listed.
+    pub ready: Option<(u64, u64)>,
+    /// RFC 0008 §10.1 `catalog_checks{check,value}`: the projects per check
+    /// name and value (names are the operator's own, a closed set).
+    pub checks: BTreeMap<(String, catalog_api::CheckValue), u64>,
+    /// RFC 0007 §10.1 `catalog_grants`: the `RoleBinding`s wanted; `None`
+    /// when the rights were left unchanged.
+    pub grants: Option<u64>,
+    /// RFC 0008 §10.1 `catalog_eol_up` and `catalog_eol_last_sync_seconds`:
+    /// the last read of the end-of-life source, and its last success.
+    /// `None` while the feature is off or nothing was read yet.
+    pub eol: Option<(bool, Option<Timestamp>)>,
 }
 
 pub struct ComponentPass<S, F, M, E = NoEol> {
@@ -630,6 +643,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                 return report;
             }
         };
+        let mut ready_count: (u64, u64) = (0, 0);
         let views: Vec<ForgeView> = self.forges.iter().map(|f| f.view.clone()).collect();
         // Listed once: the mirror relations (phase 3) and the discovered
         // projects both come from it.
@@ -953,7 +967,12 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                 None if c.finalized => unpublish.push((c, copy)),
                 None => {}
             }
+            for k in &status.checks {
+                let n = report.checks.entry((k.name.clone(), k.value)).or_default();
+                *n = n.saturating_add(1);
+            }
             if status.ready().is_some_and(|r| r.status == "True") {
+                ready_count.0 = ready_count.0.saturating_add(1);
                 ready
                     .entry(c.namespace.clone())
                     .or_default()
@@ -961,8 +980,11 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                 uids.entry(c.namespace.clone())
                     .or_default()
                     .insert(c.name.clone(), c.uid.clone());
+            } else {
+                ready_count.1 = ready_count.1.saturating_add(1);
             }
         }
+        report.ready = Some(ready_count);
 
         self.publish(&wanted, &unpublish, &mut report).await;
         if let (Some(_), Some((apps, _))) = (&self.build, deployments) {
@@ -1024,6 +1046,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
         // users or the teams must not empty them.
         match (&users, &teams) {
             (Ok(users), Ok(_)) => {
+                let mut bindings: u64 = 0;
                 for ns in &namespaces {
                     let Some(team) = team_of(&ns.labels) else {
                         continue;
@@ -1053,10 +1076,13 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                         );
                     }
                     let owners = uids.remove(&ns.name).unwrap_or_default();
+                    bindings =
+                        bindings.saturating_add(u64::try_from(g.bindings()).unwrap_or(u64::MAX));
                     if let Err(e) = self.store.apply_grants(&ns.name, &g, &owners).await {
                         report.errors.push(format!("grants of {}: {e}", ns.name));
                     }
                 }
+                report.grants = Some(bindings);
             }
             (Err(e), _) => report
                 .errors
@@ -1128,6 +1154,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                 report.beats.push(f.view.id.clone());
             }
         }
+        report.eol = self.technologies.as_ref().and_then(Technologies::health);
         report
     }
 

@@ -381,6 +381,28 @@ pub struct NamespaceGrants {
     pub operations_shares: Vec<Share>,
 }
 
+impl NamespaceGrants {
+    /// The `RoleBinding`s these rights make (RFC 0007 §10.1 `catalog_grants`).
+    pub fn bindings(&self) -> usize {
+        let readers = [
+            &self.team_readers,
+            &self.build_readers,
+            &self.operations_readers,
+        ]
+        .into_iter()
+        .filter(|r| !r.is_empty())
+        .count();
+        [
+            readers,
+            self.shares.len(),
+            self.build_shares.len(),
+            self.operations_shares.len(),
+        ]
+        .into_iter()
+        .fold(0, usize::saturating_add)
+    }
+}
+
 pub const TEAM_READERS: &str = "catalog-team-readers";
 pub const SHARE_PREFIX: &str = "catalog-share-";
 pub const TEAM_BUILD_READERS: &str = "catalog-team-build-readers";

@@ -51,6 +51,9 @@ pub struct Technologies<E> {
     pub source: E,
     pub settings: EolSettings,
     cache: BTreeMap<String, Entry>,
+    /// The last read's answer and the last success (RFC 0008 §10.1).
+    up: Option<bool>,
+    last_sync: Option<Timestamp>,
 }
 
 impl<E: EolSource> Technologies<E> {
@@ -59,6 +62,8 @@ impl<E: EolSource> Technologies<E> {
             source,
             settings,
             cache: BTreeMap::new(),
+            up: None,
+            last_sync: None,
         }
     }
 
@@ -69,6 +74,10 @@ impl<E: EolSource> Technologies<E> {
             return None;
         }
         let answer = self.source.product(product).await;
+        self.up = Some(answer.is_ok());
+        if answer.is_ok() {
+            self.last_sync = Some(now);
+        }
         let refresh = self.settings.refresh;
         let entry = self.cache.entry(product.to_owned()).or_insert(Entry {
             last: None,
@@ -91,6 +100,13 @@ impl<E: EolSource> Technologies<E> {
                 Some(format!("end-of-life source, {product}: {e}"))
             }
         }
+    }
+
+    /// `catalog_eol_up` and `catalog_eol_last_sync_seconds` (RFC 0008
+    /// §10.1): whether the last read answered, and when one last did.
+    /// `None` before any read.
+    pub fn health(&self) -> Option<(bool, Option<Timestamp>)> {
+        self.up.map(|up| (up, self.last_sync))
     }
 
     /// The releases of `product`, if read within `eol_max_age`.
@@ -159,7 +175,9 @@ mod tests {
             };
             let mut t = Technologies::new(&s, settings());
             let t0 = at("2026-11-01T00:00:00Z");
+            assert_eq!(t.health(), None, "nothing read yet");
             assert_eq!(t.refresh("rust", t0).await, None);
+            assert_eq!(t.health(), Some((true, Some(t0))));
             assert!(t.releases("rust", t0).is_some());
             // Not due again within the day: no call.
             t.refresh("rust", at("2026-11-01T23:00:00Z")).await;
@@ -167,6 +185,7 @@ mod tests {
             // The source is cut: the read fails, the answer stays.
             let t1 = at("2026-11-02T00:00:00Z");
             assert!(t.refresh("rust", t1).await.is_some());
+            assert_eq!(t.health(), Some((false, Some(t0))), "down, last sync kept");
             assert!(t.releases("rust", t1).is_some());
             // Retried after 5 min, then 10: not before.
             t.refresh("rust", at("2026-11-02T00:04:00Z")).await;

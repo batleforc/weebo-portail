@@ -23,8 +23,10 @@ use weebo_kit_runtime::{Health, Shutdown};
 pub const COMPONENT: &str = "catalog-pass";
 
 /// `weebo_catalog_pass_total{pass,result}`,
-/// `weebo_catalog_pass_duration_seconds{pass}` and
-/// `weebo_catalog_selfservice_offers{state}` (RFC 0010 §10.1). No-ops until
+/// `weebo_catalog_pass_duration_seconds{pass}`,
+/// `weebo_catalog_selfservice_offers{state}` (RFC 0010 §10.1), and the
+/// counts of RFC 0007 and 0008 §10.1 (`components`, `grants`, `checks`,
+/// `eol_up`, `eol_last_sync_seconds`). No-ops until
 /// the kit's telemetry installs a provider (`WEEBO_METRICS_ADDR` or OTLP).
 struct PassMetrics {
     source_up: Gauge<u64>,
@@ -35,6 +37,14 @@ struct PassMetrics {
     duration: Histogram<f64>,
     offers: Gauge<u64>,
     ready_delay: Histogram<f64>,
+    components: Gauge<u64>,
+    grants: Gauge<u64>,
+    checks: Gauge<u64>,
+    /// Every check name recorded once: a name gone from every project
+    /// falls to 0 instead of keeping its last count.
+    check_names: std::collections::BTreeSet<String>,
+    eol_up: Gauge<u64>,
+    eol_last_sync: Gauge<f64>,
 }
 
 impl PassMetrics {
@@ -83,6 +93,68 @@ impl PassMetrics {
                 .with_unit("s")
                 .with_boundaries(vec![60.0, 300.0, 600.0, 1800.0, 3600.0, 14400.0, 86400.0])
                 .build(),
+            // RFC 0007 §10.1 and RFC 0008 §10.1: counts, never a project's name.
+            components: meter
+                .u64_gauge("weebo_catalog_components")
+                .with_description("Declared projects, by readiness")
+                .build(),
+            grants: meter
+                .u64_gauge("weebo_catalog_grants")
+                .with_description("RoleBindings the operator keeps in the team namespaces")
+                .build(),
+            checks: meter
+                .u64_gauge("weebo_catalog_checks")
+                .with_description("Projects per check and value")
+                .build(),
+            check_names: std::collections::BTreeSet::new(),
+            eol_up: meter
+                .u64_gauge("weebo_catalog_eol_up")
+                .with_description("1 when the last read of the end-of-life source answered")
+                .build(),
+            eol_last_sync: meter
+                .f64_gauge("weebo_catalog_eol_last_sync")
+                .with_description("Unix time of the last answer of the end-of-life source")
+                .with_unit("s")
+                .build(),
+        }
+    }
+
+    /// What the projects pass counted (RFC 0007 and 0008 §10.1).
+    fn components(&mut self, r: &catalog_application::components::ComponentReport) {
+        use catalog_api::CheckValue;
+        if let Some((ready, not)) = r.ready {
+            for (n, word) in [(ready, "true"), (not, "false")] {
+                self.components.record(n, &[KeyValue::new("ready", word)]);
+            }
+            self.check_names
+                .extend(r.checks.keys().map(|(name, _)| name.clone()));
+            for name in &self.check_names {
+                for (value, word) in [
+                    (CheckValue::Todo, "todo"),
+                    (CheckValue::Watch, "watch"),
+                    (CheckValue::Unknown, "unknown"),
+                    (CheckValue::Ok, "ok"),
+                ] {
+                    let n = r.checks.get(&(name.clone(), value)).copied().unwrap_or(0);
+                    self.checks.record(
+                        n,
+                        &[
+                            KeyValue::new("check", name.clone()),
+                            KeyValue::new("value", word),
+                        ],
+                    );
+                }
+            }
+        }
+        if let Some(n) = r.grants {
+            self.grants.record(n, &[]);
+        }
+        if let Some((up, last)) = r.eol {
+            self.eol_up.record(u64::from(up), &[]);
+            if let Some(at) = last {
+                self.eol_last_sync
+                    .record(at.as_millisecond() as f64 / 1000.0, &[]);
+            }
         }
     }
 
@@ -161,7 +233,7 @@ pub async fn run<A, C, S, F, M, E, U, O, R, P, G, L>(
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let stop = shutdown.wait();
     tokio::pin!(stop);
-    let metrics = PassMetrics::new();
+    let mut metrics = PassMetrics::new();
     loop {
         tokio::select! {
             () = &mut stop => return,
@@ -208,6 +280,7 @@ pub async fn run<A, C, S, F, M, E, U, O, R, P, G, L>(
                 .run_full(now, deployments, &listed, routes_listed.as_deref())
                 .await;
             metrics.alerts(&r.alerts);
+            metrics.components(&r);
             for error in &r.errors {
                 tracing::warn!(%error, "components pass");
             }

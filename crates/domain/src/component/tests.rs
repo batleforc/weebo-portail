@@ -367,6 +367,7 @@ fn grants_follow_shared_with_exactly() {
         vec!["labsso:max@weebo.internal".to_owned()]
     );
     assert!(none.shares.is_empty());
+    assert_eq!(none.bindings(), 1, "the team's readers only");
 
     for (shared, expected) in [
         (vec![], vec![]),
@@ -394,6 +395,7 @@ fn grants_follow_shared_with_exactly() {
             .collect();
         assert_eq!(got, expected, "{shared:?}");
         assert!(g.shares.iter().all(|s| s.component == "weebodevimage"));
+        assert_eq!(g.bindings(), 1 + expected.len().min(1), "{shared:?}");
     }
     // A team with no active member with an e-mail: no binding at all.
     assert!(

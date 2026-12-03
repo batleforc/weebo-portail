@@ -586,6 +586,7 @@ async fn refused_declarations_cost_no_forge_call() {
     let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>);
     let r = pass.run(at("2026-11-29T21:00:00Z")).await;
     assert_eq!(r.forge_calls, 0);
+    assert_eq!(r.ready, Some((0, 2)), "both refused");
     assert_eq!(reason_of(&s, "sneaky"), reason::NOT_A_TEAM_NAMESPACE);
     assert_eq!(reason_of(&s, "linux"), reason::LOCATION_NOT_ALLOWED);
 }
@@ -654,7 +655,19 @@ async fn shares_follow_the_declaration_and_survive_a_failed_listing() {
         &["mobile"],
     )]);
     let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>);
-    pass.run(at("2026-11-29T21:00:00Z")).await;
+    let r = pass.run(at("2026-11-29T21:00:00Z")).await;
+    // RFC 0007 §10.1: one ready project; its team's readers and its share,
+    // and the other teams' readers.
+    assert_eq!(r.ready, Some((1, 0)));
+    let bindings: usize = s
+        .grants
+        .lock()
+        .unwrap()
+        .values()
+        .map(|g| g.bindings())
+        .sum();
+    assert_eq!(r.grants, Some(bindings as u64));
+    assert!(bindings >= 2, "{bindings}");
     let g = s.grants.lock().unwrap()["team-weebo"].clone();
     assert_eq!(g.team_readers, vec!["labsso:max@weebo.internal".to_owned()]);
     assert_eq!(
@@ -671,6 +684,10 @@ async fn shares_follow_the_declaration_and_survive_a_failed_listing() {
     *s.users.lock().unwrap() = Err("apiserver down".into());
     let r = pass.run(at("2026-11-29T21:20:00Z")).await;
     assert!(s.grants.lock().unwrap().is_empty(), "nothing applied");
+    assert_eq!(
+        r.grants, None,
+        "rights unchanged, the gauge keeps its value"
+    );
     assert!(r.errors.iter().any(|e| e.contains("rights left unchanged")));
 }
 
@@ -799,8 +816,15 @@ async fn the_argocd_check_follows_the_applications_of_confirmed_projects() {
     ];
     let settings = argo();
     let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>);
-    pass.run_with(at("2026-11-29T21:00:00Z"), Some((&apps, &settings)))
+    let r = pass
+        .run_with(at("2026-11-29T21:00:00Z"), Some((&apps, &settings)))
         .await;
+    // RFC 0008 §10.1 `catalog_checks`: counted by name and value.
+    assert_eq!(
+        r.checks
+            .get(&("argocd".to_owned(), catalog_api::CheckValue::Todo)),
+        Some(&1)
+    );
     let st = status_of(&s, "weebodevimage");
     let names: Vec<&str> = st.facets.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(names, ["che-user-batleforc-test"]);
