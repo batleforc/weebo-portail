@@ -201,6 +201,15 @@ checksum = "sha256:8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227
 url = "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz"
 url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/279056942"
 
+[[tools.spectral]]
+version = "6.17.1"
+backend = "aqua:stoplightio/spectral"
+
+[tools.spectral."platforms.linux-x64"]
+checksum = "sha256:0196c72234478e4e23df28b662afa7c9f80a47cfd31dc697e674151ad060bb35"
+url = "https://github.com/stoplightio/spectral/releases/download/v6.17.1/spectral-linux-x64"
+url_api = "https://api.github.com/repos/stoplightio/spectral/releases/assets/716458952"
+
 [[tools.task]]
 version = "3.54.0"
 backend = "aqua:go-task/task"

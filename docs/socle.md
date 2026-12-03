@@ -80,7 +80,8 @@ dernière, épingle 4.2.0, touché par trois avis *high*.
 - ~~`ui/tsconfig.json` exclut `src/client`~~ : tranché au lot 1 (en-tête
   `@ts-nocheck` sur le code généré, `docs/briques.md`).
 - ~~Pas encore de route~~ : Scalar et le test de contrat arrivent au lot 1 ;
-  Spectral (`openapi:lint`) reste à brancher.
+  Spectral (`task openapi:lint`, règles `spectral:oas` de `.spectral.yaml`,
+  dans `task lint`) est branché le 2026-12-03.
 - Le chart n'utilise pas `weebo-operator-lib` (voir `docs/briques.md`).
 - ~~Pas de cible de fuzz~~ : `fuzz/` (cible `descriptor`) arrive au lot 2,
   `task fuzz` et `task fuzz:check` (`docs/projets.md`).

@@ -1,0 +1,9 @@
+# `task openapi:lint`: Spectral's OpenAPI rules on ui/openapi.json, the
+# spec utoipa writes (`task dump-spec`). Any warning fails.
+extends: ["spectral:oas"]
+rules:
+  # The spec is served by the portal itself, same origin: no server to name.
+  oas3-api-servers: off
+  # utoipa puts a one-line doc comment in `summary`; a second paragraph
+  # becomes `description` only when the route needs one.
+  operation-description: off

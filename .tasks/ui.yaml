@@ -17,6 +17,11 @@ tasks:
     cmds:
       - mise exec -- pnpm run generate
 
+  openapi:lint:
+    desc: "Spectral's OpenAPI rules (.spectral.yaml) on ui/openapi.json; any warning fails"
+    cmds:
+      - mise exec -- spectral lint ui/openapi.json --ruleset .spectral.yaml --fail-severity warn
+
   ui:lint:
     desc: "vue-tsc type check and eslint (no any, no !, no as, no floating promise) on ui/"
     dir: ui

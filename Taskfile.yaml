@@ -77,12 +77,13 @@ tasks:
       - task: crdgen
 
   lint:
-    desc: "Every linter: shellcheck, cargo fmt + clippy, RFC 0007 guards, vue-tsc + eslint, hadolint, actionlint (run by the pre-commit hook)"
+    desc: "Every linter: shellcheck, cargo fmt + clippy, RFC 0007 guards, vue-tsc + eslint, Spectral on the OpenAPI spec, hadolint, actionlint (run by the pre-commit hook)"
     cmds:
       - shellcheck .hooks/*.sh deploy/charts/weebo-portail/tests/*.sh
       - task: rust:lint
       - task: rust:guard
       - task: ui:lint
+      - task: openapi:lint
       - mise exec -- hadolint Containerfile
       - mise exec -- actionlint
 
