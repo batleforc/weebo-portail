@@ -308,8 +308,63 @@ pub async fn clone_check(
     }
     // That a check was asked, never what it read (§10.1, T3).
     tracing::info!("clone check requested");
-    let client = client(&state, &viewer)?;
-    let workspaces = match client.list_devworkspaces(&namespace).await {
+    let checked = read_clone(&state, &viewer, &namespace, &name, dash).await;
+    count_clone_check(&checked);
+    checked
+}
+
+/// RFC 0009 §10.1 `portal_log_reads_total{status}` and
+/// `portal_diagnostics_total{diagnostic}`: closed sets, never a name.
+static LOG_READS: std::sync::LazyLock<opentelemetry::metrics::Counter<u64>> =
+    std::sync::LazyLock::new(|| {
+        opentelemetry::global::meter("portal")
+            .u64_counter("weebo_portal_log_reads")
+            .with_description("« Vérifier le clone » checks, by outcome")
+            .build()
+    });
+static DIAGNOSTICS: std::sync::LazyLock<opentelemetry::metrics::Counter<u64>> =
+    std::sync::LazyLock::new(|| {
+        opentelemetry::global::meter("portal")
+            .u64_counter("weebo_portal_diagnostics")
+            .with_description("Clone logs read, by diagnostic recognised (none: no known pattern)")
+            .build()
+    });
+
+fn count_clone_check(checked: &Result<Json<CloneCheck>, ApiError>) {
+    let status = match checked {
+        Ok(c) => match c.outcome {
+            CloneOutcome::Read => "read",
+            CloneOutcome::Refused => "refused",
+            CloneOutcome::Gone => "gone",
+            CloneOutcome::NoClone => "no_clone",
+        },
+        Err(ApiError::NotFound) => "not_found",
+        Err(_) => "error",
+    };
+    LOG_READS.add(1, &[opentelemetry::KeyValue::new("status", status)]);
+    if let Ok(c) = checked
+        && c.outcome == CloneOutcome::Read
+    {
+        DIAGNOSTICS.add(
+            1,
+            &[opentelemetry::KeyValue::new(
+                "diagnostic",
+                c.diagnostic.unwrap_or("none"),
+            )],
+        );
+    }
+}
+
+/// The reads of « Vérifier le clone », once the limiter let it through.
+async fn read_clone(
+    state: &AppState,
+    viewer: &Viewer,
+    namespace: &str,
+    name: &str,
+    dash: &crate::dashboard::Dashboard,
+) -> Result<Json<CloneCheck>, ApiError> {
+    let client = client(state, viewer)?;
+    let workspaces = match client.list_devworkspaces(namespace).await {
         Ok(l) => l.items,
         Err(e) => {
             refused_or(&e)?;
@@ -329,7 +384,7 @@ pub async fn clone_check(
     else {
         return Ok(outcome(CloneOutcome::Gone));
     };
-    let pods = match client.list_workspace_pods(&namespace, id).await {
+    let pods = match client.list_workspace_pods(namespace, id).await {
         Ok(l) => l.items,
         Err(e) => return read_failed(&e),
     };
@@ -342,7 +397,7 @@ pub async fn clone_check(
         return Ok(outcome(CloneOutcome::Gone));
     };
     match client
-        .tail_init_log(&namespace, pod, id, dash.log_tail_lines())
+        .tail_init_log(namespace, pod, id, dash.log_tail_lines())
         .await
     {
         Ok(None) => Ok(outcome(CloneOutcome::NoClone)),

@@ -77,12 +77,66 @@ impl ClientSource for TokenClients {
     }
 }
 
+/// RFC 0007 §10.1 `portal_kube_requests_total{verb,status}`: every request
+/// to the apiserver, by verb (`get`, `list`, `create`) and HTTP status, or
+/// `error` when none came back (§10.2: the apiserver is unreachable).
+static KUBE_REQUESTS: std::sync::LazyLock<opentelemetry::metrics::Counter<u64>> =
+    std::sync::LazyLock::new(|| {
+        opentelemetry::global::meter("portal")
+            .u64_counter("weebo_portal_kube_requests")
+            .with_description("Requests to the apiserver as the viewer, by verb and status")
+            .build()
+    });
+
+/// The verb of a request of this relay. shortcut: a `GET` with `limit=` is
+/// a list (every list here sets one), the other `GET`s are gets; parse the
+/// path if a list without limit is ever added.
+fn verb(req: &axum::http::Request<kube::client::Body>) -> &'static str {
+    match *req.method() {
+        axum::http::Method::GET
+            if req
+                .uri()
+                .query()
+                .is_some_and(|q| q.split('&').any(|p| p.starts_with("limit="))) =>
+        {
+            "list"
+        }
+        axum::http::Method::GET => "get",
+        axum::http::Method::POST => "create",
+        _ => "other",
+    }
+}
+
+/// `client`, each request counted in `KUBE_REQUESTS`.
+fn counted(client: kube::Client) -> kube::Client {
+    let namespace = client.default_namespace().to_owned();
+    let service = tower::service_fn(move |req: axum::http::Request<kube::client::Body>| {
+        let client = client.clone();
+        let verb = verb(&req);
+        async move {
+            let res = client.send(req).await;
+            let status = res
+                .as_ref()
+                .map_or_else(|_| "error".to_owned(), |r| r.status().as_u16().to_string());
+            KUBE_REQUESTS.add(
+                1,
+                &[
+                    opentelemetry::KeyValue::new("verb", verb),
+                    opentelemetry::KeyValue::new("status", status),
+                ],
+            );
+            res
+        }
+    });
+    kube::Client::new(service, namespace)
+}
+
 /// Reads only, as the viewer.
 pub struct KubeClient(kube::Client);
 
 impl KubeClient {
     pub fn for_viewer(source: &dyn ClientSource, viewer: &Viewer) -> Result<Self, ClientError> {
-        source.client_for(viewer).map(Self)
+        source.client_for(viewer).map(|c| Self(counted(c)))
     }
 
     /// One page of the bricks of `namespace`.
@@ -280,7 +334,7 @@ pub const MOUNTED_CONFIG: &str = "hardening.weebo.io/managed-by=weebo-si-operato
 
 impl WorkspaceClient {
     pub fn for_viewer(source: &dyn ClientSource, viewer: &Viewer) -> Result<Self, ClientError> {
-        source.client_for(viewer).map(Self)
+        source.client_for(viewer).map(|c| Self(counted(c)))
     }
 
     /// One page (100) of the `DevWorkspace`s of `namespace`.

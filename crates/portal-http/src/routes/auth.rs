@@ -16,6 +16,22 @@ use crate::session::{
     session_cookie, set_cookie_len,
 };
 
+/// RFC 0007 §10.1 `portal_logins_total{result}`: `success`, `denied` (by
+/// the person at Dex), `invalid` (a callback without its code, state or
+/// cookie, or a session too large), `refused` (a token that fails its
+/// checks) and `error` (Dex did not answer the exchange, §10.2).
+static LOGINS: std::sync::LazyLock<opentelemetry::metrics::Counter<u64>> =
+    std::sync::LazyLock::new(|| {
+        opentelemetry::global::meter("portal")
+            .u64_counter("weebo_portal_logins")
+            .with_description("Sign-in callbacks, by result")
+            .build()
+    });
+
+fn count_login(result: &'static str) {
+    LOGINS.add(1, &[opentelemetry::KeyValue::new("result", result)]);
+}
+
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct LoginQuery {
@@ -100,14 +116,17 @@ pub async fn callback(
     let login = read_login(&jar);
     let jar = jar.remove(removal(LOGIN_COOKIE));
     if query.error.as_deref() == Some("access_denied") {
+        count_login("denied");
         return (jar, Redirect::to("/?login=denied")).into_response();
     }
     let (Some(code), Some(query_state), Some((login, next))) = (query.code, query.state, login)
     else {
         tracing::info!("callback without code, state or login cookie");
+        count_login("invalid");
         return (jar, Redirect::to("/?login=error")).into_response();
     };
     if code.len() > MAX_PARAM || query_state.len() > MAX_PARAM {
+        count_login("invalid");
         return (jar, Redirect::to("/?login=error")).into_response();
     }
     match state.oidc.finish(&code, &query_state, &login).await {
@@ -120,6 +139,7 @@ pub async fn callback(
                 .is_some_and(|_| set_cookie_len(&jar, SESSION_COOKIE) > MAX_COOKIE_BYTES);
             if too_big {
                 tracing::warn!("session token too large for a cookie");
+                count_login("invalid");
                 return (
                     jar.remove(removal(SESSION_COOKIE)),
                     Redirect::to("/?login=error"),
@@ -127,6 +147,7 @@ pub async fn callback(
                     .into_response();
             }
             tracing::info!("session opened");
+            count_login("success");
             // Checked by `safe_return` when it was kept; checked again here.
             let to = next
                 .as_deref()
@@ -136,6 +157,11 @@ pub async fn callback(
         }
         Err(reason) => {
             tracing::info!(%reason, "login refused");
+            count_login(if matches!(reason, portal_auth::AuthError::Issuer(_)) {
+                "error"
+            } else {
+                "refused"
+            });
             (jar, Redirect::to("/?login=error")).into_response()
         }
     }
