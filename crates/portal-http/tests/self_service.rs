@@ -193,9 +193,18 @@ fn status(code: u16, reason: &str) -> Value {
 
 /// An apiserver as `teams`' member sees it (the offers are every signed-in
 /// user's, T8); `beat` is the `self-service` beat's age in minutes.
+/// The teams whose `Component`s a user may list (membership, RFC 0010 §5).
+type Teams = Arc<Mutex<Vec<&'static str>>>;
+
 fn apiserver(teams: &'static [&'static str], beat: i64, seen: Seen) -> kube::Client {
+    apiserver_with(Arc::new(Mutex::new(teams.to_vec())), beat, seen)
+}
+
+/// [`apiserver`] whose teams the test changes while the portal runs.
+fn apiserver_with(teams: Teams, beat: i64, seen: Seen) -> kube::Client {
     let service = tower::service_fn(move |req: Request<kube::client::Body>| {
         let seen = seen.clone();
+        let teams = teams.clone();
         async move {
             let path = req.uri().path().to_owned();
             seen.lock()
@@ -217,7 +226,7 @@ fn apiserver(teams: &'static [&'static str], beat: i64, seen: Seen) -> kube::Cli
                 .strip_prefix("/apis/catalog.weebo.io/v1alpha1/namespaces/team-")
                 .and_then(|r| r.strip_suffix("/components"))
             {
-                if teams.contains(&team) {
+                if teams.lock().unwrap().contains(&team) {
                     reply(
                         200,
                         json!({ "apiVersion": "catalog.weebo.io/v1alpha1", "kind": "ComponentList",
@@ -871,6 +880,8 @@ mod phase2 {
         max: String,
         mobile: String,
         dir: std::path::PathBuf,
+        /// max's teams, changed by a test between the click and the return.
+        max_teams: super::Teams,
     }
 
     fn dir(name: &str) -> std::path::PathBuf {
@@ -891,9 +902,10 @@ mod phase2 {
         };
         let seen = || Arc::new(Mutex::new(Vec::new()));
         let mut clients = TestClients::default();
+        let max_teams: super::Teams = Arc::new(Mutex::new(vec!["weebo", "mobile"]));
         clients.0.insert(
             MAX.into(),
-            super::apiserver(&["weebo", "mobile"], 1, seen()),
+            super::apiserver_with(max_teams.clone(), 1, seen()),
         );
         clients
             .0
@@ -913,6 +925,7 @@ mod phase2 {
             max,
             mobile,
             dir: d,
+            max_teams,
         }
     }
 
@@ -1152,6 +1165,20 @@ mod phase2 {
             let to = w.back(&w.max, &s, account).await;
             assert_eq!(to, format!("/self-service/component?selfservice={want}"));
         }
+        assert!(w.writes().is_empty(), "{:?}", w.writes());
+    }
+
+    /// T2: membership is checked again when Forgejo sends the person back;
+    /// max left team-weebo between the click and the return → `not_member`,
+    /// and nothing is written under his token.
+    #[tokio::test]
+    async fn a_team_left_between_the_click_and_the_return_writes_nothing() {
+        let w = world("left", true, false).await;
+        let s = w.start(&w.max, &weebo_image()).await;
+        assert_eq!(s.code, 200, "{}", s.body);
+        w.max_teams.lock().unwrap().retain(|t| *t != "weebo");
+        let to = w.back(&w.max, &s, max()).await;
+        assert_eq!(to, "/self-service/component?selfservice=not_member");
         assert!(w.writes().is_empty(), "{:?}", w.writes());
     }
 
