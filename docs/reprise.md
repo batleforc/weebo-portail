@@ -17,6 +17,19 @@ tout ce qui y est fusionné part en production.
 
 ## Ce qui attend un geste de l'exploitant
 
+**Toutes les observations sur le cluster** des RFC 0007 à 0019 sont
+rassemblées, avec leur commande et le résultat attendu, dans
+`docs/verifications-cluster.md` (2026-12-03), à jouer en une séance.
+Urgent : les deux exceptions d'audit de weebo-forgejo expirent le
+2026-12-05.
+
+Revue du 2026-12-03 (branche `feat/rfc-gaps-0007-0019`, sur
+`feat/rfc-0018-0019`) : constats de la PR #2 corrigés, élection de leader
+de l'opérateur (`Lease` `catalog-operator`), `weebo_catalog_source_up`,
+Spectral (`task openapi:lint`), alerte `invalid_client` écrite, tests T2
+et `every_shipped_path_matches_its_offers`, `catalog-info.yaml` de ce
+dépôt.
+
 1. **Publier le brouillon de release v0.4.0** sur GitHub (images et chart
    sont déjà sur `ghcr.io` ; `docs/release.md`).
 2. **Fusionner `feat/portal-paths` de weebo-si dans `develop`** : c'est la phase 3 de la RFC 0012 (chart 0.4.0, parcours
@@ -67,8 +80,9 @@ design. Les maquettes validées sont dans `docs/rfc/assets/0013-*.html`.
   corrigés (région `status` permanente du filtre, compte inconnu et « non
   jugé » dits au lecteur d'écran, baie en listes sans `h2`, placeholder
   contrasté, `color-scheme` suivant le thème forcé, titre par team).
-- Reste des revues de phase 1 : la liste envoie `reason`/`message` de
-  chaque contrôle sans les afficher ; marques recalculées à chaque frappe
+- Reste des revues de phase 1 : ~~la liste envoie `reason`/`message`~~
+  (la liste n'envoie plus que `name` et `value`, 2026-12-03) ; marques
+  recalculées à chaque frappe
   (négligeable sous 200 projets). `GET /api/v1/counts` écarté (RFC §18).
   Jamais essayé avec un vrai lecteur d'écran.
 
@@ -104,9 +118,9 @@ connexion (phase 3). Décisions 2 à 4 du 2026-11-30. **Phase 1 faite**
 (les deux vues) et **phase 2 faite** (adresses réelles, repli de
 `portal-http`, `navigation.ts`, anciens liens réécrits) et **phase 3
 faite** (`/auth/login?next=`, `safe_return`). Reste : les observations du
-§6.P dans un vrai navigateur au premier déploiement (RFC §18). Ingress (§13) : weebo-si ne déploie pas encore le portail
-(`51f3c2b`) ; sa future IngressRoute doit être une règle `Host` seule, sans
-`PathPrefix`, pour que les liens profonds arrivent à `portal-http`.
+§6.P dans un vrai navigateur au premier déploiement (RFC §18). Ingress (§13) : `develop` de weebo-si déploie le chart 0.3.0 et
+son IngressRoute est une règle `Host` seule, sans `PathPrefix` : les liens
+profonds arrivent à `portal-http`.
 
 ### RFC 0016, briques et workspaces dans le graphe : implémentée
 

@@ -683,7 +683,7 @@ la cible de fuzz `path_values`.
 | §4.3 | avertissement au journal « au premier chargement » | une fois par processus (`Once`) | pas un par requête |
 | §6.2 | `Flow.path: Option<String>` | `Flow.path: bool`, `offer` porte l'identifiant | un champ de moins dans le cookie |
 | §4.4 | `paths[]` avec ses champs | `PathView.fields` réutilise `FieldView`, `path` = identifiant du champ | le formulaire de l'UI sert tel quel |
-| §14 | test `every_shipped_path_matches_its_offers` | non écrit | les offres livrées sont dans weebo-si ; à écrire en phase 3 |
+| §14 | test `every_shipped_path_matches_its_offers` | écrit le 2026-12-03 (`crates/domain/tests/offers_match_crds.rs`), sur le parcours des valeurs de test du chart | le parcours livré dans weebo-si en est une copie, non lue ici (autre dépôt) |
 | §10.1 | compteur « là où `finish` choisit son issue » | dans `forgejo_callback`, pour toute issue | compte aussi `expired` et les requêtes sans cookie (`target="unknown"`) |
 
 **Ajouts non prévus**

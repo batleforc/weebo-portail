@@ -1023,6 +1023,29 @@ plantage), `task chart:test` et `task audit` passent.
     capture des journaux de `unknown_webhook_id_is_not_logged` n'est pas
     fiable en parallèle.
 
+**Revue de la PR #2 (2026-12-03)**
+
+- « Ce qui bloque » : les alertes sont triées (critique, avertissement,
+  inconnue, puis la plus ancienne, comme `bound`) **avant** la coupe à 50 ;
+  les 100 lectures de `CatalogOperations` partent huit à la fois, dans
+  l'ordre, sur le même budget (`alerts_never_shrink_the_existing_blocks`).
+- §4.3 : un hôte vide ou qui n'est pas un nom d'hôte (schéma, port,
+  chemin, `@`) dans `link_hosts` est refusé sous sa propre clé :
+  `features.alerts.sources[am].link_hosts: "<valeur>" is not a host name
+  (no scheme, port, path nor @)`, et non plus avec le message de
+  `namespaces` du tableau du §4.3.
+- §4.1, brique : deux Applications du même nom (deux namespaces d'Argo CD)
+  rendent la brique ambiguë ; elle ne prend aucune alerte, comptée non
+  rattachée (`brick_with_an_ambiguous_application_takes_no_alert`).
+- T5 : `namespaces` absent reste « tout namespace de team » (décisions 5
+  et 13) ; le changer contredirait une décision. Les valeurs du chart et
+  `docs/interfaces-et-exploitation.md` disent maintenant qu'une source
+  dont les règles ne sont pas revues doit porter `namespaces`.
+- T3 : l'horodatage Grafana reste facultatif (le §4.4 et [R19]) ; les
+  valeurs et la doc demandent de le régler sur le point de contact.
+- La liste des vérifications sur le cluster est dans
+  `docs/verifications-cluster.md`.
+
 **Menaces (§7.1) et leurs tests**
 
 | # | Test qui le prouve |

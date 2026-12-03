@@ -750,9 +750,9 @@ Les trois phases sont livrées le 2026-11-30 : phase 1 `e208476`, phase 2
   cliqué disparaît avec la vue ; un nœud latéral de la vue centrée dit sa
   colonne (« …, utilisé par ») ; un ancien lien tapé dans un onglet ouvert
   n'est lu qu'une fois (`popstate` puis `hashchange`).
-- **Ingress (§13)** : weebo-si ne déploie pas encore le portail
-  (`51f3c2b`) ; rien à élargir aujourd'hui, la future IngressRoute doit
-  être une règle `Host` seule (`docs/reprise.md`).
+- **Ingress (§13)** : au 2026-12-03, `develop` de weebo-si déploie le
+  chart 0.3.0 du portail, et son `IngressRoute` est déjà une règle `Host`
+  seule : rien à élargir. À revoir si une règle `PathPrefix` y entre.
 
 **Preuve (§6.P)** : observée par les suites automatisées et par le serveur
 de stub (`curl` : `/graphe/team-weebo/weebodevimage` et

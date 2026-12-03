@@ -19,5 +19,6 @@ Every project keeps its documentation here, either as plain markdown or as a
 - [Le self-service, phase 1 (RFC 0010)](self-service.md)
 - [Les métriques du portail et de l'opérateur](metriques.md)
 - [Où on en est](reprise.md) : le relais entre deux sessions de travail, à lire en premier
+- [Vérifications sur le cluster](verifications-cluster.md) : chaque observation des RFC 0007 à 0019 qui demande le vrai cluster
 - [Publier une version](release.md)
 - [Plan d'implémentation](plan-implementation.md), [rapport de nuit](rapport-nuit.md)

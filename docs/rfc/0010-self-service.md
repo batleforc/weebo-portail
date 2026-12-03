@@ -1019,7 +1019,9 @@ Phase 2 :
 - Au-delà de 8 retours simultanés, la réponse est « Forgejo ne répond pas »
   au lieu d'une attente.
 - La CA de Forgejo réutilise `[auth] ca_file`.
-- §10.1 : l'alerte `invalid_client` n'est pas branchée.
+- §10.1 : l'alerte `invalid_client` est écrite dans `docs/metriques.md`
+  (2026-12-03) sur `weebo_portal_selfservice_pull_requests_total` ; la
+  poser dans l'outil d'alerte de weebo-si reste un geste là-bas.
 - §4.4 : l'API des offres renvoie en plus `forgeUrl`, `pullRequests.ready`
   et `login` ; `Viewer` gagne `sub`.
 
@@ -1064,7 +1066,7 @@ trouvé alors s'ajoute ici.
 | # | Preuve |
 | --- | --- |
 | T1 | `closed_and_forged_offers_are_refused`, `a_stale_pass_closes_every_offer` ; le refus d'Argo CD n'est pas testé ici |
-| T2 | `a_team_that_is_not_yours_is_refused_before_any_read` ; la revérification entre le clic et le retour de Forgejo est écrite mais **pas testée** |
+| T2 | `a_team_that_is_not_yours_is_refused_before_any_read` ; la revérification entre le clic et le retour de Forgejo : `a_team_left_between_the_click_and_the_return_writes_nothing` (2026-12-03) |
 | T3 | `every_shipped_offer_matches_its_crd`, `the_gate_refuses_a_broken_offer`, `closed_and_forged_offers_are_refused` |
 | T4 | `hostile_values_never_shape_the_yaml` ; cible de fuzz `selfservice_render` |
 | T5 | `the_pull_request_is_opened_under_the_person_and_the_token_never_leaks`, `only_https_forges` ; les réglages `[oauth2]` de la mitigation ne sont pas posés (décision 26) |

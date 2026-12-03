@@ -592,3 +592,9 @@ fuzz `descriptor` étendue à l'annotation ; T4 la requête bornée
 T3 et T5 acceptés.
 
 **Supply chain (§8)** : aucune dépendance ajoutée.
+
+**Revue du 2026-12-03** : le test `mirror_reads_one_configmap_at_most` du
+§14 n'existe pas sous ce nom ; sa preuve (un seul ConfigMap lu, `limit=1`,
+sélecteur de label) est dans
+`the_workspace_routes_send_gets_in_the_viewers_namespace_only`
+(`crates/portal-http/tests/workspaces_reads.rs`).
