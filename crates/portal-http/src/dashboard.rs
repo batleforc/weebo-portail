@@ -238,6 +238,9 @@ impl Dashboard {
             open: self.open_link(dw, namespace),
             image: image_repo(&dw.spec.template),
             mirror: false,
+            repos: workspace_repos(std::slice::from_ref(dw))
+                .into_iter()
+                .collect(),
         }
     }
 
@@ -437,6 +440,11 @@ pub struct Workspace {
     /// Its namespace holds the configuration the hardening mounts in every
     /// workspace (`registry-config`): its packages come from the mirror.
     pub mirror: bool,
+    /// RFC 0009 §4.2: the repositories it clones, as `host/owner/repo`
+    /// (credentials, scheme and `.git` dropped), shown as text: a project
+    /// the viewer cannot read in the catalogue is not linked.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub repos: Vec<String>,
 }
 
 /// A workspace's volume (RFC 0009 §6.2): Longhorn's allocated blocks, an

@@ -3732,6 +3732,13 @@
             ],
             "description": "`status.phase` as the operator wrote it."
           },
+          "repos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "RFC 0009 §4.2: the repositories it clones, as `host/owner/repo`\n(credentials, scheme and `.git` dropped), shown as text: a project\nthe viewer cannot read in the catalogue is not linked."
+          },
           "since": {
             "type": [
               "string",

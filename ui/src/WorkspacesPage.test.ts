@@ -132,6 +132,16 @@ test("the home page: what blocks first, then « Mes workspaces »; states in wor
   expect(document.title).toBe("Mon périmètre · Weebo-SI");
 });
 
+test("RFC 0009 §4.2: block 1 shows the repository a workspace clones, as text, never a link to a card", async () => {
+  const cloning = ws("weebo-dotfiles-che", { repos: ["git.weebo.poc/batleforc/weebo-dotfiles", HOSTILE] });
+  api.fetchWorkspaces.mockResolvedValue(list([cloning]));
+  const wrapper = await at("");
+  const name = wrapper.get("[aria-labelledby='workspaces'] tbody tr .name");
+  expect(name.findAll(".sub").map((s) => s.text())).toEqual(["dépôt : git.weebo.poc/batleforc/weebo-dotfiles", `dépôt : ${HOSTILE}`]);
+  expect(name.findAll("a").map((a) => a.attributes("href"))).toEqual(["/workspaces/weebo-dotfiles-che"]);
+  expect(name.find("script").exists()).toBe(false);
+});
+
 test("RFC 0013 phase 2: « Mon périmètre » says what it covers and its verdict; the bay counts what blocks", async () => {
   api.fetchWorkspaces.mockResolvedValue(list([failed, ws("weebo-dotfiles-che"), dormant]));
   api.fetchProjects.mockResolvedValue(

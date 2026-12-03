@@ -72,7 +72,7 @@ const workspaces: Workspace[] = [
     checks: [ok("workspace-failed", "NotFailed"), ok("workspace-contract", "Current"), { name: "workspace-volume", value: "watch", reason: "AlmostFull", message: "93 %" }],
     volume: { pvc: "storage-weebo-portail", size: 20 * 1024 ** 3, percent: 93 },
   }),
-  ws("weebo-dotfiles-che", { state: "starting", phase: "Starting", since: NOW }),
+  ws("weebo-dotfiles-che", { state: "starting", phase: "Starting", since: NOW, repos: ["git.weebo.poc/batleforc/weebo-dotfiles-che"] }),
   ws("weebo-si", {
     phase: "Stopped",
     state: "stopped",

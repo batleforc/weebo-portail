@@ -24,7 +24,7 @@ const rows = computed(() =>
   listOf<Workspace>(
     props.list.items,
     { text: text.value, state: state.value, sort: sort.value },
-    { words: (w) => [w.name, d.state[w.state]], action: (w) => workspaceLevel(w) !== undefined, name: (w) => w.name, rank: (w) => RANK[workspaceLevel(w) ?? "none"] },
+    { words: (w) => [w.name, d.state[w.state], ...(w.repos ?? [])], action: (w) => workspaceLevel(w) !== undefined, name: (w) => w.name, rank: (w) => RANK[workspaceLevel(w) ?? "none"] },
   ),
 );
 const RANK = { todo: 0, watch: 1, none: 2 } as const;
@@ -101,6 +101,11 @@ const caption = computed(() => d.caption(rows.value.length, props.list.items.len
               class="name"
             >
               <a :href="workspaceHref(w.name)">{{ w.name }}</a>
+              <span
+                v-for="r in w.repos ?? []"
+                :key="r"
+                class="sub"
+              >{{ d.repo }}{{ r }}</span>
             </th>
             <td class="c-vol">
               <template v-if="w.volume">
@@ -163,6 +168,7 @@ tbody th, tbody td {
 tbody tr:hover { background: var(--ground-raised); }
 .name { overflow-wrap: anywhere; }
 .name a { color: var(--ink); }
+.sub { display: block; font-size: var(--t-meta); color: var(--ink-dim); }
 .c-state { width: 136px; white-space: nowrap; }
 .c-vol { width: 96px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .c-act { text-align: right; white-space: nowrap; }

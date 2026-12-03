@@ -329,6 +329,8 @@ export const messages = {
     noMatch: "Aucun workspace ne correspond à ce filtre.",
     colState: "État",
     colWorkspace: "Workspace",
+    /** RFC 0009 §4.2: the repository it clones, as text, never a link to a card. */
+    repo: "dépôt : ",
     colVolume: "Volume",
     colGesture: "Geste",
     colObject: "Objet",
