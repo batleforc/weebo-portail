@@ -1,4 +1,4 @@
-# Où on en est (reprise du 2026-11-30)
+# Où on en est (reprise du 2026-12-03)
 
 Cette page est le relais entre deux sessions de travail : tout ce qu'une
 nouvelle session doit savoir et qui ne se lit ni dans le code ni dans
@@ -9,19 +9,34 @@ son contenu est périmé.
 
 | Dépôt | Branche | État |
 | --- | --- | --- |
-| weebo-portail | `main` | v0.4.0 taguée ; `main` poussée avec la phase 1 de la RFC 0013 et cette page |
+| weebo-portail | `main` | v0.7.0 taguée (`0427d71`), RFC 0016 comprise |
+| weebo-portail | `feat/rfc-0018-0019` | PR #2 ouverte, **non fusionnée** : RFC 0018 et 0019 livrées (13 commits) ; job `check` rouge, voir « État de la CI » |
 | weebo-si | `feat/portal-paths` | poussée (`422c09c4`), **non fusionnée**. Sur le poste d'origine restent 123 fichiers modifiés non commités de l'exploitant, qui ne suivent pas par git |
 
 `develop` est la **branche de déploiement** de weebo-si : Argo CD la suit,
 tout ce qui y est fusionné part en production.
+
+## État de la CI (2026-12-03)
+
+- **Toute PR échoue au pas « Conventional commits »** : cog 7.0.0 (mise
+  suit `latest`) lit `user.name` dans `cog verify` et panique sans identité
+  git (exit 134). Le pas ne tourne que sur une PR, d'où `main` vert. Le job
+  s'arrête là : **lint et tests de la PR #2 n'ont jamais tourné en CI**.
+  Correctif : `git config user.name/user.email` dans ce pas
+  (branche `fix/ci-audit-cog`, issue de `main`).
+- **La nuit de `main` échoue à `task audit`** depuis le 2026-12-02 :
+  cross-spawn 7.0.6 (GHSA-ghv9-86vm-4v8m, critique), épinglé par
+  `@hey-api/shared` 0.5.0, dernière version ; corrigé par une surcharge
+  pnpm (`ui/pnpm-workspace.yaml`). Et `pin-project-lite` 0.2.18, retiré de
+  crates.io, refusé par `cargo audit` : passé en 0.2.19. Même branche.
 
 ## Ce qui attend un geste de l'exploitant
 
 **Toutes les observations sur le cluster** des RFC 0007 à 0019 sont
 rassemblées, avec leur commande et le résultat attendu, dans
 `docs/verifications-cluster.md` (2026-12-03), à jouer en une séance.
-Urgent : les deux exceptions d'audit de weebo-forgejo expirent le
-2026-12-05.
+Les exceptions d'audit de weebo-forgejo : pam-libs retirée
+(`fix/audit-exceptions`), RUSTSEC-2026-0620 repoussée au 2026-12-12.
 
 Revue du 2026-12-03 (branche `feat/rfc-gaps-0007-0019`, sur
 `feat/rfc-0018-0019`) : constats de la PR #2 corrigés, élection de leader
@@ -42,6 +57,10 @@ la colonne `angos` (remplacée par la colonne Déploiement de la RFC 0013) et
 un battement `endoflife` dans l'index (décision de `docs/technologies.md`).
 Reste non émis : `catalog_forge_requests_total`, `catalog_file_errors_total`,
 `catalog_status_writes_total`, `catalog_workspace_usage_last_sync_seconds`.
+
+Les trois correctifs de CI (`fix/ci-audit-cog` : cross-spawn,
+pin-project-lite, identité git de `cog`) sont aussi repris sur la PR #2 :
+la fusionner une fois le job `check` vert rend `main` vert.
 
 1. **Publier le brouillon de release v0.4.0** sur GitHub (images et chart
    sont déjà sur `ghcr.io` ; `docs/release.md`).
@@ -243,6 +262,17 @@ ne manque que les briques et un filtre dans « Ce qui bloque ». Prochaine
 contrôle, filtre de team et briques sous « plateforme » ; voir
 `docs/interfaces-et-exploitation.md` et `docs/contact-de-team.md`. Reste
 pour 0.9.0 : refuser `dashboard_url` et retirer `dashboardUrl` de l'API.
+
+**Lot D livré** par la RFC 0019 (phases 1 à 5, même branche) :
+Alertmanager, Grafana, Gatus et Uptime Kuma derrière le port `AlertSource`,
+webhook entrant qui ne fait que réveiller la passe ; voir
+`docs/interfaces-et-exploitation.md`. ClickStack n'est pas livré (décision
+6 : pas d'API de liste confirmée, §6.P) ; le chemin Grafana et la forme de
+la réponse de Gatus restent à constater sur un vrai cluster (RFC 0019 §18).
+Reste le **lot C**, à écrire dans la RFC 0017.
+
+**Numérotation** : la 0017 reste réservée (déploiements et révisions, lot
+C) ; la prochaine nouvelle RFC est la **0020** (`docs/rfc/README.md`).
 
 ## Décisions de l'exploitant à ne pas rediscuter
 
