@@ -27,6 +27,14 @@ export const messages = {
   navSelfService: "Self-service",
   signIn: "Se connecter",
   signOut: "Se déconnecter",
+  // batlehub-design « Preferences »: stored as a preference, never resolved.
+  theme: {
+    trigger: "Thème",
+    label: "Thème",
+    names: { system: "Système", light: "Clair", dark: "Sombre" },
+    note: (now: string) => `Système suit votre appareil, actuellement ${now.toLowerCase()}.`,
+    said: (name: string) => `Thème : ${name.toLowerCase()}.`,
+  },
   signedInAs: "Connecté en tant que",
   signedOut: {
     title: "Portail de plateforme",

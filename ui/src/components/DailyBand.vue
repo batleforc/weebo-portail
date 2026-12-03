@@ -37,8 +37,10 @@ defineProps<{ message: string; by?: string | null | undefined }>();
 .by { margin-left: auto; flex: none; font-size: var(--t-meta); letter-spacing: 0.1em; text-transform: uppercase; }
 p { margin: 0; font-size: var(--t-row); max-width: 110ch; overflow-wrap: anywhere; }
 /* Dark: the ink pole is the page's brightest surface; a raised strip instead. */
+:root[data-theme="dark"] .band { background: var(--ground-raised); color: var(--ink); border-bottom: 1px solid var(--rule-strong); }
+/* Without the theme script: the system's answer. */
 @media not (prefers-color-scheme: light) {
-  .band { background: var(--ground-raised); color: var(--ink); border-bottom: 1px solid var(--rule-strong); }
+  :root:not([data-theme]) .band { background: var(--ground-raised); color: var(--ink); border-bottom: 1px solid var(--rule-strong); }
 }
 @media (max-width: 900px) {
   .band { padding: var(--s3) var(--s4); flex-direction: column; gap: var(--s1); }

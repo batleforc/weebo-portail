@@ -5,7 +5,8 @@ import vue from "eslint-plugin-vue";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
-  { ignores: ["dist/", "src/client/", "node_modules/"] },
+  // public/theme.js runs before the bundle, outside the TS project (src/theme.ts is its twin).
+  { ignores: ["dist/", "src/client/", "node_modules/", "public/"] },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   vue.configs["flat/recommended"],

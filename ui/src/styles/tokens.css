@@ -119,8 +119,9 @@
   --focus: oklch(0.55 0.11 85); /* 4.48:1 */
 }
 
-/* weebo-portail: no theme preference control yet (DESIGN.md « Stored
-   Preference »); the system answer is followed through the media query. */
+/* weebo-portail: the preference (ThemeMenu.vue) is resolved on <html> by
+   public/theme.js before first paint; this media query is only the answer
+   when that script did not run. */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
   --ground: oklch(0.97 0.008 18);

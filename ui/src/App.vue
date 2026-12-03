@@ -34,6 +34,7 @@ import SheetBay from "./components/SheetBay.vue";
 import StateMatrix from "./components/StateMatrix.vue";
 import MePage from "./components/MePage.vue";
 import TodoPage from "./components/TodoPage.vue";
+import ThemeMenu from "./components/ThemeMenu.vue";
 import WorkspaceCard from "./components/WorkspaceCard.vue";
 import WorkspacesTable from "./components/WorkspacesTable.vue";
 import { teamsOf } from "./catalogue";
@@ -609,22 +610,22 @@ onBeforeUnmount(() => {
       v-if="me"
       :load="commandEntries"
     />
-    <div
-      v-if="me"
-      class="who"
-    >
-      <a
-        class="meta"
-        href="/me"
-        :aria-current="route.page === 'me' ? 'page' : undefined"
-      ><span class="visually-hidden">{{ m.signedInAs }} </span>{{ me.email }}<span class="visually-hidden"> — {{ m.account.link }}</span></a>
-      <button
-        type="button"
-        class="ctl"
-        @click="leave"
-      >
-        {{ m.signOut }}
-      </button>
+    <div class="who">
+      <template v-if="me">
+        <a
+          class="meta"
+          href="/me"
+          :aria-current="route.page === 'me' ? 'page' : undefined"
+        ><span class="visually-hidden">{{ m.signedInAs }} </span>{{ me.email }}<span class="visually-hidden"> — {{ m.account.link }}</span></a>
+        <button
+          type="button"
+          class="ctl"
+          @click="leave"
+        >
+          {{ m.signOut }}
+        </button>
+      </template>
+      <ThemeMenu />
     </div>
   </header>
   <DailyBand
