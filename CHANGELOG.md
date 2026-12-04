@@ -2,6 +2,24 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.8.1](https://github.com/batleforc/weebo-portail/compare/68ee0cebd9aed70fc3a12ddae04c717a64b962b6..v0.8.1) - 2026-12-04
+#### Features
+- (**plugins**) RFC 0020 phase 4, offer rules and forgejo-org as a plugin - ([9945b13](https://github.com/batleforc/weebo-portail/commit/9945b13a37e6536b24f7bc7684d38006217ee4d4)) - Max Batleforc, Claude Opus 5.5
+- (**plugins**) RFC 0020 phase 3, plugin tabs without a real plugin yet - ([ac960cc](https://github.com/batleforc/weebo-portail/commit/ac960cc499d250868e523c8a135ebc97efb90fe3)) - Max Batleforc, Claude Opus 5.5
+- (**plugins**) RFC 0020 phases 1 and 2, checks and open ports as plugins - ([88e5d9c](https://github.com/batleforc/weebo-portail/commit/88e5d9ce6db5e703703b92934b3cd34675305934)) - Max Batleforc, Claude Opus 5.5
+- (**plugins**) RFC 0020 phase 0, the plugin contract with no plugin yet - ([e8ba1ed](https://github.com/batleforc/weebo-portail/commit/e8ba1ed0b2b161a591a4c88cbbb72c7f5f0c75db)) - Max Batleforc, Claude Opus 5.5
+#### Bug Fixes
+- (**chart**) the operator may read the Resource CRD it checks at start - ([aacbf4a](https://github.com/batleforc/weebo-portail/commit/aacbf4a707c7e4c357a9e6e012f8a02d75a299d7)) - Max Batleforc, Claude Opus 5.5
+#### Documentation
+- (**plugins**) the plugins ship in 0.8.1, the aliases stay refused from 0.10.0 - ([54e258f](https://github.com/batleforc/weebo-portail/commit/54e258f68239cc5919e3897a3cfb91dc8ada13a3)) - Max Batleforc, Claude Opus 5.5
+- (**plugins**) the aliases are refused from 0.10.0, not 0.9.0 - ([c0bce03](https://github.com/batleforc/weebo-portail/commit/c0bce03a0c28c28ca6ceaaa1cd560ec362adfa02)) - Max Batleforc, Claude Opus 5.5
+- (**plugins**) RFC 0020 phase 5, the plugin guide and generated lists - ([9aedd25](https://github.com/batleforc/weebo-portail/commit/9aedd255f4fc8851fac9619873fba2ca8f5a0faf)) - Max Batleforc, Claude Opus 5.5
+- (**reprise**) state of 2026-12-04, RFC 0020 merged and what is left - ([0300c68](https://github.com/batleforc/weebo-portail/commit/0300c6806ea3c514c09b7783647d7f8feabb361e)) - Max Batleforc, Claude Opus 5.5
+- (**rfc**) RFC 0020, the open questions settled as proposed - ([7f1607f](https://github.com/batleforc/weebo-portail/commit/7f1607fe265cf53af7c84544698d027aa9f88b7c)) - Max Batleforc, Claude Opus 5.5
+- (**rfc**) RFC 0020 draft, plugins - ([68ee0ce](https://github.com/batleforc/weebo-portail/commit/68ee0cebd9aed70fc3a12ddae04c717a64b962b6)) - Max Batleforc, Claude Opus 5.5
+
+- - -
+
 ## [v0.8.0](https://github.com/batleforc/weebo-portail/compare/32abb35ede0801fe18773c5375ca3e712c5d8c4c..v0.8.0) - 2026-12-04
 #### Features
 - (**alerts**) Uptime Kuma source and its Prometheus text parser (RFC 0019 phase 5) - ([d493dd6](https://github.com/batleforc/weebo-portail/commit/d493dd643c415312335faefcb12e011f42d73b8f)) - Max Batleforc, Claude Opus 5.5
