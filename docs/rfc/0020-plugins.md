@@ -950,8 +950,8 @@ Phase 5 (branche `feat/rfc-0020-phase-5`, 2026-12-04) :
   `plugins-doc`, lancé par `task recu`) entre deux commentaires HTML, et
   `the_generated_docs_match_the_manifests` échoue si elles ont dérivé.
 - **Retrait annoncé pour 0.10.0** : v0.8.0 est sortie sans les plugins,
-  qui arrivent en 0.9.0 ; les alias y restent lus, une version de
-  recouvrement, comme `dashboard_url` (RFC 0018) :
+  qui arrivent en 0.8.1 ; les alias restent lus en 0.8.x et 0.9.x, une
+  période de recouvrement, comme `dashboard_url` (RFC 0018) :
   `[features.checks]` et `operator.checks.*`, et l'offre avec
   `server_set` sans `behavior`. L'opérateur l'écrit au démarrage pour
   chacun ; `values-forges.yaml` garde l'alias exprès, pour qu'il reste

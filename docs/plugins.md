@@ -152,7 +152,7 @@ adresse `/projets/<ns>/<nom>/<plugin>.<onglet>`.
 ## Alias en voie de retrait
 
 Ces anciennes façons d'activer un plugin sont lues avec un avertissement au
-démarrage, et **refusées à partir de 0.10.0** (les plugins arrivent en 0.9.0 : une version de recouvrement) :
+démarrage, et **refusées à partir de 0.10.0** (les plugins arrivent en 0.8.1 ; 0.8.x et 0.9.x les tolèrent) :
 
 | Ancien | Remplacé par |
 | --- | --- |

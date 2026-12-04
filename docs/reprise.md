@@ -92,7 +92,7 @@ vie, CRD `CatalogPanel` et onglets de plugin (droits
 section générée de `docs/metriques.md` (`task plugins:doc`). Écarts : §18
 de la RFC.
 
-Alias tolérés en 0.9.0, **refusés à partir de 0.10.0** (v0.8.0 est sortie
+Plugins sortis en 0.8.1 ; alias tolérés en 0.8.x et 0.9.x, **refusés à partir de 0.10.0** (v0.8.0 est sortie
 sans plugins) : `[features.checks]` / `operator.checks.*`, et l'offre
 d'organisation sans `behavior`. weebo-si ne pose plus
 `operator.checks.*` (#627) ; il reste à poser `behavior: forgejo-org.owner`
