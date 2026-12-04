@@ -1,0 +1,42 @@
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "Application",
+  "metadata": {
+    "name": "weebo-portail",
+    "namespace": "argocd",
+    "resourceVersion": "48211950",
+    "uid": "3c1d9e2f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
+  },
+  "spec": {
+    "destination": { "namespace": "portal", "server": "https://kubernetes.default.svc" },
+    "project": "default",
+    "source": {
+      "chart": "weebo-portail",
+      "repoURL": "ghcr.io/batleforc/charts",
+      "targetRevision": "0.4.0"
+    }
+  },
+  "status": {
+    "health": { "status": "Healthy" },
+    "history": [
+      {
+        "deployStartedAt": "2026-11-30T19:39:51Z",
+        "deployedAt": "2026-11-30T19:40:00Z",
+        "id": 3,
+        "revision": "sha256:050db5e4c3b2a1908f7e6d5c4b3a29180f7e6d5c4b3a29180f7e6d5c4b3a2918",
+        "source": { "chart": "weebo-portail", "repoURL": "ghcr.io/batleforc/charts", "targetRevision": "0.3.0" }
+      }
+    ],
+    "reconciledAt": "2026-12-03T13:00:12Z",
+    "summary": {
+      "images": [
+        "ghcr.io/batleforc/weebo-portail:0.3.0",
+        "ghcr.io/batleforc/weebo-portail-operator:0.3.0"
+      ]
+    },
+    "sync": {
+      "revision": "sha256:7a9e0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f90",
+      "status": "OutOfSync"
+    }
+  }
+}

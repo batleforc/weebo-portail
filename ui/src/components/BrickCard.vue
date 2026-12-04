@@ -9,8 +9,9 @@ import { computed, nextTick } from "vue";
 import type { Brick, BrickDetail, ProjectSummary, WorkspaceList } from "../client";
 import { needsAttention, safeHref } from "../bricks";
 import { markOf } from "../catalogue";
-import { messages } from "../messages";
-import { brickHref, egoHref, type BrickTab } from "../route";
+import { formatDate, messages } from "../messages";
+import { brickDeployState, deployedBy } from "../projects";
+import { brickHref, egoHref, projectHref, type BrickTab } from "../route";
 import BuildTab from "./BuildTab.vue";
 import DotIcon from "./DotIcon.vue";
 import OperationsTab from "./OperationsTab.vue";
@@ -36,6 +37,8 @@ function again(tab: string): void {
 }
 
 const attention = computed(() => needsAttention(props.detail.brick));
+/** RFC 0017: the listed project whose repository deploys it; absent for whoever does not list it. */
+const deployer = computed(() => deployedBy(props.detail.brick, props.projects ?? []));
 
 const band = computed((): Cell[] => {
   const d = props.detail;
@@ -162,6 +165,19 @@ const band = computed((): Cell[] => {
     <h3 id="brick-deploy-title">
       {{ messages.tabs.deploiement }}
     </h3>
+    <p
+      v-if="detail.brick.revision"
+      class="meta"
+    >
+      <code>{{ t.revision(detail.brick.revision.slice(0, 7), detail.brick.deployedAt ? formatDate(detail.brick.deployedAt) : undefined) }}</code>
+    </p>
+    <p
+      v-if="deployer"
+      class="deployed-by"
+    >
+      {{ t.deployedBy(deployer.title ?? deployer.name) }} : {{ brickDeployState(detail.brick, deployer) }}
+      <a :href="projectHref(deployer.namespace, deployer.name, 'deploiement')"><span aria-hidden="true">→ </span>{{ t.projectLabel(deployer.title ?? deployer.name) }}</a>
+    </p>
     <p v-if="!safeHref(detail.brick.link)">
       {{ t.noLink }}
     </p>

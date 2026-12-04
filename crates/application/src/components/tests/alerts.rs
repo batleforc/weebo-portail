@@ -357,6 +357,8 @@ async fn brick_alert_follows_destination_namespace() {
         annotations: Default::default(),
         sync: None,
         health: None,
+        sources: Vec::new(),
+        deployed_at: None,
     }];
     let mut p = pass(&s, &f, &[("am", SourceKind::Alertmanager)]).with_build(Some(BuildSettings {
         lint_contexts: vec!["lint".into()],
@@ -407,6 +409,8 @@ async fn brick_with_an_ambiguous_application_takes_no_alert() {
         annotations: Default::default(),
         sync: None,
         health: None,
+        sources: Vec::new(),
+        deployed_at: None,
     };
     let apps = [
         app("argocd", "dex-system"),

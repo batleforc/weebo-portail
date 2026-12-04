@@ -320,6 +320,8 @@ fn brick(name: &str, labels: &[(&str, &str)], repo: &str, project: &str) -> Appl
         annotations: Default::default(),
         sync: None,
         health: None,
+        sources: Vec::new(),
+        deployed_at: None,
     }
 }
 

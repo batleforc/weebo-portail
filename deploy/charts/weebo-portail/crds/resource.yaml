@@ -44,6 +44,18 @@
               "spec": {
                 "description": "A platform brick (RFC 0007 §4.2, §5.5). Written by the operator only, in\n`catalog-public` (labelled public) or `catalog-unclaimed` (the rest).",
                 "properties": {
+                  "deployedAt": {
+                    "description": "`deployedAt` of that deployment (RFC 3339).",
+                    "maxLength": 64,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "deployedFrom": {
+                    "description": "`host/owner/repo` of the source that commit is from (`repo_key`,\nnever credentials): the portal resolves it against the projects\nthe viewer lists (threat T7).",
+                    "nullable": true,
+                    "pattern": "^[a-z0-9._/-]{1,512}$",
+                    "type": "string"
+                  },
                   "health": {
                     "description": "Argo CD `status.health.status` (`Healthy`, `Degraded`, ...).",
                     "maxLength": 64,
@@ -115,6 +127,12 @@
                     },
                     "maxItems": 32,
                     "type": "array"
+                  },
+                  "revision": {
+                    "description": "RFC 0017: the commit of its last deployment (`status.history`).",
+                    "nullable": true,
+                    "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+                    "type": "string"
                   },
                   "source": {
                     "description": "The source that wrote this brick.",

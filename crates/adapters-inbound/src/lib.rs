@@ -45,6 +45,7 @@ struct PassMetrics {
     check_names: std::collections::BTreeSet<String>,
     eol_up: Gauge<u64>,
     eol_last_sync: Gauge<f64>,
+    deployments: Gauge<u64>,
 }
 
 impl PassMetrics {
@@ -116,6 +117,11 @@ impl PassMetrics {
                 .with_description("Unix time of the last answer of the end-of-life source")
                 .with_unit("s")
                 .build(),
+            // RFC 0017 §10.1: a closed set of states, never a name.
+            deployments: meter
+                .u64_gauge("weebo_catalog_deployments")
+                .with_description("Argo CD Applications of the projects, by deployment state")
+                .build(),
         }
     }
 
@@ -148,6 +154,18 @@ impl PassMetrics {
         }
         if let Some(n) = r.grants {
             self.grants.record(n, &[]);
+        }
+        if let Some(counts) = &r.deployments {
+            use catalog_api::DeployState;
+            for (state, word) in [
+                (DeployState::UpToDate, "up_to_date"),
+                (DeployState::Behind, "behind"),
+                (DeployState::NotComparable, "not_comparable"),
+                (DeployState::Unknown, "unknown"),
+            ] {
+                let n = counts.get(&state).copied().unwrap_or(0);
+                self.deployments.record(n, &[KeyValue::new("state", word)]);
+            }
         }
         if let Some((up, last)) = r.eol {
             self.eol_up.record(u64::from(up), &[]);

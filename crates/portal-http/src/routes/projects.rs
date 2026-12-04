@@ -12,9 +12,9 @@ use std::collections::BTreeSet;
 use axum::Json;
 use axum::extract::{Path, State};
 use catalog_api::{
-    CatalogBuild, CatalogOperations, Check, CheckValue, Component, LABEL_ORIGIN, LABEL_SOURCE,
-    ORIGIN_PUBLISHED, RelationKind, RelationType, SpecState, StatusState, Support, TargetKind,
-    Visibility, reason, safe_link, tab_object_name,
+    CatalogBuild, CatalogOperations, Check, CheckValue, Component, DeployState, DeployStateReason,
+    DeployVia, LABEL_ORIGIN, LABEL_SOURCE, ORIGIN_PUBLISHED, RelationKind, RelationType, SpecState,
+    StatusState, Support, TargetKind, Visibility, reason, safe_link, tab_object_name,
 };
 
 use jiff::Timestamp;
@@ -90,6 +90,74 @@ pub struct ProjectSummary {
     /// the cluster knows without any declaration.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub facets: Vec<ProjectFacet>,
+    /// RFC 0017 §4.2: `host/owner/repo` of its confirmed locations (8 at
+    /// most): the browser resolves a brick's `deployedFrom` against them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub repo_keys: Vec<String>,
+    /// RFC 0017 §4.4: its Applications' versions and states (32 at most).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub deploy: Vec<DeploySummary>,
+    /// What the 32 left out: a brick absent from `deploy` is « à jour »
+    /// only when every one left out is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub facets_omitted: Option<FacetsOmittedView>,
+}
+
+/// One Application of a project, in the list (RFC 0017 §4.4).
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeploySummary {
+    pub name: String,
+    pub state: Option<DeployStateView>,
+    /// The deployed commit, 7 characters (shown, never compared).
+    pub version: Option<String>,
+    pub deployed_at: Option<String>,
+}
+
+/// `upToDate`, `behind`, `notComparable` or `unknown` (RFC 0017 §4.2).
+#[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum DeployStateView {
+    UpToDate,
+    Behind,
+    NotComparable,
+    Unknown,
+}
+
+impl From<DeployState> for DeployStateView {
+    fn from(s: DeployState) -> Self {
+        match s {
+            DeployState::UpToDate => Self::UpToDate,
+            DeployState::Behind => Self::Behind,
+            DeployState::NotComparable => Self::NotComparable,
+            DeployState::Unknown => Self::Unknown,
+        }
+    }
+}
+
+/// Why an Application is not comparable (RFC 0017 §4.2).
+#[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum DeployReasonView {
+    NoProjectSource,
+    TooManyRefs,
+    RefInvalid,
+}
+
+/// Where the version comes from (`commit` in RFC 0017 phase 1).
+#[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum DeployViaView {
+    Commit,
+}
+
+/// The facets left out of the 32 (RFC 0017 §4.2).
+#[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FacetsOmittedView {
+    pub total: u32,
+    /// Among them, Applications `Synced`/`Healthy` and up to date.
+    pub up_to_date: u32,
 }
 
 /// A project's place in a brick: its source (`argocd`, `angos`, ...) and
@@ -231,6 +299,8 @@ pub struct Project {
     pub locations: Vec<ProjectLocation>,
     /// Déploiement tab: the Argo CD Applications of the project.
     pub deployments: Vec<ProjectDeployment>,
+    /// RFC 0017: the facets left out of the 32 shown.
+    pub facets_omitted: Option<FacetsOmittedView>,
     /// The checks read in this object (RFC 0008 §4.2): the health is
     /// their count, for what the viewer could read.
     pub checks: Vec<ProjectCheck>,
@@ -673,6 +743,20 @@ pub struct ProjectDeployment {
     pub health: Option<String>,
     /// `https://` only (threat T9).
     pub link: Option<String>,
+    /// RFC 0017: the commit of its last deployment (`status.history`).
+    pub revision: Option<String>,
+    pub deployed_at: Option<String>,
+    pub via: Option<DeployViaView>,
+    pub state: Option<DeployStateView>,
+    pub state_reason: Option<DeployReasonView>,
+    /// The branch, pinned commit or tag it follows.
+    pub tracked_ref: Option<String>,
+    /// `trackedRef` is a commit or a tag, compared with the default branch.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[schema(required = false)]
+    pub pinned: bool,
+    /// The compare page on the forge, `https://` only; when behind.
+    pub compare_url: Option<String>,
 }
 
 fn ready_of(c: &Component) -> (Option<bool>, Option<String>, Option<String>) {
@@ -775,6 +859,42 @@ fn summary(
                     .collect()
             })
             .unwrap_or_default(),
+        repo_keys: status
+            .map(|s| {
+                let mut keys = catalog_domain::deploy::project_repos(s);
+                keys.sort();
+                keys.dedup();
+                keys.truncate(8);
+                keys
+            })
+            .unwrap_or_default(),
+        deploy: status
+            .map(|s| {
+                s.facets
+                    .iter()
+                    .filter(|f| f.source == catalog_api::Source::Argocd)
+                    .take(catalog_api::MAX_FACETS)
+                    .map(|f| DeploySummary {
+                        name: f.name.clone(),
+                        state: f.state.map(DeployStateView::from),
+                        version: f.revision.as_ref().map(|r| r.chars().take(7).collect()),
+                        deployed_at: f.deployed_at.clone(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        facets_omitted: status
+            .and_then(|s| s.facets_omitted)
+            .map(FacetsOmittedView::from),
+    }
+}
+
+impl From<catalog_api::FacetsOmitted> for FacetsOmittedView {
+    fn from(o: catalog_api::FacetsOmitted) -> Self {
+        Self {
+            total: o.total,
+            up_to_date: o.up_to_date,
+        }
     }
 }
 
@@ -803,6 +923,7 @@ impl From<&Component> for Project {
             runbook: None,
             locations: Vec::new(),
             deployments: Vec::new(),
+            facets_omitted: None,
             checks: Vec::new(),
             technologies: Vec::new(),
             eol_shown: true,
@@ -871,8 +992,29 @@ impl From<&Component> for Project {
                 sync: f.sync.clone(),
                 health: f.health.clone(),
                 link: f.link.as_deref().and_then(safe_link).map(str::to_owned),
+                revision: f.revision.clone(),
+                deployed_at: f.deployed_at.clone(),
+                via: f.via.and_then(|v| match v {
+                    DeployVia::Commit => Some(DeployViaView::Commit),
+                    DeployVia::Unknown => None,
+                }),
+                state: f.state.map(DeployStateView::from),
+                state_reason: f.state_reason.and_then(|r| match r {
+                    DeployStateReason::NoProjectSource => Some(DeployReasonView::NoProjectSource),
+                    DeployStateReason::TooManyRefs => Some(DeployReasonView::TooManyRefs),
+                    DeployStateReason::RefInvalid => Some(DeployReasonView::RefInvalid),
+                    DeployStateReason::Unknown => None,
+                }),
+                tracked_ref: f.tracked_ref.clone(),
+                pinned: f.pinned,
+                compare_url: f
+                    .compare_url
+                    .as_deref()
+                    .and_then(safe_link)
+                    .map(str::to_owned),
             })
             .collect();
+        p.facets_omitted = status.facets_omitted.map(FacetsOmittedView::from);
         p.checks = status.checks.iter().map(ProjectCheck::from).collect();
         p.technologies = status
             .technologies
@@ -1229,6 +1371,14 @@ mod tests {
                 sync: None,
                 health: Some("Degraded".into()),
                 link: Some("javascript:x".into()),
+                revision: Some("5129c0cf6a7b8c9d0e1f2a3b4c5d6e7f80912345".into()),
+                deployed_at: Some("2026-12-02T23:10:04Z".into()),
+                via: Some(DeployVia::Commit),
+                state: Some(DeployState::Behind),
+                state_reason: None,
+                tracked_ref: Some("develop".into()),
+                pinned: false,
+                compare_url: Some("javascript:x".into()),
             }],
             checks: vec![Check {
                 name: "argocd".into(),
@@ -1295,6 +1445,52 @@ mod tests {
         assert!(s.relations.is_empty());
         assert!(s.facets.is_empty());
         assert!(serde_json::to_value(&s).unwrap().get("relations").is_none());
+    }
+
+    /// RFC 0017 §4.4: the list carries the repository keys and a short
+    /// version per Application; the card the whole facet, its compare link
+    /// `https://` only, and what the 32 left out.
+    #[test]
+    fn deployments_reach_the_list_and_the_card() {
+        let mut c = component(true);
+        if let Some(s) = c.status.as_mut() {
+            s.locations[0].url = Some("https://git.weebo.poc/batleforc-org/WeeboDevImage".into());
+            s.facets_omitted = Some(catalog_api::FacetsOmitted {
+                total: 2,
+                up_to_date: 2,
+            });
+        }
+        let json = serde_json::to_value(summary(&c, false, None, true)).unwrap();
+        assert_eq!(
+            json["repoKeys"],
+            serde_json::json!(["git.weebo.poc/batleforc-org/weebodevimage"])
+        );
+        assert_eq!(
+            json["deploy"],
+            serde_json::json!([{
+                "name": "image", "state": "behind", "version": "5129c0c",
+                "deployedAt": "2026-12-02T23:10:04Z"
+            }])
+        );
+        assert_eq!(
+            json["facetsOmitted"],
+            serde_json::json!({"total": 2, "upToDate": 2})
+        );
+        let p = Project::from(&c);
+        let d = &p.deployments[0];
+        assert_eq!(d.state, Some(DeployStateView::Behind));
+        assert_eq!(d.tracked_ref.as_deref(), Some("develop"));
+        assert_eq!(d.compare_url, None, "never a non-https link");
+        assert_eq!(
+            p.facets_omitted,
+            Some(FacetsOmittedView {
+                total: 2,
+                up_to_date: 2
+            })
+        );
+        // Not ready: nothing of it.
+        let s = summary(&component(false), false, None, true);
+        assert!(s.repo_keys.is_empty() && s.deploy.is_empty());
     }
 
     /// RFC 0014 §13: a value written by a newer operator reads, and is

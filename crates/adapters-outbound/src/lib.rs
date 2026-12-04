@@ -108,7 +108,7 @@ use catalog_api::{
     CatalogIndex, INDEX_NAME, LABEL_MANAGED_BY, LABEL_SOURCE, MANAGED_BY, Resource, Source,
 };
 use catalog_application::{ApplicationSource, CatalogStore, PortError};
-use catalog_domain::{ApplicationView, Brick, Placement};
+use catalog_domain::{AppSource, ApplicationView, Brick, Placement, is_commit};
 use k8s_openapi::api::core::v1::{ConfigMap, Namespace};
 use kube::api::{
     Api, ApiResource, DeleteParams, DynamicObject, GroupVersionKind, ListParams, ObjectMeta, Patch,
@@ -167,35 +167,115 @@ fn repo_urls(app: &DynamicObject) -> Vec<String> {
         .collect()
 }
 
+/// RFC 0017 §4.2: each source with its revisions, aligned. A multi-source
+/// Application pairs `spec.sources[i]` with `revisions[i]` of the last
+/// `status.history[]` element and of `status.sync`; a single `spec.source`
+/// with their `revision`. Only a commit is kept: an OCI digest
+/// (`sha256:…`) is never one (§6.P.0).
+fn sources(app: &DynamicObject) -> Vec<AppSource> {
+    use serde_json::Value;
+    let last = app
+        .data
+        .pointer("/status/history")
+        .and_then(Value::as_array)
+        .and_then(|h| h.last());
+    let sync = app.data.pointer("/status/sync");
+    let commit = |v: Option<&Value>| {
+        v.and_then(Value::as_str)
+            .filter(|r| is_commit(r))
+            .map(str::to_owned)
+    };
+    let source = |s: &Value, at: &str| AppSource {
+        repo_url: s
+            .get("repoURL")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        // 256 characters at most: a longer one stays refused by `branch_ok`.
+        target_revision: s
+            .get("targetRevision")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .chars()
+            .take(256)
+            .collect(),
+        deployed: commit(last.and_then(|h| h.pointer(at))),
+        synced: commit(sync.and_then(|y| y.pointer(at))),
+    };
+    match app
+        .data
+        .pointer("/spec/sources")
+        .and_then(Value::as_array)
+        .filter(|a| !a.is_empty())
+    {
+        Some(many) => many
+            .iter()
+            .take(MAX_SOURCES)
+            .enumerate()
+            .map(|(i, s)| source(s, &format!("/revisions/{i}")))
+            .collect(),
+        None => app
+            .data
+            .pointer("/spec/source")
+            .map(|s| vec![source(s, "/revision")])
+            .unwrap_or_default(),
+    }
+}
+
+/// `deployedAt` of the last `status.history[]` element, when it reads as a
+/// time (RFC 0017 §4.3: unreadable, absent).
+fn deployed_at(app: &DynamicObject) -> Option<String> {
+    app.data
+        .pointer("/status/history")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|h| h.last())
+        .and_then(|h| h.get("deployedAt"))
+        .and_then(serde_json::Value::as_str)
+        .filter(|t| t.len() <= 64 && t.parse::<jiff::Timestamp>().is_ok())
+        .map(str::to_owned)
+}
+
+/// What the domain reads of an Application, bounded. Never
+/// `status.reconciledAt` nor `status.operationState`: they move every
+/// reconciliation and would rewrite every object (RFC 0017 §4.2).
+fn application_view(app: &DynamicObject) -> ApplicationView {
+    ApplicationView {
+        // RFC 0019 §6.1: where its brick runs, to attach its alerts.
+        destination_namespace: app
+            .data
+            .pointer("/spec/destination/namespace")
+            .and_then(serde_json::Value::as_str)
+            .filter(|ns| !ns.is_empty() && ns.len() <= 63)
+            .map(str::to_owned),
+        name: app.name_any(),
+        namespace: app.namespace().unwrap_or_default(),
+        repo_urls: repo_urls(app),
+        project: app
+            .data
+            .pointer("/spec/project")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+        labels: app.labels().clone(),
+        annotations: app.annotations().clone(),
+        sync: status_field(app, "sync"),
+        health: status_field(app, "health"),
+        sources: sources(app),
+        deployed_at: deployed_at(app),
+    }
+}
+
 impl ApplicationSource for ArgoApplications {
     async fn list(&self) -> Result<Vec<ApplicationView>, PortError> {
         Ok(components::list_all(&self.api, ListParams::default())
             .await?
             .iter()
-            .map(|app| ApplicationView {
-                // RFC 0019 §6.1: where its brick runs, to attach its alerts.
-                destination_namespace: app
-                    .data
-                    .pointer("/spec/destination/namespace")
-                    .and_then(serde_json::Value::as_str)
-                    .filter(|ns| !ns.is_empty() && ns.len() <= 63)
-                    .map(str::to_owned),
-                name: app.name_any(),
-                namespace: app.namespace().unwrap_or_default(),
-                repo_urls: repo_urls(app),
-                project: app
-                    .data
-                    .pointer("/spec/project")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned),
-                labels: app.labels().clone(),
-                annotations: app.annotations().clone(),
-                sync: status_field(app, "sync"),
-                health: status_field(app, "health"),
-            })
+            .map(application_view)
             .collect())
     }
 }
+
+#[cfg(test)]
+mod argo_tests;
 
 /// The catalog namespaces and the index.
 pub struct KubeCatalog {

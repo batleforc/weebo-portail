@@ -41,6 +41,8 @@ fuzz_target!(|data: &[u8]| {
             annotations: [(catalog_api::ANNOTATION_DEPENDS_ON.to_owned(), text.to_owned())].into(),
             sync: None,
             health: None,
+            sources: Vec::new(),
+            deployed_at: None,
         };
         let settings = catalog_domain::ArgocdSettings {
             namespace: "argocd".into(),

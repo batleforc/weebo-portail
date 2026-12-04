@@ -45,6 +45,42 @@ pub struct ApplicationView {
     /// `spec.destination.namespace` (RFC 0019 §6.1): where a brick's alerts
     /// are attached from.
     pub destination_namespace: Option<String>,
+    /// RFC 0017 §4.2: `spec.source`, or each `spec.sources[i]`, with the
+    /// revisions Argo CD gives it (aligned at read time).
+    pub sources: Vec<AppSource>,
+    /// `deployedAt` of the last `status.history[]` element.
+    pub deployed_at: Option<String>,
+}
+
+/// One source of an Application and its revisions, each a commit
+/// (`^[0-9a-f]{40}$` or `{64}`) or nothing: an OCI digest is never one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AppSource {
+    pub repo_url: String,
+    /// `targetRevision` as written; empty when absent.
+    pub target_revision: String,
+    /// Its revision in the last `status.history[]`: the version shown.
+    pub deployed: Option<String>,
+    /// Its `status.sync.revision(s)`: the revision compared (RFC 0017 §4.2).
+    pub synced: Option<String>,
+}
+
+/// A full commit id: 40 (SHA-1) or 64 (SHA-256) lower-case hex digits.
+pub fn is_commit(s: &str) -> bool {
+    matches!(s.len(), 40 | 64) && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The source whose commit a brick shows (RFC 0017 §4.2, « Briques »): the
+/// first with a deployed commit, and its `repo_key` when that key is plain
+/// `host/path` (no credentials, no query: threat T7).
+fn deployed_source(app: &ApplicationView) -> Option<(&str, Option<String>)> {
+    let s = app.sources.iter().find(|s| s.deployed.is_some())?;
+    let key = deploy::repo_key(&s.repo_url).filter(|k| {
+        k.len() <= 512
+            && k.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-'))
+    });
+    Some((s.deployed.as_deref()?, key))
 }
 
 /// Where a brick is written.
@@ -145,6 +181,8 @@ pub fn brick(app: &ApplicationView, settings: &ArgocdSettings) -> Brick {
         app.name
     );
     let (relations, relation_warnings) = brick_relations(app);
+    let (revision, deployed_from) =
+        deployed_source(app).map_or((None, None), |(rev, key)| (Some(rev.to_owned()), key));
     Brick {
         name: app.name.clone(),
         placement: if public {
@@ -161,6 +199,9 @@ pub fn brick(app: &ApplicationView, settings: &ArgocdSettings) -> Brick {
             link: safe_link(&link).map(str::to_owned),
             relations,
             relation_warnings,
+            revision,
+            deployed_at: app.deployed_at.clone(),
+            deployed_from,
         },
     }
 }
@@ -190,7 +231,53 @@ mod tests {
             annotations: Default::default(),
             sync: Some("OutOfSync".into()),
             health: Some("Healthy".into()),
+            sources: Vec::new(),
+            deployed_at: None,
         }
+    }
+
+    /// T7 (RFC 0017): a brick names the repository of its deployment by
+    /// `repo_key` only: no user, no token, no query; and its commit.
+    #[test]
+    fn deployed_from_has_no_credentials() {
+        let commit = "5129c0cf".repeat(5);
+        let mut a = app(&[]);
+        a.deployed_at = Some("2026-12-03T10:52:10Z".into());
+        for (url, want) in [
+            (
+                "https://bot:s3cret@git.batleforc.fr/batleforc/weebo-si.git",
+                Some("git.batleforc.fr/batleforc/weebo-si"),
+            ),
+            (
+                "ssh://git@git.batleforc.fr:2222/batleforc/weebo-si",
+                Some("git.batleforc.fr/batleforc/weebo-si"),
+            ),
+            (
+                "https://git.batleforc.fr/batleforc/weebo-si?token=abc",
+                None,
+            ),
+            ("https://git.batleforc.fr/batleforc/weebo-si#frag", None),
+        ] {
+            a.sources = vec![AppSource {
+                repo_url: url.into(),
+                target_revision: "develop".into(),
+                deployed: Some(commit.clone()),
+                synced: None,
+            }];
+            let spec = brick(&a, &settings()).spec;
+            assert_eq!(spec.deployed_from.as_deref(), want, "{url}");
+            assert_eq!(spec.revision.as_deref(), Some(commit.as_str()));
+            assert_eq!(spec.deployed_at.as_deref(), Some("2026-12-03T10:52:10Z"));
+            let json = serde_json::to_string(&spec).unwrap();
+            assert!(
+                !json.contains("s3cret") && !json.contains("token"),
+                "{json}"
+            );
+        }
+        // No deployed commit (an OCI digest, never deployed): nothing named.
+        a.sources[0].deployed = None;
+        let spec = brick(&a, &settings()).spec;
+        assert_eq!((spec.revision, spec.deployed_from), (None, None));
     }
 
     /// RFC 0016 §4.2, T2: the annotation's references, `resource` by

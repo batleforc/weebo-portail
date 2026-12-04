@@ -1596,6 +1596,19 @@
           "owner"
         ],
         "properties": {
+          "deployedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deployedFrom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`host/owner/repo` its Application reads: the browser resolves it\nagainst the `repoKeys` of the projects it lists (« Déployée par »)."
+          },
           "health": {
             "type": [
               "string",
@@ -1625,6 +1638,13 @@
               "$ref": "#/components/schemas/ProjectRelation"
             },
             "description": "RFC 0016: what it uses, from its Application's annotation, as\nwritten; the browser resolves them like a project's."
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 0017: the commit of its last deployment, and when."
           },
           "sync": {
             "type": [
@@ -1905,6 +1925,67 @@
           }
         }
       },
+      "DeployReasonView": {
+        "type": "string",
+        "description": "Why an Application is not comparable (RFC 0017 §4.2).",
+        "enum": [
+          "noProjectSource",
+          "tooManyRefs",
+          "refInvalid"
+        ]
+      },
+      "DeployStateView": {
+        "type": "string",
+        "description": "`upToDate`, `behind`, `notComparable` or `unknown` (RFC 0017 §4.2).",
+        "enum": [
+          "upToDate",
+          "behind",
+          "notComparable",
+          "unknown"
+        ]
+      },
+      "DeploySummary": {
+        "type": "object",
+        "description": "One Application of a project, in the list (RFC 0017 §4.4).",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "deployedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeployStateView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The deployed commit, 7 characters (shown, never compared)."
+          }
+        }
+      },
+      "DeployViaView": {
+        "type": "string",
+        "description": "Where the version comes from (`commit` in RFC 0017 phase 1).",
+        "enum": [
+          "commit"
+        ]
+      },
       "Diagnostic": {
         "type": "object",
         "description": "A named failure: the page says its sentence **above** `raw`, never in\nits place (§4.2). It triggers nothing (threat T6).",
@@ -1944,6 +2025,27 @@
           "error": {
             "type": "string",
             "description": "A stable code: `unauthenticated`, `not_found`, `unavailable`,\n`bad_request`, `too_many_requests`, `internal`."
+          }
+        }
+      },
+      "FacetsOmittedView": {
+        "type": "object",
+        "description": "The facets left out of the 32 (RFC 0017 §4.2).",
+        "required": [
+          "total",
+          "upToDate"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "upToDate": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Among them, Applications `Synced`/`Healthy` and up to date.",
+            "minimum": 0
           }
         }
       },
@@ -2598,6 +2700,17 @@
             },
             "description": "The hosts of the `IngressRoute`s tied to the project."
           },
+          "facetsOmitted": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FacetsOmittedView",
+                "description": "RFC 0017: the facets left out of the 32 shown."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "interfaces": {
             "type": "array",
             "items": {
@@ -2797,6 +2910,19 @@
           "name"
         ],
         "properties": {
+          "compareUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The compare page on the forge, `https://` only; when behind."
+          },
+          "deployedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "health": {
             "type": [
               "string",
@@ -2813,14 +2939,62 @@
           "name": {
             "type": "string"
           },
+          "pinned": {
+            "type": "boolean",
+            "description": "`trackedRef` is a commit or a tag, compared with the default branch."
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 0017: the commit of its last deployment (`status.history`)."
+          },
           "source": {
             "type": "string",
             "description": "`argocd`."
+          },
+          "state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeployStateView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stateReason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeployReasonView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "sync": {
             "type": [
               "string",
               "null"
+            ]
+          },
+          "trackedRef": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The branch, pinned commit or tag it follows."
+          },
+          "via": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeployViaView"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         }
@@ -3113,6 +3287,13 @@
             },
             "description": "Code, Interfaces and Déploiement; never Build's (RFC 0008 T1). Name\nand value only: a row shows a mark, the card says why (RFC 0013 §18)."
           },
+          "deploy": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeploySummary"
+            },
+            "description": "RFC 0017 §4.4: its Applications' versions and states (32 at most)."
+          },
           "description": {
             "type": [
               "string",
@@ -3133,6 +3314,17 @@
               "$ref": "#/components/schemas/ProjectFacet"
             },
             "description": "RFC 0014 phase 2: the bricks it is known in (32 at most), a link\nthe cluster knows without any declaration."
+          },
+          "facetsOmitted": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FacetsOmittedView",
+                "description": "What the 32 left out: a brick absent from `deploy` is « à jour »\nonly when every one left out is."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "forges": {
             "type": "array",
@@ -3180,6 +3372,13 @@
               "$ref": "#/components/schemas/ProjectRelation"
             },
             "description": "The references its descriptor declares, as written: the browser\nresolves them against what it lists (threat T1). 32 at most."
+          },
+          "repoKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "RFC 0017 §4.2: `host/owner/repo` of its confirmed locations (8 at\nmost): the browser resolves a brick's `deployedFrom` against them."
           },
           "shared": {
             "type": "boolean",

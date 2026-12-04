@@ -81,6 +81,8 @@ const DEPENDS_ON: Record<string, string[]> = {
   "weebo-si-hardening-operator": ["kyverno", "kubearmor", "che"],
 };
 
+const SI_REPO = "git.batleforc.fr/batleforc/weebo-si";
+
 const apps: Brick[] = APPS.map((name) => {
   const [sync, health] = STATES[name] ?? ["Synced", "Healthy"];
   return {
@@ -91,6 +93,10 @@ const apps: Brick[] = APPS.map((name) => {
     sync,
     health,
     link: LINKS[name] ?? null,
+    // RFC 0017: weebo-si's repository deploys every brick (« Déployée par weebo-si »).
+    revision: head(name),
+    deployedAt: "2026-12-02T23:10:04Z",
+    deployedFrom: SI_REPO,
     ...(DEPENDS_ON[name] === undefined ? {} : { relations: (DEPENDS_ON[name] ?? []).map((n) => ({ type: "dependsOn" as const, kind: "resource" as const, name: n })) }),
   };
 });
@@ -127,6 +133,8 @@ type Spec = {
   checks?: ProjectCheck[];
   build?: { statuses: number; failed: number; pending: number };
   forges?: string[];
+  /** RFC 0017: repository keys, versions and states. */
+  more?: Pick<ProjectSummary, "repoKeys" | "deploy" | "facetsOmitted">;
 };
 
 const SPECS: Spec[] = [
@@ -145,7 +153,16 @@ const SPECS: Spec[] = [
   { name: "weebo-notify", team: "weebo", description: "Kubernetes operator for weebo-notify, built on weebo-operator-kit.", type: "operator", system: "notify", relations: [dep("weebo-notify-v2")] },
   { name: "weebo-che-notify", team: "weebo", description: "Give IA harness the capability needed to notify the user.", type: "tool", system: "notify", relations: [uses("notify-api"), res("che")] },
   // Team weebo: the platform.
-  { name: "weebo-si", team: "weebo", description: "L'env de Dev Presque Parfait.", type: "service", system: "weebo-si", relations: [dep("weebo-si-hardening"), dep("proxyauthk8s"), dep("weebo-git-gate"), res("argocd"), res("forgejo"), res("vault"), res("traefik")], checks: [watch("mirror", "NotSameCommit")] },
+  { name: "weebo-si", team: "weebo", description: "L'env de Dev Presque Parfait.", type: "service", system: "weebo-si", relations: [dep("weebo-si-hardening"), dep("proxyauthk8s"), dep("weebo-git-gate"), res("argocd"), res("forgejo"), res("vault"), res("traefik")], checks: [watch("mirror", "NotSameCommit")],
+    // RFC 0017: forgejo behind develop, argocd up to date, the rest left out of the 32 and up to date.
+    more: {
+      repoKeys: ["git.batleforc.fr/batleforc/weebo-si"],
+      deploy: [
+        { name: "forgejo", state: "behind", version: head("forgejo").slice(0, 7), deployedAt: "2026-12-02T23:10:04Z" },
+        { name: "argocd", state: "upToDate", version: head("argocd").slice(0, 7), deployedAt: "2026-12-03T10:52:10Z" },
+      ],
+      facetsOmitted: { total: 2, upToDate: 2 },
+    } },
   { name: "weebo-si-hardening", team: "weebo", description: "Le durcissement de weebo-si.", type: "operator", system: "weebo-si", relations: [res("kyverno"), res("authentik")], facets: [{ source: "argocd", name: "weebo-si-hardening-operator" }], checks: [ok("argocd", "SyncedHealthy")] },
   { name: "proxyauthk8s", team: "weebo", description: "Kubernetes api server reverse proxy and agregator.", type: "service", system: "weebo-si", relations: [res("dex")], forges: ["github"] },
   { name: "weebo-git-gate", team: "weebo", description: "[POC] Hook that need to be setup on the git server side.", type: "tool", system: "weebo-si", relations: [res("forgejo"), dep("weebo-forgejo-hooks")] },
@@ -184,4 +201,5 @@ export const weeboProjects: ProjectSummary[] = SPECS.map((s) => ({
   ...(s.relations === undefined ? {} : { relations: s.relations }),
   ...(s.apis === undefined ? {} : { apis: s.apis }),
   ...(s.facets === undefined ? {} : { facets: s.facets }),
+  ...s.more,
 }));

@@ -234,6 +234,8 @@ struct FakeForge {
     repo_files: Mutex<BTreeMap<String, Result<FileRead, ForgeFailure>>>,
     /// RFC 0010: the `protected` of every branch (none by default).
     protected: Mutex<Option<bool>>,
+    /// RFC 0017: the head of `slug branch` for a branch other than `main`.
+    branches: Mutex<BTreeMap<String, Result<String, ForgeFailure>>>,
 }
 
 impl Forge for &FakeForge {
@@ -254,7 +256,26 @@ impl Forge for &FakeForge {
             .cloned()
             .unwrap_or(FileRead::Absent))
     }
-    async fn head(&self, slug: &Slug, _: &str) -> Result<BranchHead, ForgeFailure> {
+    async fn head(&self, slug: &Slug, branch: &str) -> Result<BranchHead, ForgeFailure> {
+        // RFC 0017: a branch other than `main` answers from `branches`,
+        // `404` (a tag) when it is not there.
+        if branch != "main" {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("head {slug} {branch}"));
+            return self
+                .branches
+                .lock()
+                .unwrap()
+                .get(&format!("{slug} {branch}"))
+                .cloned()
+                .unwrap_or(Err(ForgeFailure::Unreachable("HTTP 404".into())))
+                .map(|commit| BranchHead {
+                    commit,
+                    protected: None,
+                });
+        }
         self.calls.lock().unwrap().push(format!("head {slug}"));
         Ok(self
             .heads
@@ -423,6 +444,7 @@ fn forge() -> FakeForge {
         statuses: Mutex::default(),
         repo_files: Mutex::default(),
         protected: Mutex::default(),
+        branches: Mutex::default(),
     }
 }
 
@@ -776,6 +798,8 @@ fn app(name: &str, namespace: &str, target: &str, health: &str) -> ApplicationVi
         annotations: Default::default(),
         sync: Some("OutOfSync".into()),
         health: Some(health.into()),
+        sources: Vec::new(),
+        deployed_at: None,
     }
 }
 
@@ -900,11 +924,12 @@ async fn the_objects_check_follows_the_tied_crs() {
         .iter()
         .map(|f| (f.source, f.name.as_str()))
         .collect();
+    // RFC 0017 §4.2: the facets kept are shown by name, objects included.
     assert_eq!(
         names,
         [
-            (Source::Argocd, "che-user-batleforc-test"),
             (Source::Angos, "argocd/image"),
+            (Source::Argocd, "che-user-batleforc-test"),
             (Source::Authentik, "sso"),
         ]
     );
@@ -1184,6 +1209,7 @@ async fn the_mirror_gap_follows_the_heads_of_both_forges() {
 
 mod alerts;
 mod build;
+mod deploy;
 mod interfaces;
 mod operations;
 mod technologies;

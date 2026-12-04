@@ -74,6 +74,15 @@ pub struct Brick {
     /// written; the browser resolves them like a project's.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub relations: Vec<crate::routes::projects::ProjectRelation>,
+    /// RFC 0017: the commit of its last deployment, and when.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deployed_at: Option<String>,
+    /// `host/owner/repo` its Application reads: the browser resolves it
+    /// against the `repoKeys` of the projects it lists (« Déployée par »).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deployed_from: Option<String>,
 }
 
 /// How fresh the catalog is: the index heartbeat (RFC 0007 §5.4).
@@ -129,6 +138,9 @@ impl From<&Resource> for Brick {
                 .iter()
                 .filter_map(crate::routes::projects::ProjectRelation::of)
                 .collect(),
+            revision: r.spec.revision.clone(),
+            deployed_at: r.spec.deployed_at.clone(),
+            deployed_from: r.spec.deployed_from.clone(),
         }
     }
 }
@@ -380,6 +392,9 @@ mod tests {
                 link: None,
                 relations: Vec::new(),
                 relation_warnings: Vec::new(),
+                revision: None,
+                deployed_at: None,
+                deployed_from: None,
             },
         );
         let json = serde_json::to_value(Brick::from(&r)).unwrap();
@@ -410,6 +425,9 @@ mod tests {
                 link: Some("javascript:alert(1)".into()),
                 relations: Vec::new(),
                 relation_warnings: Vec::new(),
+                revision: None,
+                deployed_at: None,
+                deployed_from: None,
             },
         );
         assert_eq!(Brick::from(&r).link, None);

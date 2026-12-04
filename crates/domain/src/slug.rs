@@ -53,6 +53,17 @@ impl Slug {
     }
 }
 
+/// A branch name safe in a path: `[A-Za-z0-9._/-]`, no `..`, no leading
+/// `/` (the forge's own answer is not trusted to build a URL either).
+pub fn branch_ok(b: &str) -> bool {
+    !b.is_empty()
+        && b.len() <= 255
+        && !b.starts_with('/')
+        && !b.contains("..")
+        && b.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
+}
+
 impl fmt::Display for Slug {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}/{}", self.owner, self.repo)

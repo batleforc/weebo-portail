@@ -107,16 +107,8 @@ pub(crate) struct ReadHttp {
     etags: Mutex<HashMap<String, (HeaderValue, Vec<u8>)>>,
 }
 
-/// A branch name safe in a path: `[A-Za-z0-9._/-]`, no `..`, no leading
-/// `/` (the forge's own answer is not trusted to build a URL either).
-pub(crate) fn branch_ok(b: &str) -> bool {
-    !b.is_empty()
-        && b.len() <= 255
-        && !b.starts_with('/')
-        && !b.contains("..")
-        && b.chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
-}
+/// The branch rule, shared with the pass (RFC 0017 T9: a tracked ref).
+pub(crate) use catalog_domain::slug::branch_ok;
 
 /// A `403` that is not a quota is `Forbidden` where it means a missing
 /// permission (the statuses, RFC 0008 §4.3); [`ReadHttp::fetch`] reports it

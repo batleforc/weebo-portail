@@ -1,10 +1,18 @@
 //! The Déploiement tab of a project (RFC 0008 phase 1): the Argo CD
 //! Applications that deploy it (its facets, RFC 0007 §4.2) and the `argocd`
 //! check drawn from them. Pure functions: the Applications come in.
+//!
+//! RFC 0017 phase 1: what each Application runs (the commit of its last
+//! deployment), whether it is the head it follows, the compare link, and
+//! the choice of the 32 facets kept.
 
-use catalog_api::{Check, CheckValue, ComponentStatus, Facet, LABEL_COMPONENT, MAX_FACETS, Source};
+use catalog_api::{
+    Check, CheckValue, ComponentStatus, DeployState, DeployStateReason, DeployVia, Facet,
+    FacetsOmitted, LABEL_COMPONENT, MAX_FACETS, Source, safe_link,
+};
 
-use crate::{ApplicationView, ArgocdSettings, brick};
+use crate::slug::{Slug, branch_ok};
+use crate::{AppSource, ApplicationView, ArgocdSettings, brick, is_commit};
 
 /// Name of the check (RFC 0008 §4.2, « Les contrôles de départ »).
 pub const ARGOCD_CHECK: &str = "argocd";
@@ -28,11 +36,34 @@ pub fn repo_key(url: &str) -> Option<String> {
     (!host.is_empty() && path.contains('/')).then(|| format!("{host}/{path}"))
 }
 
-/// The Applications that deploy the project `namespace/name`, sorted by
-/// name, 32 at most (threat T13). An Application belongs to it by the URL
-/// of a **confirmed** location, or by the label
+/// The `repo_key`s of the project's confirmed locations.
+pub fn project_repos(status: &ComponentStatus) -> Vec<String> {
+    status
+        .locations
+        .iter()
+        .filter(|l| l.confirmed)
+        .filter_map(|l| l.url.as_deref().and_then(repo_key))
+        .collect()
+}
+
+/// RFC 0017 §4.2, path 1: the first source of `app` that reads one of the
+/// project's repositories (`repos`, from [`project_repos`]).
+pub fn project_source<'a>(app: &'a ApplicationView, repos: &[String]) -> Option<&'a AppSource> {
+    app.sources
+        .iter()
+        .find(|s| repo_key(&s.repo_url).is_some_and(|k| repos.contains(&k)))
+}
+
+/// Every Application that deploys the project `namespace/name`, sorted by
+/// name; [`select_facets`] bounds them (threat T13) once the check has
+/// seen them all. An Application belongs to it by the URL of a
+/// **confirmed** location, or by the label
 /// `catalog.weebo.io/component: <namespace>.<name>` when its namespace may
 /// say so (`label_allowed`: the team's own, or one without team).
+///
+/// RFC 0017: each carries the revision and date of its last deployment;
+/// one without a source of the project is `NotComparable` here, the others
+/// wait for the pass to read the head they follow.
 pub fn argocd_facets(
     namespace: &str,
     name: &str,
@@ -41,12 +72,7 @@ pub fn argocd_facets(
     settings: &ArgocdSettings,
     label_allowed: impl Fn(&str) -> bool,
 ) -> Vec<Facet> {
-    let repos: Vec<String> = status
-        .locations
-        .iter()
-        .filter(|l| l.confirmed)
-        .filter_map(|l| l.url.as_deref().and_then(repo_key))
-        .collect();
+    let repos = project_repos(status);
     let label = format!("{namespace}.{name}");
     let mut facets: Vec<Facet> = apps
         .iter()
@@ -62,19 +88,168 @@ pub fn argocd_facets(
         })
         .map(|a| {
             let spec = brick(a, settings).spec;
+            let source = project_source(a, &repos);
             Facet {
                 source: Source::Argocd,
                 name: a.name.clone(),
                 sync: spec.sync,
                 health: spec.health,
                 link: spec.link,
+                revision: source.and_then(|s| s.deployed.clone()),
+                deployed_at: a.deployed_at.clone(),
+                via: source.map(|_| DeployVia::Commit),
+                state: source.is_none().then_some(DeployState::NotComparable),
+                state_reason: source
+                    .is_none()
+                    .then_some(DeployStateReason::NoProjectSource),
+                tracked_ref: None,
+                pinned: false,
+                compare_url: None,
             }
         })
         .collect();
     facets.sort_by(|a, b| a.name.cmp(&b.name));
     facets.dedup_by(|a, b| a.name == b.name);
-    facets.truncate(MAX_FACETS);
     facets
+}
+
+/// What a facet's `targetRevision` follows (RFC 0017 §4.2, « Ref suivie »).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Track {
+    /// Empty or `HEAD`: the default branch, whose head is already read.
+    Default,
+    /// A full commit: pinned, compared with the default branch.
+    Commit(String),
+    /// A branch name `branch_ok` (or a tag: the forge answers `404`).
+    Branch(String),
+}
+
+/// `None`: neither a commit nor a name that may enter a path (T9), so
+/// never read: `NotComparable` (`RefInvalid`).
+pub fn track(target_revision: &str) -> Option<Track> {
+    match target_revision {
+        "" | "HEAD" => Some(Track::Default),
+        r if is_commit(r) => Some(Track::Commit(r.to_owned())),
+        r if branch_ok(r) => Some(Track::Branch(r.to_owned())),
+        _ => None,
+    }
+}
+
+/// `UpToDate` only when Argo CD says `Synced` **and** the revision it
+/// compared is the head of the tracked ref; otherwise `Behind`
+/// (RFC 0017 §4.2, decision 5). The deployed revision is never compared:
+/// an Application whose paths a commit does not touch stays up to date.
+pub fn state(sync: Option<&str>, synced: Option<&str>, head: &str) -> DeployState {
+    if sync == Some("Synced") && synced == Some(head) {
+        DeployState::UpToDate
+    } else {
+        DeployState::Behind
+    }
+}
+
+/// The three forges' compare pages (RFC 0017 §4.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForgeKind {
+    Github,
+    Forgejo,
+    Gitlab,
+}
+
+/// The compare page `a...b` of `slug`, built, never called, from the
+/// configured `web` base of the forge whose host is `host` (threat T5):
+/// GitHub and Forgejo `…/compare/a...b`, GitLab `…/-/compare/a...b`.
+/// `a` and `b` are a commit or a `branch_ok` name, else no link (a ref is
+/// never rewritten); a base with credentials, a query or another host
+/// gives none either.
+pub fn compare_url(
+    kind: ForgeKind,
+    web: &str,
+    host: &str,
+    slug: &Slug,
+    a: &str,
+    b: &str,
+) -> Option<String> {
+    let ref_ok = |r: &str| is_commit(r) || branch_ok(r);
+    if !ref_ok(a) || !ref_ok(b) {
+        return None;
+    }
+    let base = safe_link(web.trim_end_matches('/'))?;
+    let authority = base.strip_prefix("https://")?.split('/').next()?;
+    if authority.contains('@')
+        || base.contains(['?', '#', '%', '\\'])
+        || base.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return None;
+    }
+    let found = authority.rsplit_once(':').map_or(authority, |(h, _)| h);
+    if !found.eq_ignore_ascii_case(host) {
+        return None;
+    }
+    // What `Url::path_segments_mut().push` gives for these characters: the
+    // slug and refs hold `[A-Za-z0-9._-]` and `/`, and only `/` is escaped,
+    // so a branch stays one segment.
+    let segment = |r: &str| r.replace('/', "%2F");
+    let dash = if kind == ForgeKind::Gitlab { "/-" } else { "" };
+    let url = format!(
+        "{base}/{}/{}{dash}/compare/{}...{}",
+        slug.owner(),
+        slug.repo(),
+        segment(a),
+        segment(b)
+    );
+    (url.len() <= 2048).then_some(url)
+}
+
+/// The rank of a facet's state in the choice of the 32: behind first, up
+/// to date last; an object's facet has none.
+fn state_rank(f: &Facet) -> u8 {
+    match f.state {
+        Some(DeployState::Behind) => 0,
+        Some(DeployState::Unknown) => 1,
+        Some(DeployState::NotComparable) => 2,
+        Some(DeployState::UpToDate) => 3,
+        None => 4,
+    }
+}
+
+/// An Application's or an object's value, as its own check judges it.
+fn facet_value(f: &Facet) -> CheckValue {
+    if f.source == Source::Argocd {
+        value_of(f)
+    } else {
+        crate::objects::value_of(f)
+    }
+}
+
+/// RFC 0017 §4.2, « Choix des 32 facettes »: a total order (`value_of`,
+/// then the state, then the name), the first 32 kept, object facets
+/// included, shown by name; what is left out is counted, and among it the
+/// Applications `Ok` and up to date. The checks are computed before, on
+/// every facet: they never depend on this choice.
+pub fn select_facets(mut facets: Vec<Facet>) -> (Vec<Facet>, Option<FacetsOmitted>) {
+    facets.sort_by(|a, b| {
+        facet_value(a)
+            .cmp(&facet_value(b))
+            .then_with(|| state_rank(a).cmp(&state_rank(b)))
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.source.cmp(&b.source))
+    });
+    let left: Vec<Facet> = facets.split_off(facets.len().min(MAX_FACETS));
+    facets.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.source.cmp(&b.source)));
+    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    let omitted = (!left.is_empty()).then(|| FacetsOmitted {
+        total: count(left.len()),
+        up_to_date: count(
+            left.iter()
+                .filter(|f| {
+                    f.source == Source::Argocd
+                        && value_of(f) == CheckValue::Ok
+                        && f.state == Some(DeployState::UpToDate)
+                })
+                .count(),
+        ),
+    });
+    (facets, omitted)
 }
 
 /// One Application: `Degraded` is to do, `OutOfSync` to watch,
@@ -156,7 +331,282 @@ mod tests {
             annotations: Default::default(),
             sync: Some(sync.into()),
             health: Some(health.into()),
+            sources: vec![AppSource {
+                repo_url: repo.into(),
+                target_revision: "main".into(),
+                deployed: Some(C1.into()),
+                synced: Some(C2.into()),
+            }],
+            deployed_at: Some("2026-12-03T10:52:10Z".into()),
         }
+    }
+
+    const C1: &str = "5129c0cf5129c0cf5129c0cf5129c0cf5129c0cf";
+    const C2: &str = "c344ff9ac344ff9ac344ff9ac344ff9ac344ff9a";
+
+    fn facet(name: &str, sync: &str, health: &str) -> Facet {
+        Facet {
+            source: Source::Argocd,
+            name: name.into(),
+            sync: Some(sync.into()),
+            health: Some(health.into()),
+            link: None,
+            revision: None,
+            deployed_at: None,
+            via: None,
+            state: None,
+            state_reason: None,
+            tracked_ref: None,
+            pinned: false,
+            compare_url: None,
+        }
+    }
+
+    fn with_state(mut f: Facet, state: DeployState) -> Facet {
+        f.state = Some(state);
+        f
+    }
+
+    /// RFC 0017 §4.2: the version is the last deployment's, the source of
+    /// the project gives it; an Application without one is not comparable.
+    #[test]
+    fn a_facet_shows_the_deployed_commit_of_the_project_source() {
+        let mut foreign = app(
+            "foreign",
+            "https://github.com/argoproj/argo-helm",
+            "Synced",
+            "Healthy",
+        );
+        foreign
+            .labels
+            .insert(LABEL_COMPONENT.into(), "team-weebo.weebodevimage".into());
+        let apps = [
+            app(
+                "image",
+                "https://git.weebo.poc/batleforc-org/WeeboDevImage.git",
+                "Synced",
+                "Healthy",
+            ),
+            foreign,
+        ];
+        let f = argocd_facets(
+            "team-weebo",
+            "weebodevimage",
+            &status(true),
+            &apps,
+            &settings(),
+            |_| true,
+        );
+        assert_eq!(f[0].name, "foreign");
+        assert_eq!(f[0].state, Some(DeployState::NotComparable));
+        assert_eq!(f[0].state_reason, Some(DeployStateReason::NoProjectSource));
+        assert_eq!((f[0].revision.as_deref(), f[0].via), (None, None));
+        assert_eq!(f[1].name, "image");
+        assert_eq!(f[1].revision.as_deref(), Some(C1), "history, never sync");
+        assert_eq!(f[1].via, Some(DeployVia::Commit));
+        assert_eq!(f[1].deployed_at.as_deref(), Some("2026-12-03T10:52:10Z"));
+        assert_eq!(f[1].state, None, "the pass judges it with the forge");
+    }
+
+    #[test]
+    fn a_tracked_ref_is_a_commit_or_a_branch_name() {
+        assert_eq!(track(""), Some(Track::Default));
+        assert_eq!(track("HEAD"), Some(Track::Default));
+        assert_eq!(track(C1), Some(Track::Commit(C1.into())));
+        assert_eq!(
+            track(&"ab".repeat(32)),
+            Some(Track::Commit("ab".repeat(32)))
+        );
+        assert_eq!(track("develop"), Some(Track::Branch("develop".into())));
+        assert_eq!(track("v2.1.0"), Some(Track::Branch("v2.1.0".into())));
+        // Short or upper-case hex is a name, read as a branch (or a tag).
+        assert_eq!(track("5129c0c"), Some(Track::Branch("5129c0c".into())));
+        for bad in ["../x", "a b", "%2e%2e/x", "/main", "a?b", "a..b"] {
+            assert_eq!(track(bad), None, "{bad}");
+        }
+    }
+
+    /// RFC 0017 §4.2, decision 5: `Synced` and the compared revision at
+    /// the head; a newer history entry or the deployed commit play no part.
+    #[test]
+    fn the_state_comes_from_sync_status_and_sync_revision() {
+        assert_eq!(state(Some("Synced"), Some(C1), C1), DeployState::UpToDate);
+        assert_eq!(state(Some("OutOfSync"), Some(C1), C1), DeployState::Behind);
+        assert_eq!(state(Some("Synced"), Some(C2), C1), DeployState::Behind);
+        assert_eq!(state(Some("Synced"), None, C1), DeployState::Behind);
+        assert_eq!(state(None, Some(C1), C1), DeployState::Behind);
+    }
+
+    /// The three forges' pages, from the configured base.
+    #[test]
+    fn compare_urls_of_the_three_forges() {
+        let slug = Slug::parse("batleforc/weebo-si").unwrap();
+        assert_eq!(
+            compare_url(
+                ForgeKind::Forgejo,
+                "https://git.batleforc.fr/",
+                "git.batleforc.fr",
+                &slug,
+                C1,
+                "develop"
+            )
+            .as_deref(),
+            Some(&*format!(
+                "https://git.batleforc.fr/batleforc/weebo-si/compare/{C1}...develop"
+            ))
+        );
+        assert_eq!(
+            compare_url(
+                ForgeKind::Github,
+                "https://github.com",
+                "github.com",
+                &slug,
+                C1,
+                "main"
+            )
+            .as_deref(),
+            Some(&*format!(
+                "https://github.com/batleforc/weebo-si/compare/{C1}...main"
+            ))
+        );
+        assert_eq!(
+            compare_url(
+                ForgeKind::Gitlab,
+                "https://gitlab.example/sub",
+                "gitlab.example",
+                &slug,
+                C1,
+                C2
+            )
+            .as_deref(),
+            Some(&*format!(
+                "https://gitlab.example/sub/batleforc/weebo-si/-/compare/{C1}...{C2}"
+            ))
+        );
+    }
+
+    /// Threat T5: the link never leaves the configured forge, never carries
+    /// credentials, and a branch with `/` stays one encoded segment.
+    #[test]
+    fn compare_url_never_leaves_the_forge() {
+        let slug = Slug::parse("batleforc/weebo-si").unwrap();
+        let url = |web: &str, a: &str, b: &str| {
+            compare_url(ForgeKind::Forgejo, web, "git.batleforc.fr", &slug, a, b)
+        };
+        // A base on another host than the forge's.
+        assert_eq!(url("https://evil.example", C1, "develop"), None);
+        assert_eq!(
+            url("https://git.batleforc.fr.evil.example", C1, "main"),
+            None
+        );
+        // Credentials, a query, a fragment, not https.
+        for web in [
+            "https://user:pw@git.batleforc.fr",
+            "https://evil.example@git.batleforc.fr",
+            "https://git.batleforc.fr?x=1",
+            "https://git.batleforc.fr#x",
+            "http://git.batleforc.fr",
+            "https://git.batleforc.fr/%2e%2e",
+        ] {
+            assert_eq!(url(web, C1, "main"), None, "{web}");
+        }
+        // A branch with `/`: one segment, on the forge.
+        let u = url("https://git.batleforc.fr", C1, "release/1.0").unwrap();
+        assert_eq!(
+            u,
+            format!("https://git.batleforc.fr/batleforc/weebo-si/compare/{C1}...release%2F1.0")
+        );
+        // A ref that is neither a commit nor a branch name: no link.
+        for bad in ["../../evil", "a b", "x?y=1", "@evil.example", "a..b"] {
+            assert_eq!(url("https://git.batleforc.fr", C1, bad), None, "{bad}");
+            assert_eq!(url("https://git.batleforc.fr", bad, "main"), None, "{bad}");
+        }
+        // A port on the configured base is kept, the host still compared.
+        assert!(url("https://git.batleforc.fr:8443", C1, "main").is_some());
+    }
+
+    /// RFC 0017 §4.2: value, then state, then name; 32 kept, objects
+    /// included, shown by name; the rest counted.
+    #[test]
+    fn select_facets_keeps_a_total_order_and_counts_the_rest() {
+        let mut facets: Vec<Facet> = (0..30)
+            .map(|i| {
+                with_state(
+                    facet(&format!("ok-{i:02}"), "Synced", "Healthy"),
+                    DeployState::UpToDate,
+                )
+            })
+            .collect();
+        facets.push(with_state(
+            facet("z-behind", "Synced", "Healthy"),
+            DeployState::Behind,
+        ));
+        facets.push(with_state(
+            facet("z-unknown", "Synced", "Healthy"),
+            DeployState::Unknown,
+        ));
+        facets.push(with_state(
+            facet("z-nc", "Synced", "Healthy"),
+            DeployState::NotComparable,
+        ));
+        facets.push(facet("z-degraded", "Synced", "Degraded"));
+        facets.push(Facet {
+            source: Source::Angos,
+            sync: None,
+            ..facet("a-object", "", "Failed")
+        });
+        facets.push(Facet {
+            source: Source::Authentik,
+            sync: None,
+            ..facet("b-object", "", "Ready")
+        });
+        let (kept, omitted) = select_facets(facets.clone());
+        assert_eq!(kept.len(), MAX_FACETS);
+        let names: Vec<&str> = kept.iter().map(|f| f.name.as_str()).collect();
+        // Failed object and degraded Application first; behind, unknown,
+        // not comparable before the up-to-date ones; the object kept.
+        for n in ["a-object", "z-degraded", "z-behind", "z-unknown", "z-nc"] {
+            assert!(names.contains(&n), "{n} kept: {names:?}");
+        }
+        assert!(!names.contains(&"b-object"), "a Ready object comes last");
+        let mut sorted = names.clone();
+        sorted.sort_unstable();
+        assert_eq!(names, sorted, "shown by name");
+        assert_eq!(
+            omitted,
+            Some(FacetsOmitted {
+                total: 4,
+                up_to_date: 3
+            })
+        );
+        // The same set in any order: the same choice.
+        facets.reverse();
+        assert_eq!(select_facets(facets).0, kept);
+        // Nothing left out: no count.
+        assert_eq!(select_facets(vec![facet("a", "Synced", "Healthy")]).1, None);
+    }
+
+    /// The `argocd` check reads every Application, before the choice: the
+    /// same check whatever the 32 kept.
+    #[test]
+    fn the_argocd_check_is_the_same_whatever_the_selection() {
+        let mut facets: Vec<Facet> = (0..40)
+            .map(|i| {
+                with_state(
+                    facet(&format!("app-{i:02}"), "Synced", "Healthy"),
+                    DeployState::Behind,
+                )
+            })
+            .collect();
+        facets.push(facet("zz-degraded", "Synced", "Degraded"));
+        let all = argocd_check(&facets);
+        let (kept, _) = select_facets(facets.clone());
+        // The degraded one is kept first, and the check is the same
+        // whether it is computed on everything or in another order.
+        assert!(kept.iter().any(|f| f.name == "zz-degraded"));
+        facets.reverse();
+        assert_eq!(argocd_check(&facets), all);
+        assert_eq!(all.map(|c| c.value), Some(CheckValue::Todo));
     }
 
     fn status(confirmed: bool) -> ComponentStatus {
@@ -277,13 +727,6 @@ mod tests {
     /// RFC 0008 §4.2: `Degraded` → to do, `OutOfSync` → to watch.
     #[test]
     fn the_check_is_the_worst_application() {
-        let facet = |name: &str, sync: &str, health: &str| Facet {
-            source: Source::Argocd,
-            name: name.into(),
-            sync: Some(sync.into()),
-            health: Some(health.into()),
-            link: None,
-        };
         for (sync, health, value) in [
             ("Synced", "Healthy", CheckValue::Ok),
             ("OutOfSync", "Healthy", CheckValue::Watch),
@@ -329,9 +772,13 @@ mod tests {
             &settings(),
             |_| true,
         );
-        assert_eq!(f.len(), MAX_FACETS);
+        // RFC 0017: the check sees all 40, the status keeps 32.
+        assert_eq!(f.len(), 40);
         let c = argocd_check(&f).unwrap();
-        assert!(c.message.ends_with("(and 24 more)"), "{}", c.message);
+        assert!(c.message.ends_with("(and 32 more)"), "{}", c.message);
         assert!(c.message.len() < 1024);
+        let (kept, omitted) = select_facets(f);
+        assert_eq!(kept.len(), MAX_FACETS);
+        assert_eq!(omitted.map(|o| o.total), Some(8));
     }
 }

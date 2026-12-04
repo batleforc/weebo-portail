@@ -63,6 +63,10 @@ pub struct CatalogPass<A, C> {
     index: Option<CatalogIndex>,
     resync_seconds: u64,
     beats: Option<BTreeSet<String>>,
+    /// RFC 0017 §4.3: the installed `Resource` CRD knows `spec.deployedFrom`;
+    /// off, a brick carries no deployment (a pruned field would rewrite it
+    /// at every pass).
+    deployments: bool,
 }
 
 impl<A: ApplicationSource, C: CatalogStore> CatalogPass<A, C> {
@@ -74,7 +78,16 @@ impl<A: ApplicationSource, C: CatalogStore> CatalogPass<A, C> {
             index: None,
             resync_seconds,
             beats: None,
+            deployments: true,
         }
+    }
+
+    /// Writes the bricks' `revision`, `deployedAt` and `deployedFrom`
+    /// (RFC 0017), or not: an old CRD.
+    #[must_use]
+    pub fn with_deployments(mut self, on: bool) -> Self {
+        self.deployments = on;
+        self
     }
 
     /// The beats this configuration can write. Any other one leaves the
@@ -172,7 +185,18 @@ impl<A: ApplicationSource, C: CatalogStore> CatalogPass<A, C> {
         report: &mut PassReport,
     ) -> Result<(), PortError> {
         let apps = apps?;
-        let bricks: Vec<Brick> = apps.iter().map(|a| brick(a, &self.settings)).collect();
+        let bricks: Vec<Brick> = apps
+            .iter()
+            .map(|a| {
+                let mut b = brick(a, &self.settings);
+                if !self.deployments {
+                    b.spec.revision = None;
+                    b.spec.deployed_at = None;
+                    b.spec.deployed_from = None;
+                }
+                b
+            })
+            .collect();
         let wanted: BTreeSet<(Placement, &str)> = bricks
             .iter()
             .map(|b| (b.placement, b.name.as_str()))
@@ -278,6 +302,8 @@ mod tests {
             annotations: Default::default(),
             sync: None,
             health: None,
+            sources: Vec::new(),
+            deployed_at: None,
         }
     }
 
@@ -324,6 +350,47 @@ mod tests {
         pass.run(at("2026-11-29T21:00:00Z"), &[]).await;
         pass.run(at("2026-11-29T21:10:00Z"), &[]).await;
         assert_eq!(*store.writes.lock().unwrap(), 1);
+    }
+
+    /// RFC 0017 T6: a brick carries its last deployment; two passes without
+    /// a deployment write it once, a deployment writes it again. An old CRD
+    /// (`with_deployments(false)`): no deployment field, no rewrite either.
+    #[tokio::test]
+    async fn bricks_carry_their_deployment_and_write_once() {
+        let deployed = |rev: &str| {
+            let mut a = app("forgejo", true);
+            a.sources = vec![catalog_domain::AppSource {
+                repo_url: "https://git.batleforc.fr/batleforc/weebo-si".into(),
+                target_revision: "develop".into(),
+                deployed: Some(rev.repeat(5)),
+                synced: Some("ffffffff".repeat(5)),
+            }];
+            a.deployed_at = Some("2026-12-03T10:52:10Z".into());
+            a
+        };
+        let store = FakeStore::default();
+        let apps = Apps(Mutex::new(Ok(vec![deployed("5129c0cf")])));
+        let mut pass = CatalogPass::new(&apps, &store, settings(), 600);
+        pass.run(at("2026-12-03T11:00:00Z"), &[]).await;
+        pass.run(at("2026-12-03T11:10:00Z"), &[]).await;
+        assert_eq!(*store.writes.lock().unwrap(), 1);
+        let b = store.bricks.lock().unwrap()[&(Placement::Public, "forgejo".to_owned())].clone();
+        assert_eq!(b.spec.revision, Some("5129c0cf".repeat(5)));
+        assert_eq!(
+            b.spec.deployed_from.as_deref(),
+            Some("git.batleforc.fr/batleforc/weebo-si")
+        );
+        *apps.0.lock().unwrap() = Ok(vec![deployed("c344ff9a")]);
+        pass.run(at("2026-12-03T11:20:00Z"), &[]).await;
+        assert_eq!(*store.writes.lock().unwrap(), 2, "a deployment rewrites");
+
+        let old = FakeStore::default();
+        let mut pass = CatalogPass::new(&apps, &old, settings(), 600).with_deployments(false);
+        pass.run(at("2026-12-03T11:00:00Z"), &[]).await;
+        pass.run(at("2026-12-03T11:10:00Z"), &[]).await;
+        assert_eq!(*old.writes.lock().unwrap(), 1);
+        let b = old.bricks.lock().unwrap()[&(Placement::Public, "forgejo".to_owned())].clone();
+        assert_eq!((b.spec.revision, b.spec.deployed_from), (None, None));
     }
 
     /// RFC 0009 §4.1: a source switched off, or a forge removed from the

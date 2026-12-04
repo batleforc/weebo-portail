@@ -26,6 +26,7 @@ collecteur ; chaque pair n'atteint que ce port.
 | `weebo_catalog_components` | `ready` | projets déclarés, `true` ou `false` (RFC 0007 §10.1) ; non mis à jour quand la liste des `Component` échoue |
 | `weebo_catalog_grants` | aucune | `RoleBinding` que l'opérateur tient dans les namespaces de team (lecteurs, partages, onglets) ; non mis à jour quand les droits restent inchangés (liste des utilisateurs ou des teams en échec) |
 | `weebo_catalog_checks` | `check`, `value` | projets par contrôle du `Component` et valeur (`todo`, `watch`, `unknown`, `ok`) (RFC 0008 §10.1) ; un contrôle disparu de tous les projets retombe à 0 |
+| `weebo_catalog_deployments` | `state` | Applications Argo CD des projets par état de déploiement (RFC 0017 §10.1) : `up_to_date`, `behind`, `not_comparable`, `unknown` ; non mis à jour quand Argo CD n'a pas répondu ou que le CRD `Component` ne connaît pas encore les champs de la RFC 0017 |
 | `weebo_catalog_eol_up` | aucune | 1 quand la dernière lecture de la source de fin de vie a répondu (RFC 0008 §10.1) ; absente tant que rien n'a été lu |
 | `weebo_catalog_eol_last_sync_seconds` | aucune | heure Unix de la dernière réponse de cette source : son âge, `time() - …`, tient lieu de battement |
 | `weebo_portal_logins_total` | `result` | un retour de connexion (RFC 0007 §10.1) : `success`, `denied` (refusé par la personne chez Dex), `invalid` (sans code, état ou cookie, ou session trop grosse), `refused` (jeton refusé), `error` (Dex n'a pas répondu à l'échange) |

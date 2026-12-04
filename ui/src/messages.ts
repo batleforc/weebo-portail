@@ -589,6 +589,11 @@ export const messages = {
     kind: (sync: string, health: string) => `Resource · ${sync} · ${health}`,
     link: "Argo CD",
     warnings: "Avertissements",
+    // RFC 0017: its commit, and the project whose repository deploys it.
+    revision: (short: string, when: string | undefined) => (when ? `${short} déployée le ${when}` : short),
+    deployedBy: (project: string) => `Déployée par ${project}`,
+    notCompared: "non comparé",
+    projectLabel: (project: string) => `fiche de ${project}`,
   },
   deploy: {
     title: "Briques du projet",
@@ -612,6 +617,29 @@ export const messages = {
     },
     checks: "Contrôles",
     linkLabel: (name: string) => `${name} dans Argo CD (nouvel onglet)`,
+    // RFC 0017 phase 1: what runs, whether it is the head it follows.
+    colVersion: "Version",
+    colState: "État",
+    version: (short: string) => `${short} (commit)`,
+    deployedAt: (when: string) => `déployée le ${when}`,
+    neverDeployed: "jamais déployée",
+    upToDate: "à jour",
+    behindWord: "en retard",
+    behind: (ref: string) => `en retard sur ${ref}`,
+    pinned: (ref: string, state: string) => `épinglée sur ${ref} · ${state}`,
+    notComparableWord: "non comparable",
+    notComparable: (why: string) => `non comparable : ${why}`,
+    reasons: {
+      noProjectSource: "aucune source de ce projet",
+      tooManyRefs: "plus de 4 branches suivies",
+      refInvalid: "révision suivie illisible",
+    },
+    unknown: "état inconnu",
+    compare: (from: string, to: string | undefined) => (to ? `Comparer ${from}…${to} sur la forge` : `Comparer ${from} sur la forge`),
+    compareLabel: (from: string, to: string | undefined, name: string) =>
+      `${to ? `Comparer ${from}…${to}` : `Comparer ${from}`} de ${name} sur la forge (nouvel onglet)`,
+    omitted: (n: number, allUpToDate: boolean) =>
+      `et ${String(n)} autre${n > 1 ? "s" : ""} Application${n > 1 ? "s" : ""}${allUpToDate ? (n > 1 ? ", toutes à jour" : ", à jour") : ""}.`,
   },
   todo: {
     heading: "À faire",

@@ -38,6 +38,9 @@ fn brick(name: &str, sync: &str, link: &str) -> Resource {
             link: Some(link.into()),
             relations: Vec::new(),
             relation_warnings: Vec::new(),
+            revision: None,
+            deployed_at: None,
+            deployed_from: None,
         },
     )
 }

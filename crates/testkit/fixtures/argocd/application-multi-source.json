@@ -1,0 +1,48 @@
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "Application",
+  "metadata": {
+    "name": "weebo-si-endpoint-gateway",
+    "namespace": "argocd",
+    "resourceVersion": "48211877",
+    "uid": "0b7f3f0e-8d3a-4c1f-9a0e-2a5e6b7c8d90"
+  },
+  "spec": {
+    "destination": { "namespace": "endpoint-gateway", "server": "https://kubernetes.default.svc" },
+    "project": "default",
+    "sources": [
+      {
+        "path": "2.argo/helm/endpoint-gateway",
+        "repoURL": "https://git.batleforc.fr/batleforc/weebo-si",
+        "targetRevision": "develop",
+        "ref": "values"
+      },
+      {
+        "chart": "external-dns",
+        "helm": { "valueFiles": ["$values/2.argo/helm/endpoint-gateway/external-dns.yaml"] },
+        "repoURL": "https://kubernetes-sigs.github.io/external-dns",
+        "targetRevision": "1.15.0"
+      }
+    ]
+  },
+  "status": {
+    "health": { "status": "Healthy" },
+    "history": [
+      {
+        "deployStartedAt": "2026-12-03T10:52:30Z",
+        "deployedAt": "2026-12-03T10:52:41Z",
+        "id": 4,
+        "revisions": ["5129c0cf6a7b8c9d0e1f2a3b4c5d6e7f80912345", "1.15.0"],
+        "sources": [
+          { "path": "2.argo/helm/endpoint-gateway", "repoURL": "https://git.batleforc.fr/batleforc/weebo-si", "targetRevision": "develop", "ref": "values" },
+          { "chart": "external-dns", "repoURL": "https://kubernetes-sigs.github.io/external-dns", "targetRevision": "1.15.0" }
+        ]
+      }
+    ],
+    "reconciledAt": "2026-12-03T13:02:01Z",
+    "sync": {
+      "revisions": ["5129c0cf6a7b8c9d0e1f2a3b4c5d6e7f80912345", "1.15.0"],
+      "status": "Synced"
+    }
+  }
+}

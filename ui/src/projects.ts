@@ -1,5 +1,64 @@
-import type { ProjectLocation, ProjectSummary, ProjectTechnology } from "./client";
+import type { Brick, DeployStateView, ProjectDeployment, ProjectLocation, ProjectSummary, ProjectTechnology } from "./client";
 import { messages } from "./messages";
+
+/** A ref as shown: a full commit on 7 characters, a name as is. */
+function refShown(ref: string): string {
+  return /^([0-9a-f]{40}|[0-9a-f]{64})$/.test(ref) ? ref.slice(0, 7) : ref;
+}
+
+/** A state in one or two words (`à jour`, `en retard`…). */
+function stateWord(s: DeployStateView): string {
+  const t = messages.deploy;
+  switch (s) {
+    case "upToDate":
+      return t.upToDate;
+    case "behind":
+      return t.behindWord;
+    case "notComparable":
+      return t.notComparableWord;
+    case "unknown":
+      return t.unknown;
+  }
+}
+
+/**
+ * RFC 0017 §4.5: the state of an Application in words, never by colour
+ * alone: `à jour`, `en retard sur develop`, `épinglée sur v2.1.0 · en
+ * retard`, `non comparable : …`, `état inconnu`. None for an object.
+ */
+export function deployState(d: ProjectDeployment): string | undefined {
+  const t = messages.deploy;
+  if (d.state == null) {
+    return undefined;
+  }
+  const ref = d.trackedRef ? refShown(d.trackedRef) : undefined;
+  if ((d.state === "upToDate" || d.state === "behind") && d.pinned && ref) {
+    return t.pinned(ref, stateWord(d.state));
+  }
+  if (d.state === "behind" && ref) {
+    return t.behind(ref);
+  }
+  if (d.state === "notComparable" && d.stateReason) {
+    return t.notComparable(t.reasons[d.stateReason]);
+  }
+  return stateWord(d.state);
+}
+
+/** The project whose repository deploys `brick`, among those the viewer lists (RFC 0017 §4.2): resolved here, never by the API (T7). */
+export function deployedBy(brick: Brick, projects: readonly ProjectSummary[]): ProjectSummary | undefined {
+  const from = brick.deployedFrom;
+  return from ? projects.find((p) => p.repoKeys?.includes(from)) : undefined;
+}
+
+/** A brick's state: its facet of the same name on that project; left out of the 32 while all those left out are up to date, `à jour`; otherwise `non comparé`. */
+export function brickDeployState(brick: Brick, project: ProjectSummary): string {
+  const d = project.deploy?.find((x) => x.name === brick.name);
+  if (d?.state) {
+    return stateWord(d.state);
+  }
+  const o = project.facetsOmitted;
+  return !d && o && o.total > 0 && o.total === o.upToDate ? messages.deploy.upToDate : messages.brick.notCompared;
+}
 
 /** Ready first? No: refused ones first, they ask for action; then by team and name. */
 export function sortProjects(items: readonly ProjectSummary[]): ProjectSummary[] {

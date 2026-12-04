@@ -126,13 +126,21 @@ pub fn object_facets(
             sync: None,
             health: Some(o.state.to_owned()),
             link: None,
+            revision: None,
+            deployed_at: None,
+            via: None,
+            state: None,
+            state_reason: None,
+            tracked_ref: None,
+            pinned: false,
+            compare_url: None,
         });
     }
     found.into_values().take(MAX_FACETS).collect()
 }
 
 /// One object: `Failed` is to do, `Unknown` to watch, `Ready` good.
-fn value_of(f: &Facet) -> CheckValue {
+pub(crate) fn value_of(f: &Facet) -> CheckValue {
     match f.health.as_deref() {
         Some(READY) => CheckValue::Ok,
         Some(FAILED) => CheckValue::Todo,
@@ -290,6 +298,14 @@ mod tests {
             sync: None,
             health: Some(health.into()),
             link: None,
+            revision: None,
+            deployed_at: None,
+            via: None,
+            state: None,
+            state_reason: None,
+            tracked_ref: None,
+            pinned: false,
+            compare_url: None,
         };
         let c = objects_check(&[facet("a", READY)]).unwrap();
         assert_eq!((c.value, c.reason.as_str()), (CheckValue::Ok, READY));

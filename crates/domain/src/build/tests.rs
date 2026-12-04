@@ -390,6 +390,8 @@ fn app(labels: &[(&str, &str)], repo: &str, project: &str) -> ApplicationView {
         annotations: Default::default(),
         sync: None,
         health: None,
+        sources: Vec::new(),
+        deployed_at: None,
     }
 }
 

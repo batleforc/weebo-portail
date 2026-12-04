@@ -308,6 +308,19 @@
                     "items": {
                       "description": "The state of a project in one brick: an Argo CD Application, or a CR\nof angos, BatleHub or Authentik (phase 4: `health` is then `Ready`,\n`Failed` or `Unknown`, from its kit `Ready` condition, and `sync` is\nabsent).",
                       "properties": {
+                        "compareUrl": {
+                          "description": "Built, never called, on the configured forge (threat T5); only when\n`Behind`.",
+                          "maxLength": 2048,
+                          "nullable": true,
+                          "pattern": "^https://",
+                          "type": "string"
+                        },
+                        "deployedAt": {
+                          "description": "`deployedAt` of that deployment (RFC 3339).",
+                          "maxLength": 64,
+                          "nullable": true,
+                          "type": "string"
+                        },
                         "health": {
                           "maxLength": 64,
                           "nullable": true,
@@ -324,6 +337,16 @@
                           "maxLength": 253,
                           "type": "string"
                         },
+                        "pinned": {
+                          "description": "`trackedRef` is a commit or a tag: compared with the default branch.",
+                          "type": "boolean"
+                        },
+                        "revision": {
+                          "description": "RFC 0017: the commit of the last deployment (`status.history`),\nnever `status.sync.revision`.",
+                          "nullable": true,
+                          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+                          "type": "string"
+                        },
                         "source": {
                           "description": "The brick's source (`argocd`, `angos`, `batlehub`, `authentik`).",
                           "enum": [
@@ -334,8 +357,47 @@
                           ],
                           "type": "string"
                         },
+                        "state": {
+                          "description": "Up to date, behind, not comparable or unknown: an information,\nnever a check (RFC 0017 decision 8).",
+                          "enum": [
+                            "UpToDate",
+                            "Behind",
+                            "NotComparable",
+                            "Unknown",
+                            null
+                          ],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "stateReason": {
+                          "description": "Why a deployment is `NotComparable` (RFC 0017 §4.2, §4.3).",
+                          "enum": [
+                            "Unknown",
+                            "NoProjectSource",
+                            "TooManyRefs",
+                            "RefInvalid"
+                          ],
+                          "nullable": true,
+                          "type": "string"
+                        },
                         "sync": {
                           "maxLength": 64,
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "trackedRef": {
+                          "description": "The ref compared with: the branch (default or `targetRevision`), the\npinned commit or the tag.",
+                          "maxLength": 255,
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "via": {
+                          "description": "Where the version comes from (`commit` in phase 1).",
+                          "enum": [
+                            "commit",
+                            "unknown",
+                            null
+                          ],
                           "nullable": true,
                           "type": "string"
                         }
@@ -348,6 +410,28 @@
                     },
                     "maxItems": 32,
                     "type": "array"
+                  },
+                  "facetsOmitted": {
+                    "description": "RFC 0017 §4.2: the facets left out of the 32, and how many of them\nare Applications `Ok` and up to date. Absent when none is.",
+                    "nullable": true,
+                    "properties": {
+                      "total": {
+                        "format": "uint32",
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "upToDate": {
+                        "description": "Among them, the Applications `Synced`/`Healthy` and up to date.",
+                        "format": "uint32",
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "total",
+                      "upToDate"
+                    ],
+                    "type": "object"
                   },
                   "interfaces": {
                     "description": "Interfaces tab (RFC 0008 phase 4, decision R1): one entry per\n`kind: API` of the descriptor. Never the definition itself: only\nwhether it is readable (threat T5). Bounded (threat T13).",

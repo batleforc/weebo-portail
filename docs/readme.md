@@ -15,6 +15,7 @@ Every project keeps its documentation here, either as plain markdown or as a
 - [Vérifier le clone (lot 9)](verifier-le-clone.md)
 - [Les autres briques (lot 10)](autres-briques.md)
 - [Interfaces et Exploitation (lot 11)](interfaces-et-exploitation.md), [le contact d'une team (RFC 0018)](contact-de-team.md)
+- [Déploiements et révisions, phase 1 (RFC 0017)](deploiements.md)
 - [Le message et les mèmes du jour](du-jour.md)
 - [Le self-service, phase 1 (RFC 0010)](self-service.md)
 - [Les métriques du portail et de l'opérateur](metriques.md)

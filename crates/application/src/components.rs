@@ -26,8 +26,9 @@ use std::future::Future;
 
 use catalog_api::{
     CatalogBuildStatus, CatalogOperationsStatus, Check, CheckSummary, ComponentSpec,
-    ComponentStatus, Condition, Facet, LABEL_ORIGIN, LABEL_WORKSPACE_NAMESPACE, LocationRef,
-    MAX_FACETS, ResourceStatus, SOURCE_FORGEJO_CR, Source, TabTarget, reason,
+    ComponentStatus, Condition, DeployState, DeployStateReason, Facet, LABEL_ORIGIN,
+    LABEL_WORKSPACE_NAMESPACE, LocationRef, ResourceStatus, SOURCE_FORGEJO_CR, Source, TabTarget,
+    reason,
 };
 use catalog_domain::build::{StatusBody, StatusWriter, Tab};
 use catalog_domain::component::{
@@ -35,7 +36,10 @@ use catalog_domain::component::{
     allowed, attach, build_grants, candidates, confirm, copy_name, discovered, evaluate, grants,
     mirror_check, mirror_links, published, team_of,
 };
-use catalog_domain::deploy::{argocd_check, argocd_facets};
+use catalog_domain::deploy::{
+    ForgeKind, Track, argocd_check, argocd_facets, compare_url, project_repos, project_source,
+    repo_key, select_facets, state, track,
+};
 use catalog_domain::descriptor::Hints;
 use catalog_domain::interfaces::RouteView;
 use catalog_domain::objects::{ObjectView, object_facets, objects_check};
@@ -327,6 +331,12 @@ pub struct ForgeEntry<F> {
     /// `(slug, head, path, type)` → whether that definition is readable: a
     /// commit never changes, so it is read again only when the head moves.
     definitions: BTreeMap<interfaces::DefKey, catalog_api::SpecState>,
+    /// RFC 0017 §4.2: `(slug, branch)` → the head of a ref an Application
+    /// follows, read at the forge's poll.
+    refs: BTreeMap<(String, String), RefHead>,
+    /// Its kind and configured base URL: where a compare link points
+    /// (RFC 0017 §4.2); `None`, no link.
+    web: Option<(ForgeKind, String)>,
 }
 
 impl<F> ForgeEntry<F> {
@@ -344,9 +354,32 @@ impl<F> ForgeEntry<F> {
             statuses: BTreeMap::new(),
             heads: BTreeMap::new(),
             definitions: BTreeMap::new(),
+            refs: BTreeMap::new(),
+            web: None,
         }
     }
+
+    /// The forge's kind and configured `base_url`, for the compare links
+    /// (never the URL a forge answers, threat T5 of RFC 0017).
+    #[must_use]
+    pub fn with_web(mut self, kind: ForgeKind, base_url: impl Into<String>) -> Self {
+        self.web = Some((kind, base_url.into()));
+        self
+    }
 }
+
+/// The head of a tracked ref, as this pass knows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum RefHead {
+    Commit(String),
+    /// `404`: no such branch, so a tag (« épinglée »), not a failure.
+    Missing,
+    /// The forge did not answer (or waits): `Unknown`.
+    NotRead,
+}
+
+/// Most tracked refs read per project and pass (RFC 0017 §4.2, T4).
+const MAX_TRACKED_REFS: usize = 4;
 
 /// The mirrors source and the forge id its repositories live on.
 pub struct Mirrors<M> {
@@ -367,6 +400,8 @@ struct Poll {
     heads_used: Vec<BTreeSet<String>>,
     /// The definitions this pass used.
     defs_used: Vec<BTreeSet<interfaces::DefKey>>,
+    /// `(slug, branch)` whose tracked head it used (RFC 0017).
+    refs_used: Vec<BTreeSet<(String, String)>>,
 }
 
 /// The CRs of the other bricks listed this pass (RFC 0007 phase 4): one
@@ -408,6 +443,9 @@ pub struct ComponentReport {
     /// the last read of the end-of-life source, and its last success.
     /// `None` while the feature is off or nothing was read yet.
     pub eol: Option<(bool, Option<Timestamp>)>,
+    /// RFC 0017 §10.1 `catalog_deployments{state}`: the Applications of
+    /// the projects per state; `None` when not judged this pass.
+    pub deployments: Option<BTreeMap<DeployState, u64>>,
 }
 
 pub struct ComponentPass<S, F, M, E = NoEol> {
@@ -438,12 +476,44 @@ pub struct ComponentPass<S, F, M, E = NoEol> {
     alerts: Option<AlertsSettings>,
     /// What the sources gave, read before this pass (`set_alert_reads`).
     alert_reads: Vec<crate::alerts::SourceRead>,
+    /// RFC 0017 §4.3: the installed CRD knows `status.facetsOmitted`; off,
+    /// facets carry no version nor state (a pruned field would rewrite
+    /// every pass).
+    deployments: bool,
 }
 
 /// The tab object of a brick, by its name (`resource.<name>`).
 fn is_brick(name: &str) -> bool {
     name.strip_prefix(catalog_api::TargetKind::Resource.prefix())
         .is_some_and(|rest| rest.starts_with('.'))
+}
+
+/// A facet without what RFC 0017 adds: an old CRD would prune it.
+fn without_deployment(f: &mut Facet) {
+    f.revision = None;
+    f.deployed_at = None;
+    f.via = None;
+    f.state = None;
+    f.state_reason = None;
+    f.tracked_ref = None;
+    f.pinned = false;
+    f.compare_url = None;
+}
+
+/// The forge did not answer this pass: « état inconnu », the ref the
+/// previous pass found kept (like the Build's `Fresh::Kept`).
+fn unknown(f: &mut Facet, previous: Option<&Facet>) {
+    f.state = Some(DeployState::Unknown);
+    f.compare_url = None;
+    if let Some(p) = previous {
+        f.tracked_ref.clone_from(&p.tracked_ref);
+        f.pinned = p.pinned;
+    }
+}
+
+fn not_comparable(f: &mut Facet, why: DeployStateReason) {
+    f.state = Some(DeployState::NotComparable);
+    f.state_reason = Some(why);
 }
 
 fn quota_wait(poll: SignedDuration, retry: Option<u64>) -> SignedDuration {
@@ -481,6 +551,7 @@ impl<S, F, M> ComponentPass<S, F, M, NoEol> {
             runbook: false,
             alerts: None,
             alert_reads: Vec::new(),
+            deployments: true,
         }
     }
 }
@@ -505,7 +576,15 @@ impl<S, F, M, E> ComponentPass<S, F, M, E> {
             runbook: self.runbook,
             alerts: self.alerts,
             alert_reads: self.alert_reads,
+            deployments: self.deployments,
         }
+    }
+
+    /// Writes the versions and states of the Applications (RFC 0017), or
+    /// not: an old CRD.
+    pub fn with_deployments(mut self, on: bool) -> Self {
+        self.deployments = on;
+        self
     }
 
     /// Turns `branch-protection` on (RFC 0010 §4.2), or keeps it off.
@@ -610,7 +689,11 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             statuses_used: vec![BTreeSet::new(); self.forges.len()],
             heads_used: vec![BTreeSet::new(); self.forges.len()],
             defs_used: vec![BTreeSet::new(); self.forges.len()],
+            refs_used: vec![BTreeSet::new(); self.forges.len()],
         };
+        if deployments.is_some() && self.deployments {
+            report.deployments = Some(BTreeMap::new());
+        }
 
         let namespaces = match self.store.namespaces().await {
             Ok(n) => n,
@@ -784,7 +867,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                 let old = c.status.as_ref().unwrap_or(&empty);
                 let argocd = match deployments {
                     Some((apps, settings)) => {
-                        status.facets = argocd_facets(
+                        let mut facets = argocd_facets(
                             &c.namespace,
                             &c.name,
                             &status,
@@ -792,7 +875,32 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                             settings,
                             label_allowed,
                         );
-                        argocd_check(&status.facets)
+                        // RFC 0017 §4.2: on every Application, before the
+                        // choice of the 32.
+                        let check = argocd_check(&facets);
+                        if self.deployments {
+                            self.judge_deployments(
+                                &mut facets,
+                                apps,
+                                &status,
+                                &reads,
+                                old,
+                                now,
+                                &mut poll,
+                                &mut report,
+                            )
+                            .await;
+                        } else {
+                            facets.iter_mut().for_each(without_deployment);
+                        }
+                        if let Some(counts) = report.deployments.as_mut() {
+                            for s in facets.iter().filter_map(|f| f.state) {
+                                let n = counts.entry(s).or_default();
+                                *n = n.saturating_add(1);
+                            }
+                        }
+                        status.facets = facets;
+                        check
                     }
                     None => {
                         status.facets = old
@@ -819,7 +927,14 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                 }
                 let objects_judged = objects_check(&tied);
                 status.facets.extend(tied);
-                status.facets.truncate(MAX_FACETS);
+                // RFC 0017 §4.2: 32 kept by a total order, objects counted;
+                // without this pass's Applications, the last count stays.
+                let (kept, omitted) = select_facets(std::mem::take(&mut status.facets));
+                status.facets = kept;
+                status.facets_omitted = match deployments {
+                    Some(_) => omitted.filter(|_| self.deployments),
+                    None => old.facets_omitted.filter(|_| self.deployments),
+                };
                 let mirror = mirror_check(&mut status, &links);
                 let code = self
                     .code_checks(c, &mut status, &reads, now, &mut poll, &mut report)
@@ -1143,6 +1258,8 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             f.heads.retain(|k, _| set.contains(k));
             let set = poll.defs_used.get(i).cloned().unwrap_or_default();
             f.definitions.retain(|k, _| set.contains(k));
+            let set = poll.refs_used.get(i).cloned().unwrap_or_default();
+            f.refs.retain(|k, _| set.contains(k));
             let had_failure = poll.failed.get(i).copied().unwrap_or(false);
             if poll.due.get(i).copied().unwrap_or(false) {
                 f.last_poll = Some(now);
@@ -1329,6 +1446,162 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             ));
         }
         eol_check.into_iter().chain(pinned).collect()
+    }
+
+    /// RFC 0017 §4.2, path 1: each facet whose Application reads the
+    /// project's repository gets the ref it follows, its state from
+    /// `sync.status` and `sync.revision`, and, when behind, the compare
+    /// link. The default branch's head is the one the location read gave;
+    /// another branch is read at the forge's poll, 4 at most per project.
+    /// A forge that did not answer this pass: `Unknown`, the previous
+    /// facet's ref kept.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the pass's own state, as `project_build` takes it"
+    )]
+    async fn judge_deployments(
+        &mut self,
+        facets: &mut [Facet],
+        apps: &[ApplicationView],
+        status: &ComponentStatus,
+        reads: &BTreeMap<LocationRef, LocationRead>,
+        old: &ComponentStatus,
+        now: Timestamp,
+        poll: &mut Poll,
+        report: &mut ComponentReport,
+    ) {
+        let repos = project_repos(status);
+        let mut tracked: BTreeSet<(usize, String, String)> = BTreeSet::new();
+        for f in facets.iter_mut().filter(|f| f.via.is_some()) {
+            let Some(app) = apps.iter().find(|a| a.name == f.name) else {
+                continue;
+            };
+            let Some(source) = project_source(app, &repos) else {
+                continue;
+            };
+            let previous = old
+                .facets
+                .iter()
+                .find(|p| p.source == Source::Argocd && p.name == f.name);
+            let key = repo_key(&source.repo_url);
+            let found = status
+                .locations
+                .iter()
+                .filter(|l| l.confirmed && l.url.as_deref().and_then(repo_key) == key)
+                .find_map(|l| {
+                    let i = self.forges.iter().position(|e| e.view.id == l.forge)?;
+                    let slug = Slug::parse(&l.slug).ok()?;
+                    let read = reads.get(&LocationRef {
+                        forge: l.forge.clone(),
+                        slug: l.slug.clone(),
+                    });
+                    Some((i, slug, read))
+                });
+            let Some((i, slug, read)) = found else {
+                unknown(f, previous);
+                continue;
+            };
+            let Some(LocationRead::Confirmed {
+                meta,
+                head: Some(default_head),
+                ..
+            }) = read
+            else {
+                unknown(f, previous);
+                continue;
+            };
+            let default_branch = meta.default_branch.clone();
+            // (branch compared with, its head, the ref said, pinned)
+            let (against, head, said, pinned) = match track(&source.target_revision) {
+                None => {
+                    not_comparable(f, DeployStateReason::RefInvalid);
+                    continue;
+                }
+                Some(Track::Default) => (
+                    default_branch.clone(),
+                    Some(default_head.clone()),
+                    default_branch,
+                    false,
+                ),
+                Some(Track::Commit(c)) => (default_branch, Some(default_head.clone()), c, true),
+                Some(Track::Branch(b)) if b == default_branch => {
+                    (b.clone(), Some(default_head.clone()), b, false)
+                }
+                Some(Track::Branch(b)) => {
+                    let k = (i, slug.to_string(), b.clone());
+                    if !tracked.contains(&k) && tracked.len() >= MAX_TRACKED_REFS {
+                        not_comparable(f, DeployStateReason::TooManyRefs);
+                        continue;
+                    }
+                    tracked.insert(k);
+                    match self.ref_head(i, &slug, &b, now, poll, report).await {
+                        RefHead::Commit(h) => (b.clone(), Some(h), b, false),
+                        RefHead::Missing => (default_branch, Some(default_head.clone()), b, true),
+                        RefHead::NotRead => (b.clone(), None, b, false),
+                    }
+                }
+            };
+            let Some(head) = head else {
+                unknown(f, previous);
+                continue;
+            };
+            f.tracked_ref = Some(said);
+            f.pinned = pinned;
+            let s = state(app.sync.as_deref(), source.synced.as_deref(), &head);
+            f.state = Some(s);
+            if s == DeployState::Behind
+                && let (Some(rev), Some(entry)) = (&f.revision, self.forges.get(i))
+                && let Some((kind, web)) = &entry.web
+            {
+                f.compare_url = compare_url(*kind, web, &entry.view.host, &slug, rev, &against);
+            }
+        }
+    }
+
+    /// The head of `branch` on forge `i`: once per poll, from the cache
+    /// between two (RFC 0017 §4.2). A `404` is a tag, not a failure.
+    async fn ref_head(
+        &mut self,
+        i: usize,
+        slug: &Slug,
+        branch: &str,
+        now: Timestamp,
+        poll: &mut Poll,
+        report: &mut ComponentReport,
+    ) -> RefHead {
+        let key = (slug.to_string(), branch.to_owned());
+        let first_use = poll
+            .refs_used
+            .get_mut(i)
+            .is_some_and(|set| set.insert(key.clone()));
+        let fresh = first_use && poll.due.get(i).copied().unwrap_or(true);
+        let Some(entry) = self.forges.get_mut(i) else {
+            return RefHead::NotRead;
+        };
+        let cached = entry.refs.get(&key).cloned();
+        if let Some(h) = cached.clone().filter(|_| !fresh) {
+            return h;
+        }
+        if entry.blocked_until.is_some_and(|t| t > now) {
+            return cached.unwrap_or(RefHead::NotRead);
+        }
+        report.forge_calls = report.forge_calls.saturating_add(1);
+        let read = match entry.client.head(slug, branch).await {
+            Ok(h) => RefHead::Commit(h.commit),
+            Err(ForgeFailure::Unreachable(m)) if m == "HTTP 404" => RefHead::Missing,
+            Err(f) => {
+                let label = format!("{}:{slug}", entry.view.id);
+                if let LocationRead::Unreachable(m) = failure(entry, now, f) {
+                    report.errors.push(format!("head {branch} of {label}: {m}"));
+                }
+                if let Some(x) = poll.failed.get_mut(i) {
+                    *x = true;
+                }
+                return RefHead::NotRead;
+            }
+        };
+        entry.refs.insert(key, read.clone());
+        read
     }
 
     /// Reads `locations` for `team`, once per poll and forge, from the

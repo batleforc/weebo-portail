@@ -142,6 +142,8 @@ async fn a_brick_has_neither_namespace_nor_team() {
         annotations: Default::default(),
         sync: None,
         health: None,
+        sources: Vec::new(),
+        deployed_at: None,
     }];
     let settings = links(&[
         (

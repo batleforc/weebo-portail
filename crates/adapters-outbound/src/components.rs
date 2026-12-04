@@ -103,13 +103,24 @@ impl KubeComponents {
     /// §6.3, RFC 0018 §6.2). Helm never upgrades `crds/`: an old one makes
     /// the apiserver drop the field without an error.
     pub async fn crd_knows(&self, crd: &str, field: &str) -> Result<bool, kube::Error> {
+        self.crd_knows_in(crd, "status", field).await
+    }
+
+    /// [`Self::crd_knows`] for `<part>.<field>`: `spec.deployedFrom` of a
+    /// `Resource` (RFC 0017 §4.3).
+    pub async fn crd_knows_in(
+        &self,
+        crd: &str,
+        part: &str,
+        field: &str,
+    ) -> Result<bool, kube::Error> {
         let api: Api<CustomResourceDefinition> = Api::all(self.client.clone());
         let crd = api.get(crd).await?;
         Ok(crd.spec.versions.iter().any(|v| {
             v.schema
                 .as_ref()
                 .and_then(|s| s.open_api_v3_schema.as_ref())
-                .and_then(|s| s.properties.as_ref()?.get("status"))
+                .and_then(|s| s.properties.as_ref()?.get(part))
                 .and_then(|s| s.properties.as_ref())
                 .is_some_and(|p| p.contains_key(field))
         }))

@@ -74,6 +74,20 @@ pub struct ResourceSpec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = 8), inner(length(max = 256)))]
     pub relation_warnings: Vec<String>,
+    /// RFC 0017: the commit of its last deployment (`status.history`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^([0-9a-f]{40}|[0-9a-f]{64})$"))]
+    pub revision: Option<String>,
+    /// `deployedAt` of that deployment (RFC 3339).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 64))]
+    pub deployed_at: Option<String>,
+    /// `host/owner/repo` of the source that commit is from (`repo_key`,
+    /// never credentials): the portal resolves it against the projects
+    /// the viewer lists (threat T7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^[a-z0-9._/-]{1,512}$"))]
+    pub deployed_from: Option<String>,
 }
 
 /// RFC 0016 §4.1: on an Argo CD Application, the bricks and projects it
@@ -249,6 +263,10 @@ pub struct ComponentStatus {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = 32))]
     pub facets: Vec<Facet>,
+    /// RFC 0017 §4.2: the facets left out of the 32, and how many of them
+    /// are Applications `Ok` and up to date. Absent when none is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub facets_omitted: Option<FacetsOmitted>,
     /// Judgements of the tabs written in this object (RFC 0008 §4.2):
     /// Code (`mirror`, `runtime-eol`, `runtime-pinned`), Interfaces,
     /// Déploiement (`argocd`). Never Build's
@@ -472,6 +490,87 @@ pub struct Facet {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex(pattern = r"^https://"), length(max = 2048))]
     pub link: Option<String>,
+    /// RFC 0017: the commit of the last deployment (`status.history`),
+    /// never `status.sync.revision`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^([0-9a-f]{40}|[0-9a-f]{64})$"))]
+    pub revision: Option<String>,
+    /// `deployedAt` of that deployment (RFC 3339).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 64))]
+    pub deployed_at: Option<String>,
+    /// Where the version comes from (`commit` in phase 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<DeployVia>,
+    /// Up to date, behind, not comparable or unknown: an information,
+    /// never a check (RFC 0017 decision 8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<DeployState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_reason: Option<DeployStateReason>,
+    /// The ref compared with: the branch (default or `targetRevision`), the
+    /// pinned commit or the tag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 255))]
+    pub tracked_ref: Option<String>,
+    /// `trackedRef` is a commit or a tag: compared with the default branch.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    /// Built, never called, on the configured forge (threat T5); only when
+    /// `Behind`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^https://"), length(max = 2048))]
+    pub compare_url: Option<String>,
+}
+
+/// Where a facet's version comes from (RFC 0017 §4.2). `Unknown`: written
+/// by a newer operator (phase 2 adds `image` and `chart`).
+#[derive(
+    Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum DeployVia {
+    Commit,
+    #[serde(other)]
+    Unknown,
+}
+
+/// The state of a deployment (RFC 0017 §4.2). `Unknown`: the forge did not
+/// answer this pass (and any value a newer operator writes).
+#[derive(
+    Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, JsonSchema,
+)]
+pub enum DeployState {
+    UpToDate,
+    Behind,
+    NotComparable,
+    #[serde(other)]
+    Unknown,
+}
+
+/// Why a deployment is `NotComparable` (RFC 0017 §4.2, §4.3).
+#[derive(
+    Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, JsonSchema,
+)]
+pub enum DeployStateReason {
+    /// No source of the Application reads a confirmed location of the
+    /// project (phase 1 has no artefact path).
+    NoProjectSource,
+    /// More than 4 tracked refs to read for the project this pass.
+    TooManyRefs,
+    /// `targetRevision` is neither a commit nor a branch name `branch_ok`.
+    RefInvalid,
+    #[serde(other)]
+    Unknown,
+}
+
+/// RFC 0017 §4.2: what the choice of the 32 facets left out.
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, Default, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FacetsOmitted {
+    pub total: u32,
+    /// Among them, the Applications `Synced`/`Healthy` and up to date.
+    pub up_to_date: u32,
 }
 
 /// Four values: « inconnu » is the absence of an answer, never good

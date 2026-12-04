@@ -15,8 +15,8 @@ import type { Brick, Project, ProjectCheck, ProjectSummary } from "../client";
 import { contactOf, safeHref } from "../bricks";
 import { type Mark, markOf } from "../catalogue";
 import { CODE_CHECKS, INTERFACE_CHECKS, OPERATIONS_CHECKS, countChecks, phraseOf, sortChecks } from "../health";
-import { messages } from "../messages";
-import { mirrorNote, shortCommit, supportNote, versionNote } from "../projects";
+import { formatDate, messages } from "../messages";
+import { deployState, mirrorNote, shortCommit, supportNote, versionNote } from "../projects";
 import { egoHref, projectHref, projectsHref, todoHref, type Tab } from "../route";
 import BuildTab from "./BuildTab.vue";
 import CheckList from "./CheckList.vue";
@@ -502,6 +502,12 @@ function kindLine(p: Project): string {
                   <th scope="col">
                     {{ messages.deploy.colHealth }}
                   </th>
+                  <th scope="col">
+                    {{ messages.deploy.colVersion }}
+                  </th>
+                  <th scope="col">
+                    {{ messages.deploy.colState }}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -533,10 +539,34 @@ function kindLine(p: Project): string {
                   <td :lang="d.health ? 'en' : undefined">
                     {{ d.health ?? messages.bricks.unknown }}
                   </td>
+                  <td>
+                    <code v-if="d.revision">{{ messages.deploy.version(shortCommit(d.revision) ?? "") }}</code>
+                    <span
+                      v-if="d.state"
+                      class="meta"
+                    >{{ d.deployedAt ? messages.deploy.deployedAt(formatDate(d.deployedAt)) : messages.deploy.neverDeployed }}</span>
+                  </td>
+                  <td>
+                    <span :class="{ behind: d.state === 'behind' }">{{ deployState(d) }}</span>
+                    <a
+                      v-if="d.state === 'behind' && d.revision && safeHref(d.compareUrl)"
+                      class="meta"
+                      :href="safeHref(d.compareUrl)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      :aria-label="messages.deploy.compareLabel(shortCommit(d.revision) ?? '', d.pinned ? undefined : d.trackedRef ?? undefined, d.name)"
+                    >{{ messages.deploy.compare(shortCommit(d.revision) ?? "", d.pinned ? undefined : d.trackedRef ?? undefined) }}<DotIcon name="out" /></a>
+                  </td>
                 </tr>
               </tbody>
             </table>
           </div>
+          <p
+            v-if="project.facetsOmitted"
+            class="meta"
+          >
+            {{ messages.deploy.omitted(project.facetsOmitted.total, project.facetsOmitted.total === project.facetsOmitted.upToDate) }}
+          </p>
           <div
             v-if="deployChecks(project).length > 0"
           >
@@ -742,6 +772,9 @@ tbody th, tbody td {
 .unconfirmed { color: var(--copper); }
 .mirror { display: block; font-size: var(--t-meta); color: var(--ink-dim); }
 .mirror.behind { color: var(--copper); }
+/* RFC 0017: the word says the state; copper only doubles it. */
+td .behind { color: var(--copper); }
+td .meta { display: block; }
 .warnings li { color: var(--copper); }
 .refused { color: var(--copper); }
 .credit { font-size: var(--t-meta); color: var(--ink-dim); margin: var(--s2) 0 0; }

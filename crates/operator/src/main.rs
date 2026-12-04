@@ -45,6 +45,7 @@ use catalog_application::technologies::{EolSettings, Technologies};
 use catalog_application::usage::UsagePass;
 use catalog_domain::ArgocdSettings;
 use catalog_domain::component::ForgeView;
+use catalog_domain::deploy::ForgeKind;
 use jiff::SignedDuration;
 use kube::Client;
 use serde::Deserialize;
@@ -718,6 +719,7 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
             .iter()
             .map(|(id, _)| format!("{}{id}", catalog_api::BEAT_ALERTS_PREFIX)),
     );
+    let bricks_deploy = bricks_know_deployments(&config, &client).await;
     let pass = CatalogPass::new(
         ArgoApplications::new(client.clone(), &settings.namespace),
         KubeCatalog::new(
@@ -728,7 +730,7 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
         settings,
         config.catalog.resync_seconds,
     );
-    let pass = pass.with_beats(beats);
+    let pass = pass.with_beats(beats).with_deployments(bricks_deploy);
     // One writer at a time (RFC 0007 §10.3): a second replica, or an old
     // pod still stopping, waits here on the Lease `catalog-operator` of
     // its namespace before any pass.
@@ -848,6 +850,9 @@ struct CrdFields {
     contact: bool,
     /// `CatalogOperations.status.alerts` (RFC 0019 §6.2, `crd_knows_alerts`).
     alerts: bool,
+    /// `Component.status.facetsOmitted` (RFC 0017 §4.3): versions and
+    /// states of the facets.
+    deployments: bool,
 }
 
 impl Default for CrdFields {
@@ -856,6 +861,33 @@ impl Default for CrdFields {
             links: true,
             contact: true,
             alerts: true,
+            deployments: true,
+        }
+    }
+}
+
+/// RFC 0017 §4.3: the installed `Resource` CRD knows `spec.deployedFrom`;
+/// without it the bricks carry no deployment (an `error`, no rewrite loop).
+async fn bricks_know_deployments(config: &Config, client: &Client) -> bool {
+    let crd = KubeComponents::new(
+        client.clone(),
+        config.catalog.public_namespace.clone(),
+        config.catalog.unclaimed_namespace.clone(),
+    );
+    match crd
+        .crd_knows_in(CRD_RESOURCES, "spec", "deployedFrom")
+        .await
+    {
+        Ok(true) => true,
+        Ok(false) => {
+            tracing::error!(
+                "the installed Resource CRD has no spec.deployedFrom: bricks carry no deployment; apply deploy/crd (task crdgen) and restart"
+            );
+            false
+        }
+        Err(err) => {
+            tracing::error!(error = %err, "could not read the Resource CRD");
+            false
         }
     }
 }
@@ -902,6 +934,18 @@ async fn crd_fields(config: &Config, client: &Client) -> CrdFields {
             "the installed Component CRD has no status.contact: team contacts are off; apply deploy/crd (task crdgen) and restart"
         );
     }
+    fields.deployments = match crd.crd_knows(CRD_COMPONENTS, "facetsOmitted").await {
+        Ok(known) => known,
+        Err(err) => {
+            tracing::error!(error = %err, "could not read the Component CRD");
+            false
+        }
+    };
+    if !fields.deployments {
+        tracing::error!(
+            "the installed Component CRD has no status.facetsOmitted: deployment versions are off; apply deploy/crd (task crdgen) and restart"
+        );
+    }
     if config
         .features
         .operations
@@ -936,6 +980,7 @@ async fn crd_fields(config: &Config, client: &Client) -> CrdFields {
 
 const CRD_COMPONENTS: &str = "components.catalog.weebo.io";
 const CRD_OPERATIONS: &str = "catalogoperations.catalog.weebo.io";
+const CRD_RESOURCES: &str = "resources.catalog.weebo.io";
 
 fn components(
     config: &Config,
@@ -955,7 +1000,13 @@ fn components(
             host: host_of(&f.base_url),
             allowed_owners: f.allowed_owners.clone(),
         };
-        entries.push(ForgeEntry::new(view, client, poll));
+        // RFC 0017 §4.2: compare links from the configured base only.
+        let kind = match f.kind.as_str() {
+            "github" => ForgeKind::Github,
+            "gitlab" => ForgeKind::Gitlab,
+            _ => ForgeKind::Forgejo,
+        };
+        entries.push(ForgeEntry::new(view, client, poll).with_web(kind, f.base_url.clone()));
     }
     let mirrors = config
         .features
@@ -986,6 +1037,7 @@ fn components(
         .with_interfaces(interfaces_on(config)?)
         .with_operations(operations_settings(config, crd.links)?)
         .with_contact(crd.contact)
+        .with_deployments(crd.deployments)
         .with_alerts(
             alerts::feature(config)?
                 .filter(|_| crd.alerts)
