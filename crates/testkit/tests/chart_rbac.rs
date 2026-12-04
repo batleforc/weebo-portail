@@ -945,6 +945,17 @@ async fn the_self_service_rights_hold_on_a_real_apiserver() {
         )
         .await
     );
+    // RFC 0017 §4.3: the Resource CRD, for `spec.deployedFrom` (0.8.0 left
+    // it out: the bricks carried no deployment).
+    assert!(
+        allowed(
+            &admin,
+            OPERATOR,
+            SA_GROUPS,
+            &crd("resources.catalog.weebo.io")
+        )
+        .await
+    );
     assert!(!allowed(&admin, OPERATOR, SA_GROUPS, &crd("secrets.example.io")).await);
     assert!(
         !allowed(
