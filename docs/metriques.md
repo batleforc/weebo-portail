@@ -49,6 +49,15 @@ projet, ni code OAuth. `crates/portal-http/tests/metrics.rs` le vérifie.
 réussi : c'est un identifiant de configuration, jamais un nom saisi ; sans
 cookie, il vaut `unknown`. Ni personne, ni team, ni nom de projet.
 
+### Métriques propres aux plugins
+
+Déclarées dans les manifestes (`weebo_plugin_<id>_*`, RFC 0020 §6.9) ;
+liste générée par `task recu`, voir [Les plugins](plugins.md).
+
+<!-- plugin-metrics:start -->
+Aucun plugin du dépôt ne déclare de métrique propre.
+<!-- plugin-metrics:end -->
+
 ## Le self-service sert-il ?
 
 Les deux dernières séries sont le critère de succès de la RFC 0012 :

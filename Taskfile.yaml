@@ -70,12 +70,13 @@ tasks:
       - task mise:lock:gen
 
   recu:
-    desc: "Regenerate the tracked artifacts: OpenAPI spec (ui/openapi.json), HeyApi client (ui/src/client, gitignored), CRDs (deploy/crd), the plugin manifests of the chart"
+    desc: "Regenerate the tracked artifacts: OpenAPI spec (ui/openapi.json), HeyApi client (ui/src/client, gitignored), CRDs (deploy/crd), the plugin manifests of the chart and the plugin lists of the docs"
     cmds:
       - task: dump-spec
       - task: ui:generate
       - task: crdgen
       - task: plugins:copy
+      - task: plugins:doc
 
   lint:
     desc: "Every linter: shellcheck, cargo fmt + clippy, RFC 0007 guards, vue-tsc + eslint, Spectral on the OpenAPI spec, hadolint, actionlint (run by the pre-commit hook)"

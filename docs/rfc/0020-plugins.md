@@ -939,3 +939,20 @@ Phase 4 (branche `feat/rfc-0020-phase-4`, 2026-12-04) :
   d'un autre `kind` ou qui ne pose pas exactement son `server_set` est
   `InvalidOffer` (test `an_organization_is_owned_by_the_developers_forgejo_user`).
 - **Pas de composant Vue propre** (§6.6) : aucun plugin n'en a besoin.
+
+Phase 5 (branche `feat/rfc-0020-phase-5`, 2026-12-04) :
+
+- **`docs/plugins.md`** : activer un plugin, en écrire un (manifeste,
+  contrat, exemple), la liste de contrôle de revue, et la liste des
+  plugins du dépôt **générée** depuis les manifestes. `docs/metriques.md`
+  gagne la section générée des métriques propres (vide : aucun plugin
+  n'en déclare). Les deux sont écrites par `task plugins:doc` (binaire
+  `plugins-doc`, lancé par `task recu`) entre deux commentaires HTML, et
+  `the_generated_docs_match_the_manifests` échoue si elles ont dérivé.
+- **Retrait annoncé pour 0.9.0**, comme `dashboard_url` (RFC 0018) :
+  `[features.checks]` et `operator.checks.*`, et l'offre avec
+  `server_set` sans `behavior`. L'opérateur l'écrit au démarrage pour
+  chacun ; `values-forges.yaml` garde l'alias exprès, pour qu'il reste
+  testé jusque-là. Les alias des sources d'alertes et de `technologies`
+  n'existent pas : ces fonctionnalités ne sont pas migrées (§13).
+

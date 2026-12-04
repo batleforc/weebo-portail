@@ -11,6 +11,7 @@
 use std::collections::BTreeSet;
 
 mod branch_protection;
+pub mod docs;
 mod forgejo_org;
 mod manifest;
 mod runbook;

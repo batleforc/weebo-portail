@@ -56,6 +56,11 @@ tasks:
           cp "$f" "deploy/charts/weebo-portail/plugins/$id.yaml"
         done
 
+  plugins:doc:
+    desc: "Rewrite the generated parts of docs/plugins.md (the plugins of the repository) and docs/metriques.md (their own metrics) from the manifests (RFC 0020 §6.9)"
+    cmds:
+      - mise exec -- cargo run -q -p catalog-plugins --bin plugins-doc
+
   crdgen:
     desc: "Write the CRDs of catalog-api into deploy/crd/ and the chart's crds/"
     cmds:

@@ -89,7 +89,9 @@ selfService:
         - { path: "spec.locations[0].slug", label: "Dépôt", type: slug, required: true }
         - { path: spec.visibility, label: "Visibilité", type: enum, values: [Team, Public], default: Team }
     # RFC 0010 phase 3: the server sets spec.ownerRef (the developer's
-    # ForgejoUser of the team); names are bounded to `<team>-…`.
+    # ForgejoUser of the team); names are bounded to `<team>-…`. Written
+    # without `behavior` on purpose: the deprecated alias of
+    # forgejo-org.owner, kept tested until 0.9.0 (docs/plugins.md).
     - id: forgejo-organization
       title: "Créer une organisation Forgejo"
       kind: { group: forgejo.weebo.io, version: v1alpha1, kind: ForgejoOrganization }

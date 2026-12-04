@@ -235,3 +235,27 @@ fn declared_offer_rules_exist() {
         assert!(p.offer_behavior("nope").is_none());
     }
 }
+
+/// RFC 0020 §6.9, §11: the generated parts of the docs are up to date.
+#[test]
+fn the_generated_docs_match_the_manifests() {
+    use crate::docs::{METRICS_MARK, PLUGINS_MARK, metrics_table, plugins_table, splice};
+    let all = manifests(PLUGINS).unwrap();
+    for (file, mark, body) in [
+        ("plugins.md", PLUGINS_MARK, plugins_table(&all)),
+        ("metriques.md", METRICS_MARK, metrics_table(&all)),
+    ] {
+        let path = format!("{}/../../docs/{file}", env!("CARGO_MANIFEST_DIR"));
+        let doc = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            splice(&doc, mark, &body).as_deref(),
+            Some(doc.as_str()),
+            "{file}: run task recu"
+        );
+    }
+    assert_eq!(
+        splice("a<!-- m:start -->\nold<!-- m:end -->b", "m", "new\n").as_deref(),
+        Some("a<!-- m:start -->\nnew\n<!-- m:end -->b")
+    );
+    assert_eq!(splice("no marks", "m", "x"), None);
+}

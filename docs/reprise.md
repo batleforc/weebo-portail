@@ -76,7 +76,7 @@ passé cette date, son `task audit` échoue seul.
 
 ## Chantiers ouverts
 
-### RFC 0020, plugins : acceptée, phases 0 à 4 faites (2026-12-04)
+### RFC 0020, plugins : acceptée, phases 0 à 5 faites (2026-12-04)
 
 Phase 0 commitée (`e8ba1ed`, `feat/rfc-0020-phase-0`, non poussée) ;
 phase 1 sur `feat/rfc-0020-phase-1` : `runbook` et `branch-protection`
@@ -96,11 +96,17 @@ commitée** : le socle des onglets de plugin (écrivain et balayage de
 route `/components/{ns}/{nom}/panels/{plugin}/{onglet}`, `/me.plugins`,
 `PanelTab.vue`), exercé par un plugin de test (`tests/panels.rs`) ;
 commitée et poussée (`ac960cc`). Phase 4 sur `feat/rfc-0020-phase-4`,
-**non commitée** : `OfferBehavior` et le plugin `forgejo-org` (règle
-`owner`), `behavior` sur les offres, alias pour l'offre d'organisation.
+commitée et poussée (`9945b13`) : `OfferBehavior` et le plugin
+`forgejo-org` (règle `owner`), `behavior` sur les offres, alias pour
+l'offre d'organisation. Phase 5 sur `feat/rfc-0020-phase-5`, **non
+commitée** : `docs/plugins.md` et la section générée de
+`docs/metriques.md` (`task plugins:doc`), retrait des alias annoncé pour
+0.9.0. **Avant 0.9.0, dans weebo-si** : `behavior: forgejo-org.owner` sur
+l'offre d'organisation, `plugins.forgejo-org.enabled: true`, et
+`plugins.*` au lieu de `operator.checks.*` s'ils sont posés.
 **Décision 8 rouverte** : weebo-si coupe les rapports de Kyverno, il n'y
 a pas de `PolicyReport` ; le premier plugin réel est à choisir. Écarts :
-§18 de la RFC. Suite : choisir ce plugin, puis phase 5 (`docs/plugins.md`, section générée de `docs/metriques.md`, retrait annoncé des alias).
+§18 de la RFC. Suite : choisir ce premier plugin ; en 0.9.0, retirer les alias.
 
 ### RFC 0012, « Nouveau projet » : acceptée, phases 1 et 2 livrées (v0.4.0)
 
