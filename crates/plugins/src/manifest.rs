@@ -88,6 +88,9 @@ pub enum Port {
 pub struct SourceDecl {
     pub port: Port,
     pub kind: String,
+    /// It reads with a token: `token_file` is then required.
+    #[serde(default)]
+    pub token: bool,
     /// §15 decision 10: the source may be woken by the RFC 0019 webhook.
     #[serde(default)]
     pub webhook: bool,
@@ -284,6 +287,9 @@ impl Manifest {
             .find(|s| !keys.contains(s.as_str()))
         {
             return Err(format!("needs.secrets: {s} is no config key"));
+        }
+        if let Some(s) = p.sources.iter().find(|s| !dns_label(&s.kind, 30)) {
+            return Err(format!("provides.sources: {:?} is no DNS label", s.kind));
         }
         if let Some(f) = self.needs.features.iter().find(|f| **f == self.id) {
             return Err(format!("needs.features: {f} needs itself"));

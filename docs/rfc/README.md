@@ -21,7 +21,7 @@ Statuts : `Draft`, `In review`, `Accepted`, `Implemented`, `Rejected`,
 | [0017](0017-deploiements-et-revisions.md) | Ce qui est déployé, ce qui a changé : versions, changelog, weebo-si au catalogue et page Déploiements | Draft |
 | [0018](0018-exploitation-liens-runbook-contact.md) | Exploitation : liens paramétrés, runbook, contact de la team et ce qui bloque pour toutes les teams | Implemented |
 | [0019](0019-alertes-par-composant.md) | Les alertes en cours, par composant | Implemented (sans ClickStack) |
-| [0020](0020-plugins.md) | Les plugins : un contrat pour étendre le portail sans le recoudre | Accepted (phase 0 livrée) |
+| [0020](0020-plugins.md) | Les plugins : un contrat pour étendre le portail sans le recoudre | Accepted (phases 0 à 2 livrées) |
 
 Les numéros continuent ceux de
 [weebo-si](https://github.com/batleforc/weebo-si), où ces trois RFC ont été

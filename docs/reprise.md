@@ -76,17 +76,21 @@ passé cette date, son `task audit` échoue seul.
 
 ## Chantiers ouverts
 
-### RFC 0020, plugins : acceptée, phase 0 faite (2026-12-04)
+### RFC 0020, plugins : acceptée, phases 0 à 2 faites (2026-12-04)
 
-Branche `feat/rfc-0020-phase-0` (sur `docs/rfc-0020-plugins`), non
-commitée : crate `crates/plugins` (manifeste, registre `PLUGINS` vide,
+Phase 0 commitée (`e8ba1ed`, `feat/rfc-0020-phase-0`, non poussée) ;
+phase 1 sur `feat/rfc-0020-phase-1` : `runbook` et `branch-protection`
+sont des plugins (crochet `component_checks`), `[features.checks]` et
+`operator.checks.*` en sont des alias. Phase 0 : crate `crates/plugins` (manifeste, registre `PLUGINS` vide,
 `configure` qui valide `[plugins.*]`), lu par l'opérateur au démarrage ;
 CRD `CatalogPanel` (inutilisée) ; clés `<plugin>.<onglet>` dans
 `Component.spec.tabs` (16 au plus) ; chart générique (`plugins.*` :
 TOML, `ClusterRole` par plugin, egress, Secret), exercé par
 `tests/plugin-fixture.yaml`. Rendu par défaut identique à `main`. Écarts :
-§18 de la RFC. Suite : phase 1 (checks par le registre, `runbook` et
-`branch-protection` migrés, métriques communes).
+§18 de la RFC. Phase 1 commitée ; phase 2 sur `feat/rfc-0020-phase-2`
+(table des `kind` dans `crates/plugins/kinds.yaml`, sources de plugins
+derrière `OpenAlertSource` / `OpenEolSource`). Suite : phase 3 (onglets,
+pages, `CatalogPanel`, premier plugin réel `kyverno`).
 
 ### RFC 0012, « Nouveau projet » : acceptée, phases 1 et 2 livrées (v0.4.0)
 

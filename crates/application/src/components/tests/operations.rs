@@ -358,7 +358,7 @@ async fn the_runbook_check_follows_production_and_argocd() {
     drop(off);
 
     let mut on = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>)
-        .with_runbook(true)
+        .with_plugins(super::runbook_plugin())
         .with_operations(Some(ops()));
     on.run_with(at("2026-11-29T21:05:00Z"), Some((&apps, &argo())))
         .await;
@@ -387,8 +387,8 @@ async fn the_runbook_check_follows_production_and_argocd() {
             "{url: 'https://wiki.weebo.poc/rb', title: ' RunBook '}",
         ),
     );
-    let mut on =
-        ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>).with_runbook(true);
+    let mut on = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>)
+        .with_plugins(super::runbook_plugin());
     on.run_with(at("2026-11-29T22:00:00Z"), Some((&apps, &argo())))
         .await;
     let c = runbook_of(&s).unwrap();
@@ -397,8 +397,8 @@ async fn the_runbook_check_follows_production_and_argocd() {
 
     // A prototype: no check, and nothing said of a missing runbook.
     f.files.insert(IMAGE.into(), described("experimental", ""));
-    let mut on =
-        ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>).with_runbook(true);
+    let mut on = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>)
+        .with_plugins(super::runbook_plugin());
     on.run_with(at("2026-11-29T23:00:00Z"), Some((&apps, &argo())))
         .await;
     assert!(runbook_of(&s).is_none());

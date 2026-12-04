@@ -135,7 +135,9 @@ operator:
   # « à faire », off by default. branchProtection: the `protected` of the
   # default branch, read with the head commit (no call added). runbook (RFC
   # 0018): « à surveiller » for a production project deployed by Argo CD
-  # whose catalog-info.yaml has no link titled runbook.
+  # whose catalog-info.yaml has no link titled runbook. Deprecated (RFC
+  # 0020 §13): both are now plugins, prefer plugins.branch-protection and
+  # plugins.runbook (`enabled: true`); these are read as them meanwhile.
   checks:
     branchProtection: false
     runbook: false

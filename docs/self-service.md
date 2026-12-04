@@ -100,7 +100,8 @@ pluriel n'est pas le kind en minuscules plus `s` (`ies` après un `y`).
 
 Le chart rend `[features.self_service]` (opérateur : `forge`, `team_repo`,
 `branch`, `offers` ; portail : `forge_url`, `team_repo`, `branch`) et
-`[features.checks]` **seulement quand ils sont allumés**. Revenir à une image
+`[plugins.branch-protection]` (RFC 0020, ex-`[features.checks]`)
+**seulement quand ils sont allumés**. Revenir à une image
 antérieure : éteindre d'abord (`deny_unknown_fields`).
 
 Refusé au démarrage de l'opérateur : `forge` absent de `[[forges]]`,
@@ -156,8 +157,10 @@ et la page dit de faire protéger `main` (décision 14).
 
 ## Contrôle `branch-protection`
 
-Onglet Code d'un projet, derrière `[features.checks] branch_protection`
-(chart `operator.checks.branchProtection`, éteint) : le champ `protected` de
+Carte d'un projet, plugin `branch-protection` (RFC 0020 :
+`[plugins.branch-protection] enabled = true`, chart
+`plugins.branch-protection.enabled` ; `[features.checks] branch_protection`
+et `operator.checks.branchProtection` en restent des alias, éteint) : le champ `protected` de
 `GET …/branches/{b}` que les trois forges renvoient déjà à l'appel `head()`
 (ajouté à `BranchJson` de Forgejo, GitHub et GitLab), aucun nouvel appel,
 jamais `/branch_protections`. Premier emplacement confirmé : `Unprotected`

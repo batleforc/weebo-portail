@@ -47,6 +47,8 @@ struct PassMetrics {
     eol_last_sync: Gauge<f64>,
     deployments: Gauge<u64>,
     changelog_reads: Counter<u64>,
+    plugin_up: Gauge<u64>,
+    plugin_refused: Counter<u64>,
 }
 
 impl PassMetrics {
@@ -128,12 +130,34 @@ impl PassMetrics {
                 .u64_counter("weebo_catalog_changelog_reads")
                 .with_description("CHANGELOG.md looked up at a deployed commit, by result")
                 .build(),
+            // RFC 0020 §6.9: `plugin` is an id of the registry, a closed set.
+            plugin_up: meter
+                .u64_gauge("weebo_plugin_up")
+                .with_description("1 when the plugin answered every project of the last pass")
+                .build(),
+            plugin_refused: meter
+                .u64_counter("weebo_plugin_refused")
+                .with_description("What a plugin gave and the registry refused, by reason")
+                .build(),
         }
     }
 
     /// What the projects pass counted (RFC 0007 and 0008 §10.1).
     fn components(&mut self, r: &catalog_application::components::ComponentReport) {
         use catalog_api::CheckValue;
+        for (id, p) in &r.plugins {
+            self.plugin_up
+                .record(u64::from(p.up), &[KeyValue::new("plugin", id.clone())]);
+            for (reason, n) in &p.refused {
+                self.plugin_refused.add(
+                    *n,
+                    &[
+                        KeyValue::new("plugin", id.clone()),
+                        KeyValue::new("reason", *reason),
+                    ],
+                );
+            }
+        }
         if let Some((ready, not)) = r.ready {
             for (n, word) in [(ready, "true"), (not, "false")] {
                 self.components.record(n, &[KeyValue::new("ready", word)]);

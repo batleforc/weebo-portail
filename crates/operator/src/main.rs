@@ -41,7 +41,7 @@ use catalog_application::components::{
     BuildSettings, ComponentPass, ForgeEntry, Mirrors, OperationsSettings,
 };
 use catalog_application::self_service::{OffersPass, TeamRepos};
-use catalog_application::technologies::{EolSettings, Technologies};
+use catalog_application::technologies::{EolSettings, OpenEolSource, Technologies};
 use catalog_application::usage::UsagePass;
 use catalog_domain::ArgocdSettings;
 use catalog_domain::component::ForgeView;
@@ -149,8 +149,8 @@ struct Features {
     alerts: Option<alerts::AlertsFeature>,
 }
 
-/// `[features.checks]` (RFC 0010 §4.2, decision 19): checks that would turn
-/// existing projects « à faire », off by default.
+/// `[features.checks]` (RFC 0010 §4.2, decision 19), deprecated: read as
+/// `[plugins.branch-protection]` and `[plugins.runbook]` (RFC 0020 §13).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ChecksFeature {
@@ -414,6 +414,13 @@ struct TechnologiesFeature {
     eol_max_age: String,
     #[serde(default = "default_eol_grace")]
     eol_grace: String,
+    /// RFC 0020 §6.3: the kind of the source, the core's or a plugin's.
+    #[serde(default = "default_eol_kind")]
+    eol_kind: String,
+}
+
+fn default_eol_kind() -> String {
+    "endoflife".into()
 }
 
 fn default_eol_refresh() -> String {
@@ -442,7 +449,7 @@ fn duration(text: &str, what: &str) -> anyhow::Result<SignedDuration> {
 
 /// Closed at start (RFC 0008 §4.3): `eol_url` not `https://`, no forge to
 /// read, a duration that is not one.
-fn eol_settings(config: &Config) -> anyhow::Result<Option<(String, EolSettings)>> {
+fn eol_settings(config: &Config) -> anyhow::Result<Option<(String, String, EolSettings)>> {
     let Some(t) = config.features.technologies.as_ref().filter(|t| t.enabled) else {
         return Ok(None);
     };
@@ -452,6 +459,17 @@ fn eol_settings(config: &Config) -> anyhow::Result<Option<(String, EolSettings)>
     if config.forges.is_empty() {
         bail!("features.technologies needs a forge to read");
     }
+    let kinds = catalog_plugins::kinds(catalog_plugins::Port::Eol, &enabled_plugins(config)?)?;
+    if !kinds.iter().any(|k| k.kind == t.eol_kind) {
+        bail!(
+            "features.technologies.eol_kind: one of {}",
+            kinds
+                .iter()
+                .map(|k| k.kind.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
     let grace = duration(&t.eol_grace, "eol_grace")?;
     let settings = EolSettings {
         refresh: duration(&t.eol_refresh, "eol_refresh")?,
@@ -459,7 +477,7 @@ fn eol_settings(config: &Config) -> anyhow::Result<Option<(String, EolSettings)>
         grace_days: i32::try_from(grace.as_hours() / 24)
             .context("features.technologies.eol_grace is too long")?,
     };
-    Ok(Some((t.eol_url.clone(), settings)))
+    Ok(Some((t.eol_url.clone(), t.eol_kind.clone(), settings)))
 }
 
 /// `[[forges]]` (RFC 0007 §4.1, §4.3): `forgejo` and `gitlab` with a read
@@ -598,7 +616,7 @@ fn parse(text: &str) -> anyhow::Result<(Config, ArgocdSettings)> {
     operations_settings(&config, true)?;
     self_service(&config)?;
     alerts::feature(&config)?;
-    catalog_plugins::configure(catalog_plugins::PLUGINS, &config.plugins)?;
+    catalog_plugins::configure(catalog_plugins::PLUGINS, &plugins_table(&config))?;
     Ok((config, settings))
 }
 
@@ -643,14 +661,20 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
     let text =
         std::fs::read_to_string(config_path).with_context(|| format!("reading {config_path}"))?;
     let (config, settings) = parse(&text)?;
+    if let Some(c) = &config.features.checks
+        && (c.branch_protection || c.runbook)
+    {
+        tracing::warn!(
+            "[features.checks] is deprecated: read as [plugins.branch-protection] and [plugins.runbook] (RFC 0020 §13)"
+        );
+    }
     // RFC 0020 §6.8 step 3: a plugin that cannot start stops the operator.
-    // shortcut: started, not yet run; the passes come with phase 1.
-    let plugins = catalog_plugins::configure(catalog_plugins::PLUGINS, &config.plugins)?
+    let plugins = catalog_plugins::configure(catalog_plugins::PLUGINS, &plugins_table(&config))?
         .iter()
-        .map(|p| p.start().map(|r| (p.manifest.id.clone(), r)))
+        .map(catalog_plugins::Enabled::start)
         .collect::<Result<Vec<_>, _>>()?;
     tracing::info!(
-        plugins = ?plugins.iter().map(|(id, _)| id).collect::<Vec<_>>(),
+        plugins = ?plugins.iter().map(|p| &p.id).collect::<Vec<_>>(),
         "plugins started"
     );
     telemetry.serve_metrics().await?;
@@ -677,13 +701,12 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
     } else {
         crd_fields(&config, &client).await
     };
-    let components = components(&config, &client, crd)?;
     // RFC 0019: the sources, read before each projects pass, and the
     // webhook that only wakes the next one.
     let wake = Arc::new(tokio::sync::Notify::new());
     let alert_sources = match alerts::feature(&config)?.filter(|_| crd.alerts) {
         Some(f) => {
-            let (sources, hooks) = alerts::sources(f)?;
+            let (sources, hooks) = alerts::sources(f, &plugins)?;
             if let Some(addr) = f.webhook_listen {
                 let hooks = Arc::new(webhook::Webhook::new(hooks, wake.clone())?);
                 // A port that cannot be bound stops the start, like the probes'.
@@ -701,6 +724,7 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
         }
         None => Vec::new(),
     };
+    let components = components(&config, &client, crd, plugins)?;
     let objects: Vec<KubeObjects> = object_sources(&config)
         .into_iter()
         .filter_map(|s| KubeObjects::new(client.clone(), s))
@@ -785,7 +809,7 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
     Ok(())
 }
 
-type Components = ComponentPass<KubeComponents, AnyForge, ForgejoMirrors, EndOfLife>;
+type Components = ComponentPass<KubeComponents, AnyForge, ForgejoMirrors, OpenEolSource<EndOfLife>>;
 
 /// The offers pass: on, the offers and the team repositories' forge; off,
 /// it sweeps every `SelfServiceOffer` (RFC 0010 §13, rollback).
@@ -1032,6 +1056,7 @@ fn components(
     config: &Config,
     client: &Client,
     crd: CrdFields,
+    plugins: Vec<catalog_application::plugins::PluginChecks>,
 ) -> anyhow::Result<Option<Components>> {
     if config.forges.is_empty() {
         return Ok(None);
@@ -1064,8 +1089,19 @@ fn components(
             forge: c.forge.clone(),
         });
     let technologies = eol_settings(config)?
-        .map(|(url, settings)| -> anyhow::Result<_> {
-            Ok(Technologies::new(EndOfLife::new(&url, None)?, settings))
+        .map(|(url, kind, settings)| -> anyhow::Result<_> {
+            // RFC 0020 §6.3: the core's kind, or the plugin's that brings it.
+            let source = if kind == "endoflife" {
+                OpenEolSource::Core(EndOfLife::new(&url, None)?)
+            } else {
+                OpenEolSource::Plugin(
+                    plugins
+                        .iter()
+                        .find_map(|p| p.running.eol_source(&kind, &url))
+                        .with_context(|| format!("no plugin builds eol kind {kind}"))?,
+                )
+            };
+            Ok(Technologies::new(source, settings))
         })
         .transpose()?;
     Ok(Some(
@@ -1092,15 +1128,35 @@ fn components(
                 .filter(|_| crd.alerts)
                 .map(alerts::settings),
         )
-        .with_branch_protection(
-            config
-                .features
-                .checks
-                .as_ref()
-                .is_some_and(|c| c.branch_protection),
-        )
-        .with_runbook(config.features.checks.as_ref().is_some_and(|c| c.runbook)),
+        .with_plugins(plugins),
     ))
+}
+
+/// The plugins the configuration turns on, checked, not started.
+fn enabled_plugins(config: &Config) -> anyhow::Result<Vec<catalog_plugins::Enabled>> {
+    Ok(catalog_plugins::configure(
+        catalog_plugins::PLUGINS,
+        &plugins_table(config),
+    )?)
+}
+
+/// `[plugins]`, with the deprecated `[features.checks]` read as the
+/// plugins it became (RFC 0020 §13): `[plugins.<id>]` wins when both say.
+fn plugins_table(config: &Config) -> toml::Table {
+    let mut table = config.plugins.clone();
+    if let Some(c) = &config.features.checks {
+        for (on, id) in [
+            (c.branch_protection, "branch-protection"),
+            (c.runbook, "runbook"),
+        ] {
+            if on && !table.contains_key(id) {
+                let mut on = toml::Table::new();
+                on.insert("enabled".into(), toml::Value::Boolean(true));
+                table.insert(id.into(), toml::Value::Table(on));
+            }
+        }
+    }
+    table
 }
 
 #[cfg(test)]
@@ -1227,7 +1283,8 @@ eol_grace = "90d"
     fn technologies_are_closed_at_start() {
         let ok = format!("{OK}{FORGE}{TECHNOLOGIES}");
         let (config, _) = parse(&ok).unwrap();
-        let (url, s) = eol_settings(&config).unwrap().unwrap();
+        let (url, kind, s) = eol_settings(&config).unwrap().unwrap();
+        assert_eq!(kind, "endoflife");
         assert_eq!(url, "https://endoflife.date");
         assert_eq!(s.grace_days, 90);
         assert_eq!(s.max_age, SignedDuration::from_hours(168));
@@ -1237,6 +1294,11 @@ eol_grace = "90d"
             ("eol_grace = \"90d\"", "eol_grace = \"soon\""),
             ("eol_max_age = \"7d\"", "eol_max_age = \"-7d\""),
             ("eol_refresh", "eol_refres"),
+            // RFC 0020 §6.3: a kind neither the core nor a plugin brings.
+            (
+                "eol_grace = \"90d\"",
+                "eol_grace = \"90d\"\neol_kind = \"nope\"",
+            ),
         ] {
             assert!(parse(&ok.replace(from, to)).is_err(), "{to}");
         }
@@ -1519,7 +1581,8 @@ allowed_owners = ["batleforc"]
         assert_eq!(config.forges[1].app_id, Some(123_456));
         assert!(config.forges[1].token_file.is_none() && config.forges[1].ca_file.is_none());
         assert!(config.forges[0].ca_file.is_some());
-        let (url, s) = eol_settings(&config).unwrap().unwrap();
+        let (url, kind, s) = eol_settings(&config).unwrap().unwrap();
+        assert_eq!(kind, "endoflife");
         assert_eq!((url.as_str(), s.grace_days), ("https://endoflife.date", 90));
         let b = build_settings(&config).unwrap().unwrap();
         assert_eq!(b.platform_projects, ["infra", "monitoring"]);
@@ -1615,7 +1678,32 @@ team_repo"#,
         assert_eq!((s.forge.as_str(), s.branch.as_str()), ("forgejo", "main"));
         assert!(catalog_domain::self_service::check_offers(&s.offers).is_empty());
         assert_eq!(s.offers[0].fields.len(), 4);
-        assert!(config.features.checks.unwrap().branch_protection);
+        assert_eq!(on(&config), ["branch-protection"]);
+    }
+
+    /// The plugins a configuration turns on (RFC 0020), aliases included.
+    fn on(config: &Config) -> Vec<String> {
+        catalog_plugins::configure(catalog_plugins::PLUGINS, &plugins_table(config))
+            .unwrap()
+            .into_iter()
+            .map(|e| e.manifest.id)
+            .collect()
+    }
+
+    /// RFC 0020 §13: `[features.checks]` is read as the plugins it became;
+    /// `[plugins.<id>]` wins when both say.
+    #[test]
+    fn features_checks_is_an_alias_of_the_plugins() {
+        let alias = format!("{OK}\n[features.checks]\nrunbook = true\nbranch_protection = true\n");
+        assert_eq!(
+            on(&parse(&alias).unwrap().0),
+            ["runbook", "branch-protection"]
+        );
+        let both = format!("{alias}\n[plugins.runbook]\nenabled = false\n");
+        assert_eq!(on(&parse(&both).unwrap().0), ["branch-protection"]);
+        let plugins = format!("{OK}\n[plugins.runbook]\nenabled = true\n");
+        assert_eq!(on(&parse(&plugins).unwrap().0), ["runbook"]);
+        assert!(on(&parse(OK).unwrap().0).is_empty());
     }
 
     /// RFC 0018 §4.1: `runbook` is off by default, and the chart renders it.
@@ -1638,7 +1726,6 @@ team_repo"#,
             .unwrap()
             .to_owned();
         let (config, _) = parse(&toml).unwrap();
-        let checks = config.features.checks.unwrap();
-        assert!(checks.runbook && !checks.branch_protection);
+        assert_eq!(on(&config), ["runbook"]);
     }
 }

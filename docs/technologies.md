@@ -18,8 +18,10 @@ flowchart LR
 - **`[features.technologies]`** dans la configuration de l'opérateur, éteint
   par défaut (chart : `operator.technologies.enabled`). `eol_url`
   (`https://` seulement), `eol_refresh` (24h), `eol_max_age` (7d),
-  `eol_grace` (90d). Refusé au démarrage : `eol_url` hors `https://`, aucune
-  forge, une durée illisible.
+  `eol_grace` (90d), `eol_kind` (`endoflife` ; RFC 0020 §6.3 : ou le kind
+  d'un plugin activé qui en apporte un). Refusé au démarrage : `eol_url`
+  hors `https://`, aucune forge, une durée illisible, un `eol_kind` que ni
+  le cœur ni un plugin activé n'apporte.
 - **Lecture** (RFC 0014 phase 3). Pour un projet confirmé, sur son
   **premier** emplacement, au **commit de tête** : l'arbre du dépôt
   (GitHub 1 appel ≤ 8 Mio, Forgejo ≤ 5 pages de 1 000, GitLab ≤ 20 pages

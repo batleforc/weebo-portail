@@ -1,0 +1,6 @@
+# RFC 0010 §4.2, migrated by RFC 0020 phase 1: whether the default branch
+# of the first location is protected, read with its head (no call more).
+id: branch-protection
+title: Protection de branche
+provides:
+  checks: [branch-protection]

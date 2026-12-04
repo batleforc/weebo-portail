@@ -21,6 +21,29 @@ pub trait AlertSource: Send + Sync + 'static {
     fn firing(&self) -> impl Future<Output = Result<Vec<FiringAlert>, String>> + Send;
 }
 
+/// RFC 0020 §6.3: the port opened by `kind`. A plugin's source, as an
+/// object (a list of kinds cannot name each type).
+pub trait DynAlertSource: Send + Sync + 'static {
+    fn firing(
+        &self,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Vec<FiringAlert>, String>> + Send + '_>>;
+}
+
+/// A source of the core (`C`) or of a plugin.
+pub enum OpenAlertSource<C> {
+    Core(C),
+    Plugin(Box<dyn DynAlertSource>),
+}
+
+impl<C: AlertSource> AlertSource for OpenAlertSource<C> {
+    async fn firing(&self) -> Result<Vec<FiringAlert>, String> {
+        match self {
+            Self::Core(c) => c.firing().await,
+            Self::Plugin(p) => p.firing().await,
+        }
+    }
+}
+
 /// What one source gave this pass.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceRead {

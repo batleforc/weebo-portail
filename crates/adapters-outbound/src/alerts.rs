@@ -134,6 +134,8 @@ impl AlertSource for HttpAlertSource {
             }
             SourceKind::Gatus => gatus::parse(&self.get(client, gatus::PATH, None).await?),
             SourceKind::UptimeKuma => kuma::parse(&self.get(client, kuma::PATH, None).await?),
+            // A plugin's kind has its own source (RFC 0020 §6.3).
+            SourceKind::Plugin => Err("not a core kind".into()),
         }
     }
 }

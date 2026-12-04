@@ -102,6 +102,7 @@ title = {{ .title | quote }}
 url = {{ .url | quote }}
 {{- end }}
 {{- end }}
+{{- $kinds := include "weebo-portail.alertKinds" . | fromJson }}
 {{- with .Values.operator.alerts }}
 {{- if .enabled }}
 
@@ -118,7 +119,7 @@ webhook_listen = {{ printf "0.0.0.0:%v" .webhookPort | quote }}
 id = {{ required "operator.alerts.sources[].id is required" .id | quote }}
 kind = {{ required "operator.alerts.sources[].kind is required" .kind | quote }}
 url = {{ required "operator.alerts.sources[].url is required" .url | quote }}
-{{- if (ternary .token (ne .kind "gatus") (hasKey . "token")) }}
+{{- if (ternary .token (index $kinds .kind | default false) (hasKey . "token")) }}
 token_file = {{ printf "/run/secrets/alerts/%s" .id | quote }}
 {{- end }}
 link_hosts = {{ .linkHosts | default list | toJson }}
@@ -146,12 +147,6 @@ webhook_from = {{ required (printf "operator.alerts.sources[%s].webhookFrom is r
 enabled = true
 {{- end }}
 {{- end }}
-{{- if or .Values.operator.checks.branchProtection .Values.operator.checks.runbook }}
-
-[features.checks]
-branch_protection = {{ .Values.operator.checks.branchProtection }}
-runbook = {{ .Values.operator.checks.runbook }}
-{{- end }}
 {{- with .Values.selfService }}
 {{- if .enabled }}
 
@@ -177,7 +172,12 @@ runbook = {{ .Values.operator.checks.runbook }}
 manifest in plugins/ fails, enabled or not, as the operator would. */}}
 {{- define "weebo-portail.plugins" -}}
 {{- $items := list }}
-{{- range $id, $p := .Values.plugins }}
+{{- /* RFC 0020 §13: operator.checks.* are the plugins they became. */}}
+{{- $plugins := deepCopy (.Values.plugins | default dict) }}
+{{- range $id, $on := dict "branch-protection" .Values.operator.checks.branchProtection "runbook" .Values.operator.checks.runbook }}
+{{- if and $on (not (hasKey $plugins $id)) }}{{ $_ := set $plugins $id (dict "enabled" true) }}{{ end }}
+{{- end }}
+{{- range $id, $p := $plugins }}
 {{- $m := $.Files.Get (printf "plugins/%s.yaml" $id) }}
 {{- if not $m }}{{ fail (printf "plugins.%s: no such plugin in this chart" $id) }}{{ end }}
 {{- if $p.enabled }}
@@ -187,6 +187,19 @@ manifest in plugins/ fails, enabled or not, as the operator would. */}}
 {{- end }}
 {{- end }}
 {{- dict "items" $items | toJson }}
+{{- end }}
+
+{{/* RFC 0020 §6.3: {kind: reads with a token} of the alerts port, the
+core's (plugins/_kinds.yaml) and the enabled plugins' (provides.sources). */}}
+{{- define "weebo-portail.alertKinds" -}}
+{{- $kinds := dict }}
+{{- range (.Files.Get "plugins/_kinds.yaml" | fromYaml).alerts }}{{ $_ := set $kinds .kind (.token | default false) }}{{ end }}
+{{- range (include "weebo-portail.plugins" . | fromJson).items }}
+{{- range ((.manifest.provides | default dict).sources | default list) }}
+{{- if eq .port "alerts" }}{{ $_ := set $kinds .kind (.token | default false) }}{{ end }}
+{{- end }}
+{{- end }}
+{{- $kinds | toJson }}
 {{- end }}
 
 {{/* RFC 0019 §6.2, RFC 0020 §6.1: the egress rule of one URL (JSON):

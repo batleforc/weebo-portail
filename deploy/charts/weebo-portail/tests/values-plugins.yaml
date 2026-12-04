@@ -5,3 +5,10 @@ plugins:
     config:
       url: https://sonar.weebo.poc
     secret: portal-plugin-fixture
+# RFC 0020 §6.3: a source of the fixture's kind reads with a token (its
+# manifest says so, not the chart).
+operator:
+  alerts:
+    enabled: true
+    sources:
+      - { id: fx, kind: fixture-am, url: "https://alerts.fixture.example" }

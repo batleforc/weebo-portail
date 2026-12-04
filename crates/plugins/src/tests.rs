@@ -143,7 +143,7 @@ fn manifests_match_the_chart() {
     let mut copies: Vec<String> = std::fs::read_dir(dir)
         .map(|d| {
             d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-                .filter(|n| n.ends_with(".yaml"))
+                .filter(|n| n.ends_with(".yaml") && !n.starts_with('_'))
                 .collect()
         })
         .unwrap_or_default();
@@ -157,4 +157,64 @@ fn manifests_match_the_chart() {
     }
     ids.sort();
     assert_eq!(copies, ids, "run task recu");
+}
+
+const SOURCE: &str = r#"
+id: am-like
+title: Source d'alertes
+provides:
+  sources: [{ port: alerts, kind: am-like, token: true }]
+"#;
+static SOURCE_PLUGIN: Fake = Fake(SOURCE);
+static CLASH: Fake = Fake(
+    r#"
+id: clash
+title: Doublon
+provides:
+  sources: [{ port: alerts, kind: gatus }]
+"#,
+);
+
+/// RFC 0020 §6.3: the core's kinds, then the enabled plugins'; a plugin
+/// never takes a core kind.
+#[test]
+fn kinds_are_the_cores_then_the_enabled_plugins() {
+    let core = kinds(Port::Alerts, &[]).unwrap();
+    let names: Vec<(&str, bool)> = core.iter().map(|k| (k.kind.as_str(), k.token)).collect();
+    assert_eq!(
+        names,
+        [
+            ("alertmanager", true),
+            ("grafana", true),
+            ("gatus", false),
+            ("uptime-kuma", true)
+        ]
+    );
+    assert_eq!(kinds(Port::Eol, &[]).unwrap()[0].kind, "endoflife");
+
+    let registry: &[&dyn Plugin] = &[&SOURCE_PLUGIN, &CLASH];
+    let on = |t: &str| configure(registry, &toml::from_str(t).unwrap());
+    assert_eq!(
+        kinds(Port::Alerts, &on("").unwrap()).unwrap().len(),
+        4,
+        "off: not brought"
+    );
+    let with = kinds(Port::Alerts, &on("[am-like]\nenabled = true\n").unwrap()).unwrap();
+    let last = with.last().unwrap();
+    assert_eq!(
+        (last.kind.as_str(), last.token, last.plugin.as_deref()),
+        ("am-like", true, Some("am-like"))
+    );
+    assert!(on("[clash]\nenabled = true\n").is_err());
+}
+
+/// The chart reads the same table (task recu copies it).
+#[test]
+fn the_chart_has_the_core_kinds() {
+    let copy = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../deploy/charts/weebo-portail/plugins/_kinds.yaml"
+    ))
+    .unwrap_or_default();
+    assert_eq!(copy, CORE_KINDS, "run task recu");
 }

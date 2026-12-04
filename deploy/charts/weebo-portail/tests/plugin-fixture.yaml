@@ -5,6 +5,7 @@ title: Plugin de test
 provides:
   tabs: [{ id: conformite, title: Conformité, on: component }]
   checks: [fixture]
+  sources: [{ port: alerts, kind: fixture-am, token: true }]
 needs:
   egress:
     - from: config.url

@@ -44,14 +44,16 @@ tasks:
       - mise exec -- cargo run -q -p portal-http --bin portal -- dump-spec > ui/openapi.json
 
   plugins:copy:
-    desc: "Copy each plugin's manifest (crates/plugins/src/<id>/plugin.yaml) into the chart's plugins/<id>.yaml, the only copy the chart reads (RFC 0020 §6.1)"
+    desc: "Copy each plugin's manifest (crates/plugins/src/<module>/plugin.yaml) into the chart's plugins/<id>.yaml, and the core's kinds of the open ports as plugins/_kinds.yaml: the only copies the chart reads (RFC 0020 §6.1, §6.3)"
     cmds:
       - mkdir -p deploy/charts/weebo-portail/plugins
       - rm -f deploy/charts/weebo-portail/plugins/*.yaml
+      - cp crates/plugins/kinds.yaml deploy/charts/weebo-portail/plugins/_kinds.yaml
       - |
         for f in crates/plugins/src/*/plugin.yaml; do
           [ -e "$f" ] || continue
-          cp "$f" "deploy/charts/weebo-portail/plugins/$(basename "$(dirname "$f")").yaml"
+          id="$(sed -n 's/^id: *//p' "$f" | head -n1)"
+          cp "$f" "deploy/charts/weebo-portail/plugins/$id.yaml"
         done
 
   crdgen:

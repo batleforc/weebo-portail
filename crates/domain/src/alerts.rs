@@ -46,6 +46,9 @@ pub enum SourceKind {
     Grafana,
     Gatus,
     UptimeKuma,
+    /// RFC 0020 §6.3: a kind a plugin brings; attached by labels, like
+    /// Alertmanager's.
+    Plugin,
 }
 
 impl SourceKind {
@@ -61,7 +64,7 @@ impl SourceKind {
 
     /// Gatus and Uptime Kuma give no stable start: `since` is first seen.
     pub const fn has_start(self) -> bool {
-        matches!(self, Self::Alertmanager | Self::Grafana)
+        matches!(self, Self::Alertmanager | Self::Grafana | Self::Plugin)
     }
 }
 
@@ -89,7 +92,7 @@ pub fn target(alert: &FiringAlert, rule: &AttachRule) -> Option<(String, String)
             .filter(|v| !v.is_empty())
     };
     let (ns, name) = match rule.kind {
-        SourceKind::Alertmanager | SourceKind::Grafana => {
+        SourceKind::Alertmanager | SourceKind::Grafana | SourceKind::Plugin => {
             (get(&rule.namespace_label)?, get(&rule.component_label)?)
         }
         SourceKind::Gatus => (get("group")?, get("name")?),

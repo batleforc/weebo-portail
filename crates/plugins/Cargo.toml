@@ -9,6 +9,8 @@ publish.workspace = true
 # RFC 0020: the plugins of this repository, their manifests and the registry.
 
 [dependencies]
+catalog-application = { workspace = true }
+catalog-api = { workspace = true }
 catalog-domain = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

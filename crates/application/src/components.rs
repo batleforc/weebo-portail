@@ -44,8 +44,6 @@ use catalog_domain::deploy::{
 use catalog_domain::descriptor::Hints;
 use catalog_domain::interfaces::RouteView;
 use catalog_domain::objects::{ObjectView, object_facets, objects_check};
-use catalog_domain::operations::{Runbook, RunbookFacts};
-use catalog_domain::self_service::{BRANCH_PROTECTION, BranchProtection};
 use catalog_domain::slug::Slug;
 use catalog_domain::technologies::{
     Files, RUNTIME_EOL, RUNTIME_PINNED, collect, runtime_eol, runtime_pinned,
@@ -56,6 +54,7 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 
 use crate::PortError;
+use crate::plugins::{ComponentFacts, PluginChecks, PluginReport};
 use crate::technologies::{EolSource, NoEol, Technologies};
 
 mod alerts;
@@ -486,6 +485,8 @@ pub struct ComponentReport {
     /// RFC 0017 §10.1 `catalog_changelog_reads_total{result}`: `read`,
     /// `cached`, `absent`, `unreadable`.
     pub changelog_reads: BTreeMap<&'static str, u64>,
+    /// RFC 0020 §6.9: each enabled plugin asked this pass.
+    pub plugins: BTreeMap<String, PluginReport>,
 }
 
 pub struct ComponentPass<S, F, M, E = NoEol> {
@@ -504,13 +505,12 @@ pub struct ComponentPass<S, F, M, E = NoEol> {
     /// `[features.operations]` (RFC 0008 phase 5); `None`: off, every
     /// `CatalogOperations` and Exploitation right is swept.
     operations: Option<OperationsSettings>,
-    /// `[features.checks] branch_protection` (RFC 0010 §4.2, decision 19).
-    branch_protection: bool,
+    /// RFC 0020 §6.5: the enabled plugins, asked for each component's
+    /// checks (`runbook` and `branch-protection` among them).
+    plugins: Vec<PluginChecks>,
     /// RFC 0018 §6.2: the installed CRD knows `status.contact`; off, no
     /// contact is written (a pruned field would rewrite every pass).
     contact: bool,
-    /// `[features.checks] runbook` (RFC 0018 §4.2), off by default.
-    runbook: bool,
     /// `[features.alerts]` (RFC 0019); `None`: off, no alert field is
     /// written (a pass removes them all).
     alerts: Option<AlertsSettings>,
@@ -596,9 +596,8 @@ impl<S, F, M> ComponentPass<S, F, M, NoEol> {
             build: None,
             interfaces: false,
             operations: None,
-            branch_protection: false,
+            plugins: Vec::new(),
             contact: true,
-            runbook: false,
             alerts: None,
             alert_reads: Vec::new(),
             deployments: true,
@@ -621,9 +620,8 @@ impl<S, F, M, E> ComponentPass<S, F, M, E> {
             build: self.build,
             interfaces: self.interfaces,
             operations: self.operations,
-            branch_protection: self.branch_protection,
+            plugins: self.plugins,
             contact: self.contact,
-            runbook: self.runbook,
             alerts: self.alerts,
             alert_reads: self.alert_reads,
             deployments: self.deployments,
@@ -637,9 +635,10 @@ impl<S, F, M, E> ComponentPass<S, F, M, E> {
         self
     }
 
-    /// Turns `branch-protection` on (RFC 0010 §4.2), or keeps it off.
-    pub fn with_branch_protection(mut self, on: bool) -> Self {
-        self.branch_protection = on;
+    /// The enabled plugins (RFC 0020); none: no plugin check, the ones of
+    /// a plugin turned off leave the statuses at the next pass.
+    pub fn with_plugins(mut self, plugins: Vec<PluginChecks>) -> Self {
+        self.plugins = plugins;
         self
     }
 
@@ -654,12 +653,6 @@ impl<S, F, M, E> ComponentPass<S, F, M, E> {
     /// before it, RFC 0019 §4.2).
     pub fn set_alert_reads(&mut self, reads: Vec<crate::alerts::SourceRead>) {
         self.alert_reads = reads;
-    }
-
-    /// Turns `runbook` on (RFC 0018 §4.2), or keeps it off.
-    pub fn with_runbook(mut self, on: bool) -> Self {
-        self.runbook = on;
-        self
     }
 
     /// Writes the team's contact (RFC 0018), or not: an old CRD.
@@ -1013,30 +1006,30 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                     .for_tab(Tab::Code)
                     .extend(mirror.into_iter().chain(code));
                 writer.for_tab(Tab::Interfaces).extend(interfaces);
-                // RFC 0010 §4.2: read with the head; a forge that did not
-                // answer keeps the last judgement, like the other checks.
-                if self.branch_protection {
-                    match c.spec.locations.first().and_then(|l| reads.get(l)) {
-                        Some(LocationRead::Confirmed { protected, .. }) => {
-                            writer.write(&BranchProtection, protected);
-                        }
-                        _ => writer.for_tab(Tab::Code).extend(
-                            old.checks
-                                .iter()
-                                .filter(|k| k.name == BRANCH_PROTECTION)
-                                .cloned(),
-                        ),
-                    }
-                }
                 writer
                     .for_tab(Tab::Deployment)
                     .extend(argocd.into_iter().chain(objects_judged));
-                // RFC 0018 §4.2: the descriptor and the facets only (T5).
-                if self.runbook
-                    && let Some(d) = &status.descriptor
-                {
-                    let deployed = status.facets.iter().any(|f| f.source == Source::Argocd);
-                    writer.write(&Runbook, &RunbookFacts::of(d, deployed));
+                // RFC 0020 §6.5: the plugins' checks, from what was read;
+                // the first location's `protected` comes with its head.
+                let facts = ComponentFacts {
+                    namespace: &c.namespace,
+                    name: &c.name,
+                    status: &status,
+                    protected: match c.spec.locations.first().and_then(|l| reads.get(l)) {
+                        Some(LocationRead::Confirmed { protected, .. }) => Some(*protected),
+                        _ => None,
+                    },
+                };
+                for p in &self.plugins {
+                    let r = report
+                        .plugins
+                        .entry(p.id.clone())
+                        .or_insert_with(|| PluginReport {
+                            up: true,
+                            ..PluginReport::default()
+                        });
+                    let checks = p.checks(&facts, &old.checks, r);
+                    writer.for_tab(Tab::Code).extend(checks);
                 }
                 let build = match (team, self.build.is_some()) {
                     (Some(team), true) => {

@@ -1,0 +1,11 @@
+# RFC 0020 §6.3: the kinds of the open ports that the core brings; an
+# enabled plugin adds its own (provides.sources). The only place that says
+# whether a kind reads with a token: the Rust (include_str!) and the chart
+# (plugins/_kinds.yaml, copied by task recu) read it.
+alerts:
+  - { kind: alertmanager, token: true, webhook: true }
+  - { kind: grafana, token: true, webhook: true }
+  - { kind: gatus, token: false, webhook: true }
+  - { kind: uptime-kuma, token: true, webhook: true }
+eol:
+  - { kind: endoflife }

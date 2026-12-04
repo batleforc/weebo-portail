@@ -4,6 +4,7 @@
 
 pub mod alerts;
 pub mod components;
+pub mod plugins;
 pub mod self_service;
 pub mod technologies;
 pub mod usage;

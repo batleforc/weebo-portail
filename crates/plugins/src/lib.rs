@@ -4,18 +4,81 @@
 //! reads the same manifests (copied to its `plugins/` by `task recu`) for
 //! the RBAC, the egress and the TOML.
 //!
-//! Phase 0: the contract, the manifest and the configuration; no plugin
-//! yet, nothing runs.
+//! Phase 1: the checks of a component (`runbook`, `branch-protection`).
+//! Phase 2: the kinds of the open ports (`alerts`, `eol`), the core's in
+//! `kinds.yaml` and the plugins' in their manifests.
 
 use std::collections::BTreeSet;
 
+mod branch_protection;
 mod manifest;
+mod runbook;
 
 pub use manifest::{Egress, Manifest, Needs, OfferDecl, Port, Provides, Rule, Side, SourceDecl};
 pub use manifest::{PageDecl, TabDecl, TabOn};
 
+/// The core's kinds (RFC 0020 §6.3).
+pub const CORE_KINDS: &str = include_str!("../kinds.yaml");
+
+/// One kind of an open port.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Kind {
+    pub kind: String,
+    /// It reads with a token.
+    #[serde(default)]
+    pub token: bool,
+    /// It may be woken by the alerts webhook.
+    #[serde(default)]
+    pub webhook: bool,
+    /// The plugin that brings it; `None`: the core.
+    #[serde(skip)]
+    pub plugin: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CoreKinds {
+    alerts: Vec<Kind>,
+    eol: Vec<Kind>,
+}
+
+/// The kinds of `port`: the core's, then those of the enabled plugins. Two
+/// with one name is an error (a plugin never replaces a core kind).
+pub fn kinds(port: Port, enabled: &[Enabled]) -> Result<Vec<Kind>, PluginError> {
+    let core: CoreKinds = serde_saphyr::from_str(CORE_KINDS)
+        .map_err(|e| PluginError::Manifest(format!("kinds.yaml: {e}")))?;
+    let mut all = match port {
+        Port::Alerts => core.alerts,
+        Port::Eol => core.eol,
+    };
+    for e in enabled {
+        for s in e
+            .manifest
+            .provides
+            .sources
+            .iter()
+            .filter(|s| s.port == port)
+        {
+            if all.iter().any(|k| k.kind == s.kind) {
+                return Err(PluginError::config(
+                    &e.manifest.id,
+                    format!("kind {} is already brought", s.kind),
+                ));
+            }
+            all.push(Kind {
+                kind: s.kind.clone(),
+                token: s.token,
+                webhook: s.webhook,
+                plugin: Some(e.manifest.id.clone()),
+            });
+        }
+    }
+    Ok(all)
+}
+
 /// Every plugin of the repository, one line each.
-pub static PLUGINS: &[&dyn Plugin] = &[];
+pub static PLUGINS: &[&dyn Plugin] = &[&runbook::Runbook, &branch_protection::BranchProtection];
 
 /// A plugin of this repository (RFC 0020 §6.2).
 pub trait Plugin: Send + Sync + 'static {
@@ -28,8 +91,7 @@ pub trait Plugin: Send + Sync + 'static {
     fn start(&self, config: &toml::Table) -> Result<Box<dyn Running>, PluginError>;
 }
 
-/// A started plugin. Phase 1 gives it its pass.
-pub trait Running: Send + Sync {}
+pub use catalog_application::plugins::{ComponentFacts, PluginChecks, Running};
 
 #[derive(Debug, thiserror::Error)]
 pub enum PluginError {
@@ -73,8 +135,13 @@ pub struct Enabled {
 }
 
 impl Enabled {
-    pub fn start(&self) -> Result<Box<dyn Running>, PluginError> {
-        self.plugin.start(&self.config)
+    /// Starts it, for the projects pass (RFC 0020 §6.8 step 3).
+    pub fn start(&self) -> Result<PluginChecks, PluginError> {
+        Ok(PluginChecks {
+            id: self.manifest.id.clone(),
+            declared: self.manifest.provides.checks.clone(),
+            running: self.plugin.start(&self.config)?,
+        })
     }
 }
 
@@ -133,6 +200,8 @@ pub fn configure(
             ));
         }
     }
+    kinds(Port::Alerts, &on)?;
+    kinds(Port::Eol, &on)?;
     Ok(on)
 }
 

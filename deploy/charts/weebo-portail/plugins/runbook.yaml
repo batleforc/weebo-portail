@@ -1,0 +1,7 @@
+# RFC 0018 §4.2, migrated by RFC 0020 phase 1: on a production project
+# deployed by Argo CD, « à surveiller » without a link titled runbook in
+# metadata.links. Reads the descriptor and the facets only (T5).
+id: runbook
+title: Runbook
+provides:
+  checks: [runbook]

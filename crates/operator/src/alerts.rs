@@ -9,7 +9,9 @@ use std::sync::Arc;
 
 use anyhow::bail;
 use catalog_adapters_outbound::alerts::{Auth, HttpAlertSource};
+use catalog_application::alerts::OpenAlertSource;
 use catalog_application::components::AlertsSettings;
+use catalog_application::plugins::PluginChecks;
 use catalog_domain::alerts::{AttachRule, MAX_SOURCES, SourceKind, source_id_ok, source_url_ok};
 use catalog_domain::interfaces::host;
 use serde::Deserialize;
@@ -62,9 +64,13 @@ fn default_component_label() -> String {
     "service".into()
 }
 
-/// Kinds that need a read token (RFC 0019 §4.1).
-fn needs_token(kind: SourceKind) -> bool {
-    !matches!(kind, SourceKind::Gatus)
+/// The kinds of the `alerts` port (RFC 0020 §6.3): the core's and the
+/// enabled plugins'; whether each reads with a token is said there only.
+fn kinds(config: &Config) -> anyhow::Result<Vec<catalog_plugins::Kind>> {
+    Ok(catalog_plugins::kinds(
+        catalog_plugins::Port::Alerts,
+        &super::enabled_plugins(config)?,
+    )?)
 }
 
 /// The feature, checked: `None` when off.
@@ -83,6 +89,7 @@ pub(super) fn feature(config: &Config) -> anyhow::Result<Option<&AlertsFeature>>
     if a.sources.len() > MAX_SOURCES {
         bail!("features.alerts.sources: {MAX_SOURCES} at most");
     }
+    let kinds = kinds(config)?;
     let mut ids = BTreeSet::new();
     for (i, s) in a.sources.iter().enumerate() {
         if !source_id_ok(&s.id) || !ids.insert(s.id.as_str()) {
@@ -91,14 +98,21 @@ pub(super) fn feature(config: &Config) -> anyhow::Result<Option<&AlertsFeature>>
             );
         }
         let at = format!("features.alerts.sources[{}]", s.id);
-        let kind = match (s.kind.as_str(), SourceKind::parse(&s.kind)) {
+        let kind = match (s.kind.as_str(), kinds.iter().find(|k| k.kind == s.kind)) {
             (_, Some(k)) => k,
             // shortcut: RFC 0019 decision 6, no list API confirmed for
             // ClickStack (§6.P); refused until §6.P finds one.
             ("clickstack", None) => {
                 bail!("{at}.kind: clickstack has no adapter yet (RFC 0019 decision 6)")
             }
-            _ => bail!("{at}.kind: alertmanager, grafana, gatus, uptime-kuma or clickstack"),
+            _ => bail!(
+                "{at}.kind: one of {}",
+                kinds
+                    .iter()
+                    .map(|k| k.kind.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
         };
         if !source_url_ok(&s.url) {
             bail!("{at}.url: https://<host> or http://<svc>.<ns>.svc only");
@@ -113,13 +127,16 @@ pub(super) fn feature(config: &Config) -> anyhow::Result<Option<&AlertsFeature>>
         {
             bail!("{at}.webhook_auth: hmac or bearer");
         }
+        if s.webhook_auth.is_some() && !kind.webhook {
+            bail!("{at}.webhook_auth: kind {} takes no webhook", s.kind);
+        }
         if s.namespaces.as_ref().is_some_and(Vec::is_empty) {
             bail!("{at}.namespaces: omit it or name one namespace");
         }
         if let Some(h) = s.link_hosts.iter().find(|h| !host(h)) {
             bail!("{at}.link_hosts: {h:?} is not a host name (no scheme, port, path nor @)");
         }
-        if needs_token(kind) && s.token_file.is_none() {
+        if kind.token && s.token_file.is_none() {
             bail!("{at}.token_file: required for {}", s.kind);
         }
     }
@@ -132,17 +149,17 @@ pub(super) fn settings(feature: &AlertsFeature) -> AlertsSettings {
         sources: feature
             .sources
             .iter()
-            .filter_map(|s| {
-                Some((
+            .map(|s| {
+                (
                     s.id.clone(),
                     AttachRule {
-                        kind: SourceKind::parse(&s.kind)?,
+                        kind: SourceKind::parse(&s.kind).unwrap_or(SourceKind::Plugin),
                         namespace_label: s.namespace_label.clone(),
                         component_label: s.component_label.clone(),
                         namespaces: s.namespaces.as_ref().map(|n| n.iter().cloned().collect()),
                         link_hosts: s.link_hosts.clone(),
                     },
-                ))
+                )
             })
             .collect(),
     }
@@ -165,23 +182,24 @@ pub(super) fn read_secret(id: &str, what: &str, path: &str) -> Option<String> {
     secret
 }
 
+/// A source of the core or of a plugin (RFC 0020 §6.3).
+pub(super) type Source = OpenAlertSource<HttpAlertSource>;
+
 /// The sources' clients and their webhooks.
-pub(super) type Sources = (
-    Vec<(String, Arc<HttpAlertSource>)>,
-    BTreeMap<String, Option<Hook>>,
-);
+pub(super) type Sources = (Vec<(String, Arc<Source>)>, BTreeMap<String, Option<Hook>>);
 
 /// One client per source, and its webhook (`None`: every call refused). A
 /// source whose token cannot be read is disabled (`SecretUnreadable`), the
 /// others run (decision 14); an unreadable webhook secret only closes that
 /// webhook.
-pub(super) fn sources(feature: &AlertsFeature) -> anyhow::Result<Sources> {
+pub(super) fn sources(
+    feature: &AlertsFeature,
+    plugins: &[PluginChecks],
+) -> anyhow::Result<Sources> {
     let mut out = Vec::new();
     let mut hooks = BTreeMap::new();
     for s in &feature.sources {
-        let Some(kind) = SourceKind::parse(&s.kind) else {
-            continue;
-        };
+        let kind = SourceKind::parse(&s.kind).unwrap_or(SourceKind::Plugin);
         // An unreadable webhook secret closes the webhook only (every call
         // refused): the source is still read each pass (RFC 0019 §18).
         let hook = s
@@ -201,12 +219,28 @@ pub(super) fn sources(feature: &AlertsFeature) -> anyhow::Result<Sources> {
             Some(path) => match read_secret(&s.id, "token_file", path) {
                 Some(t) => Some(t),
                 None => {
-                    out.push((s.id.clone(), Arc::new(HttpAlertSource::disabled(kind))));
+                    let off = HttpAlertSource::disabled(kind);
+                    out.push((s.id.clone(), Arc::new(OpenAlertSource::Core(off))));
                     continue;
                 }
             },
             None => None,
         };
+        if kind == SourceKind::Plugin {
+            // The kind was checked against the enabled plugins' (`feature`).
+            let source = plugins
+                .iter()
+                .find_map(|p| p.running.alert_source(&s.kind, &s.url, token.clone()))
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "features.alerts.sources[{}]: no plugin builds kind {}",
+                        s.id,
+                        s.kind
+                    )
+                })?;
+            out.push((s.id.clone(), Arc::new(OpenAlertSource::Plugin(source))));
+            continue;
+        }
         let auth = match (kind, token) {
             (_, None) => Auth::None,
             (SourceKind::UptimeKuma, Some(t)) => Auth::BasicPassword(t),
@@ -214,7 +248,7 @@ pub(super) fn sources(feature: &AlertsFeature) -> anyhow::Result<Sources> {
         };
         let client = HttpAlertSource::new(kind, &s.url, auth)
             .map_err(|e| anyhow::anyhow!("features.alerts.sources[{}]: {e}", s.id))?;
-        out.push((s.id.clone(), Arc::new(client)));
+        out.push((s.id.clone(), Arc::new(OpenAlertSource::Core(client))));
     }
     Ok((out, hooks))
 }
@@ -222,6 +256,7 @@ pub(super) fn sources(feature: &AlertsFeature) -> anyhow::Result<Sources> {
 #[cfg(test)]
 mod tests {
     use super::super::parse;
+    use catalog_application::alerts::OpenAlertSource;
 
     const BASE: &str = r#"
 [catalog]
@@ -298,7 +333,7 @@ link_hosts = ["alertmanager.weebo.poc"]
         assert_eq!(error(&nine), "features.alerts.sources: 8 at most");
         assert_eq!(
             error(&AM.replace("alertmanager\"\nurl", "nagios\"\nurl")),
-            "features.alerts.sources[am].kind: alertmanager, grafana, gatus, uptime-kuma or clickstack"
+            "features.alerts.sources[am].kind: one of alertmanager, grafana, gatus, uptime-kuma"
         );
         assert_eq!(
             error(&AM.replace("alertmanager\"\nurl", "clickstack\"\nurl")),
@@ -483,7 +518,7 @@ link_hosts = ["alertmanager.weebo.poc"]
     fn an_unreadable_secret_disables_its_source() {
         let (config, _) = parse(&format!("{BASE}{AM}")).unwrap();
         let f = super::feature(&config).unwrap().unwrap();
-        let (s, hooks) = super::sources(f).unwrap();
+        let (s, hooks) = super::sources(f, &[]).unwrap();
         assert_eq!(s.len(), 1);
         assert!(
             hooks["am"].is_none(),
@@ -513,9 +548,12 @@ webhook_from = "monitoring"
         );
         let (config, _) = parse(&format!("{BASE}{extra}")).unwrap();
         let f = super::feature(&config).unwrap().unwrap();
-        let (s, hooks) = super::sources(f).unwrap();
+        let (s, hooks) = super::sources(f, &[]).unwrap();
         assert_eq!(s.len(), 1);
-        assert!(!s[0].1.is_disabled(), "the source is still read");
+        assert!(
+            matches!(&*s[0].1, OpenAlertSource::Core(c) if !c.is_disabled()),
+            "the source is still read"
+        );
         assert!(hooks["am"].is_none(), "the webhook refuses every call");
         std::fs::remove_file(token).unwrap();
     }

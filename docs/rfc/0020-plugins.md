@@ -2,7 +2,7 @@
 
 | Field       | Value                                                        |
 | ----------- | ------------------------------------------------------------ |
-| Status      | Accepted (phase 0 livrée)                                     |
+| Status      | Accepted (phases 0 à 2 livrées)                               |
 | Short       | Plugins                                                       |
 | Settles     | Comment on ajoute au portail un onglet ou une page, une source de données, une offre de self-service ou un check, par un module du dépôt activé par configuration, sans retoucher à la main les huit à douze endroits qu'une fonctionnalité touche aujourd'hui |
 | Author      | Max Batleforc                                                 |
@@ -822,4 +822,57 @@ Phase 0 (branche `feat/rfc-0020-phase-0`, 2026-12-04) :
   `values-forges.yaml` et de `values-paths.yaml` est identique à `main`
   octet pour octet (CRD exceptées : `catalogpanel.yaml` s'ajoute, et la
   règle CEL de `tabs` s'ouvre).
+
+Phase 1 (branche `feat/rfc-0020-phase-1`, 2026-12-04) :
+
+- **Le contrat se coupe en deux.** Les checks d'un composant viennent
+  d'un crochet **synchrone et sans I/O**, `Running::component_checks`,
+  appelé par la passe des projets avec ce qu'elle a déjà lu
+  (`ComponentFacts` : statut en cours, `protected` de la tête) : c'est ce
+  dont `runbook` et `branch-protection` ont besoin, et cela garde
+  l'écriture par composant telle quelle. Le `pass()` asynchrone avec son
+  budget, `stale_after` et `plugin-stale` arrivent avec le premier plugin
+  qui lit quelque chose (`kyverno`, phase 3) ; il préparera ce que le
+  crochet lit. Le contrat vit dans `catalog_application::plugins` (le
+  crate `plugins` en dépend), réexporté par `catalog_plugins`.
+- **« Pas de réponse »** : le crochet rend `None`, et les checks du
+  plugin gardent leur valeur précédente (la règle de `branch-protection`,
+  désormais celle du registre). Une panique est rattrapée et vaut `None`.
+- **Ordre des checks.** Les checks des plugins sont écrits après ceux du
+  cœur : `branch-protection` passe après `argocd` dans
+  `status.checks`. Un statut réécrit une fois après la mise à jour, rien
+  d'autre.
+- **Les libellés restent dans l'interface** (`health.ts`,
+  `messages.ts`) pour les deux pilotes, que l'interface connaît déjà ; les
+  libellés servis par `/me` depuis le manifeste viennent avec le premier
+  plugin qu'elle ne connaît pas (phase 3).
+- **Métriques** : `weebo_plugin_up` et `weebo_plugin_refused_total`
+  (`undeclared-check`, `panic`) ; `weebo_plugin_pass_seconds` et
+  `weebo_plugin_last_success_seconds` avec le `pass()` asynchrone.
+- **Chart** : `operator.checks.branchProtection` et `.runbook` sont rendus
+  en `[plugins.branch-protection]` et `[plugins.runbook]` par le chemin
+  générique ; l'opérateur lit encore `[features.checks]` comme alias, avec
+  un avertissement au démarrage.
+
+Phase 2 (branche `feat/rfc-0020-phase-2`, 2026-12-04) :
+
+- **La table des `kind` du cœur est un fichier**, `crates/plugins/kinds.yaml`
+  (`kind`, `token`, `webhook`), copié dans le chart en
+  `plugins/_kinds.yaml` ; un plugin ajoute les siens par
+  `provides.sources[]` (`token` et `webhook` en plus de `port` et `kind`).
+  Le Rust (validation de `[features.alerts]`, `eol_kind`) et le chart
+  (`token_file` rendu ou non) lisent cette table : le `ne .kind "gatus"`
+  du chart a disparu. Un plugin ne reprend jamais un `kind` du cœur.
+- **Le constructeur reste dans le code** : les `kind` du cœur gardent
+  leurs adaptateurs (`HttpAlertSource`, `EndOfLife`), ceux d'un plugin
+  viennent de `Running::alert_source` / `Running::eol_source`, derrière
+  `OpenAlertSource` / `OpenEolSource` (cœur ou objet `dyn`). Une source
+  d'alertes de plugin s'attache par étiquettes, comme Alertmanager
+  (`SourceKind::Plugin`).
+- **`eol_kind`** (défaut `endoflife`) est la seule clé de configuration
+  ajoutée ; le chart ne la rend pas tant qu'aucun plugin n'apporte de
+  source d'EOL (rendu identique).
+- Aucun plugin du dépôt n'apporte encore de source : le chemin est testé
+  par un plugin factice (`kinds_are_the_cores_then_the_enabled_plugins`)
+  et, dans le chart, par le `kind` `fixture-am` du plugin de test.
 

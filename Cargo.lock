@@ -662,6 +662,8 @@ dependencies = [
 name = "catalog-plugins"
 version = "0.8.0"
 dependencies = [
+ "catalog-api",
+ "catalog-application",
  "catalog-domain",
  "jsonschema",
  "serde",

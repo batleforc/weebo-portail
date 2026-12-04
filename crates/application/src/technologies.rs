@@ -19,6 +19,30 @@ pub trait EolSource {
     ) -> impl Future<Output = Result<Vec<EolRelease>, String>> + Send;
 }
 
+/// RFC 0020 §6.3: the port opened by `kind`, a plugin's source as an
+/// object.
+pub trait DynEolSource: Send + Sync {
+    fn product<'a>(
+        &'a self,
+        product: &'a str,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Vec<EolRelease>, String>> + Send + 'a>>;
+}
+
+/// A source of the core (`C`) or of a plugin.
+pub enum OpenEolSource<C> {
+    Core(C),
+    Plugin(Box<dyn DynEolSource>),
+}
+
+impl<C: EolSource + Sync> EolSource for OpenEolSource<C> {
+    async fn product(&self, product: &str) -> Result<Vec<EolRelease>, String> {
+        match self {
+            Self::Core(c) => c.product(product).await,
+            Self::Plugin(p) => p.product(product).await,
+        }
+    }
+}
+
 /// No source: the feature is off.
 pub struct NoEol;
 

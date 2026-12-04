@@ -1244,6 +1244,45 @@ mod interfaces;
 mod operations;
 mod technologies;
 
+/// RFC 0020 phase 1: the pass as the `runbook` and `branch-protection`
+/// plugins see it (their code is in crates/plugins, which depends on this
+/// crate; these stand-ins call the same domain providers).
+struct RunbookPlugin;
+impl crate::plugins::Running for RunbookPlugin {
+    fn component_checks(&self, f: &crate::plugins::ComponentFacts<'_>) -> Option<Vec<Check>> {
+        use catalog_domain::build::CheckProvider;
+        let Some(d) = &f.status.descriptor else {
+            return Some(Vec::new());
+        };
+        let deployed = f.status.facets.iter().any(|x| x.source == Source::Argocd);
+        Some(
+            catalog_domain::operations::Runbook
+                .checks(&catalog_domain::operations::RunbookFacts::of(d, deployed)),
+        )
+    }
+}
+struct ProtectionPlugin;
+impl crate::plugins::Running for ProtectionPlugin {
+    fn component_checks(&self, f: &crate::plugins::ComponentFacts<'_>) -> Option<Vec<Check>> {
+        use catalog_domain::build::CheckProvider;
+        f.protected
+            .map(|p| catalog_domain::self_service::BranchProtection.checks(&p))
+    }
+}
+fn plugin(
+    id: &str,
+    running: Box<dyn crate::plugins::Running>,
+) -> Vec<crate::plugins::PluginChecks> {
+    vec![crate::plugins::PluginChecks {
+        id: id.into(),
+        declared: vec![id.into()],
+        running,
+    }]
+}
+pub(super) fn runbook_plugin() -> Vec<crate::plugins::PluginChecks> {
+    plugin("runbook", Box::new(RunbookPlugin))
+}
+
 /// RFC 0010 §4.2, §6.P.9: `branch-protection` follows the `protected` of
 /// the head call (no other call); « à faire », then « bon » at the next
 /// poll; off (decision 19), no such check at all.
@@ -1261,7 +1300,7 @@ async fn branch_protection_follows_the_head_and_is_off_by_default() {
         status_of(s, "weebodevimage")
             .checks
             .into_iter()
-            .find(|c| c.name == BRANCH_PROTECTION)
+            .find(|c| c.name == "branch-protection")
     };
     let mut off = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>);
     off.run(at("2026-11-29T21:00:00Z")).await;
@@ -1274,7 +1313,7 @@ async fn branch_protection_follows_the_head_and_is_off_by_default() {
         &[],
     )]);
     let mut pass = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>)
-        .with_branch_protection(true);
+        .with_plugins(plugin("branch-protection", Box::new(ProtectionPlugin)));
     let r = pass.run(at("2026-11-29T21:00:00Z")).await;
     assert_eq!(r.forge_calls, 3, "no call beyond repo, descriptor, head");
     let c = check(&s).unwrap();

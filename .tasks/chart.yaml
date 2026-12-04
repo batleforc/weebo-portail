@@ -46,7 +46,8 @@ tasks:
       - |
         r=target/chart/render-plugins.yaml
         for want in 'name: catalog-operator-plugin-fixture' '[plugins.fixture]' 'token_file = "/run/secrets/plugins/fixture/token_file"' \
-          '"matchName":"sonar.weebo.poc"' '"matchName":"api.fixture.example"' 'secretName: portal-plugin-fixture'; do
+          '"matchName":"sonar.weebo.poc"' '"matchName":"api.fixture.example"' 'secretName: portal-plugin-fixture' \
+          'token_file = "/run/secrets/alerts/fx"'; do
           grep -qF "$want" "$r" || { echo "plugin render lacks: $want" >&2; exit 1; }
         done
         for bad in '--set plugins.nope.enabled=true' '--set plugins.fixture.secret='; do
