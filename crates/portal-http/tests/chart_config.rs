@@ -185,3 +185,13 @@ fn the_rendered_paths_parse_and_a_text_field_is_refused() {
     let bad = render_with(&files, &["selfService.paths[0].fields[0].type=text"]).unwrap();
     assert!(parse(&portal_toml_of(&bad)).is_err());
 }
+
+/// RFC 0020 §4.1: an enabled plugin reaches the portal as `enabled` only,
+/// and the portal knows it from its registry.
+#[test]
+fn the_rendered_plugins_reach_the_portal() {
+    let on = parse(&portal_toml(&["plugins.runbook.enabled=true"])).unwrap();
+    let plugins = portal_http::routes::panels::enabled_plugins(&on.plugins).unwrap();
+    assert_eq!(plugins[0].id, "runbook");
+    assert!(parse(&portal_toml(&[])).unwrap().plugins.is_empty());
+}

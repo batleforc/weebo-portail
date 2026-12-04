@@ -30,6 +30,8 @@ pub struct Me {
     /// `[features.self_service]` is on: the Self-service tab, once an offer
     /// is published (RFC 0010 §4.2).
     pub self_service: bool,
+    /// RFC 0020 §4.1: the enabled plugins, and their tabs.
+    pub plugins: Vec<crate::routes::panels::PluginView>,
 }
 
 /// Everything the portal knows about the signed-in user, for the « Mon
@@ -166,6 +168,7 @@ pub async fn get_me(State(state): State<AppState>, viewer: Viewer) -> Result<Jso
         expires_at,
         dashboard: state.dashboard.is_some(),
         self_service: state.self_service.is_some(),
+        plugins: state.plugins.as_ref().clone(),
     }))
 }
 

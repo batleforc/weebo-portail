@@ -25,16 +25,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use catalog_api::{
-    CatalogBuildStatus, CatalogOperationsStatus, Check, CheckSummary, ComponentSpec,
-    ComponentStatus, Condition, DeployState, DeployStateReason, DeployVia, Facet, LABEL_ORIGIN,
-    LABEL_WORKSPACE_NAMESPACE, LocationRef, ResourceStatus, SOURCE_FORGEJO_CR, Source, TabTarget,
-    reason,
+    CatalogBuildStatus, CatalogOperationsStatus, CatalogPanelStatus, Check, CheckSummary,
+    ComponentSpec, ComponentStatus, Condition, DeployState, DeployStateReason, DeployVia, Facet,
+    LABEL_ORIGIN, LABEL_WORKSPACE_NAMESPACE, LocationRef, ResourceStatus, SOURCE_FORGEJO_CR,
+    Source, TabTarget, reason,
 };
-use catalog_domain::build::{StatusBody, StatusWriter, Tab};
+use catalog_domain::build::{StatusBody, StatusWriter, Tab, tab_access, wider_warning};
 use catalog_domain::component::{
-    Confirmation, ForgeView, LocationRead, MirrorView, NamespaceGrants, RepoMeta, UserView,
-    allowed, attach, build_grants, candidates, confirm, copy_name, discovered, evaluate, grants,
-    mirror_check, mirror_links, published, team_of,
+    Confirmation, ForgeView, LocationRead, MirrorView, NamespaceGrants, PanelShare, RepoMeta,
+    UserView, allowed, attach, build_grants, candidates, confirm, copy_name, discovered, evaluate,
+    grants, mirror_check, mirror_links, published, team_of,
 };
 pub use catalog_domain::deploy::TagPage;
 use catalog_domain::deploy::{
@@ -62,6 +62,7 @@ mod build;
 mod changes;
 mod interfaces;
 mod operations;
+mod panels;
 pub use alerts::{AlertSourceReport, AlertsSettings};
 pub use build::BuildSettings;
 pub use operations::{OperationsSettings, OperationsWant};
@@ -170,6 +171,33 @@ pub trait ComponentStore {
         namespace: &str,
         name: &str,
     ) -> impl Future<Output = Result<(), PortError>> + Send;
+    /// Every `CatalogPanel` this operator wrote (RFC 0020 §6.4).
+    fn panels(
+        &self,
+    ) -> impl Future<Output = Result<Vec<BuildView<CatalogPanelStatus>>, PortError>> + Send;
+    fn apply_panel(&self, want: &PanelWant) -> impl Future<Output = Result<(), PortError>> + Send;
+    fn delete_panel(
+        &self,
+        namespace: &str,
+        name: &str,
+    ) -> impl Future<Output = Result<(), PortError>> + Send;
+}
+
+/// By namespace: `(component, <plugin>.<tab>, panel, teams)` to share.
+type PanelShares = BTreeMap<String, Vec<(String, String, String, Vec<String>)>>;
+
+/// A `CatalogPanel` to write (RFC 0020 §6.4): in its component's namespace,
+/// named `<component>.<plugin>.<tab>`, owned by the `Component`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PanelWant {
+    pub namespace: String,
+    pub name: String,
+    pub target: TabTarget,
+    pub plugin: String,
+    pub tab: String,
+    pub status: CatalogPanelStatus,
+    /// `(name, uid)` of the `Component`.
+    pub owner: (String, String),
 }
 
 /// An object of the catalog as listed: where it is and its status.
@@ -807,6 +835,22 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             }
         };
         let mut operations: Vec<OperationsWant> = Vec::new();
+        let existing_panels = if self.plugins.iter().any(|p| !p.tabs.is_empty()) {
+            match self.store.panels().await {
+                Ok(p) => Some(p),
+                Err(e) => {
+                    report.errors.push(format!("catalog panels: {e}"));
+                    None
+                }
+            }
+        } else {
+            // No plugin tab: whatever was written is swept, if listable.
+            self.store.panels().await.ok()
+        };
+        let mut panels: Vec<PanelWant> = Vec::new();
+        // `(namespace, name prefix)` of a plugin that gave no answer.
+        let mut kept_panels: Vec<(String, String)> = Vec::new();
+        let mut panel_shares: PanelShares = BTreeMap::new();
         let mut operations_shares: BTreeMap<String, Vec<(String, Vec<String>)>> = BTreeMap::new();
         let mut builds: Vec<BuildWant> = Vec::new();
         let mut build_shares: BTreeMap<String, Vec<(String, Vec<String>)>> = BTreeMap::new();
@@ -1011,6 +1055,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                     .extend(argocd.into_iter().chain(objects_judged));
                 // RFC 0020 §6.5: the plugins' checks, from what was read;
                 // the first location's `protected` comes with its head.
+                let mut panel_warnings = Vec::new();
                 let facts = ComponentFacts {
                     namespace: &c.namespace,
                     name: &c.name,
@@ -1030,7 +1075,44 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                         });
                     let checks = p.checks(&facts, &old.checks, r);
                     writer.for_tab(Tab::Code).extend(checks);
+                    // RFC 0020 §6.4: a confirmed project's tabs only.
+                    let Some(team) = team else { continue };
+                    let Some(answer) = p.panels(&facts, r) else {
+                        kept_panels.push((c.namespace.clone(), format!("{}.{}.", c.name, p.id)));
+                        continue;
+                    };
+                    for (tab, panel) in answer {
+                        let name = format!("{}.{}.{tab}", c.name, p.id);
+                        if name.len() > 253 {
+                            continue;
+                        }
+                        let key = format!("{}.{tab}", p.id);
+                        let access = tab_access(&c.spec, team, &known, &key);
+                        panel_warnings.extend(wider_warning(&key, &access.wider));
+                        if !access.teams.is_empty() {
+                            panel_shares.entry(c.namespace.clone()).or_default().push((
+                                c.name.clone(),
+                                key,
+                                name.clone(),
+                                access.teams,
+                            ));
+                        }
+                        panels.push(PanelWant {
+                            namespace: c.namespace.clone(),
+                            name,
+                            target: TabTarget {
+                                kind: catalog_api::TargetKind::Component,
+                                namespace: c.namespace.clone(),
+                                name: c.name.clone(),
+                            },
+                            plugin: p.id.clone(),
+                            tab,
+                            status: panel,
+                            owner: (c.name.clone(), c.uid.clone()),
+                        });
+                    }
                 }
+                status.conditions.append(&mut panel_warnings);
                 let build = match (team, self.build.is_some()) {
                     (Some(team), true) => {
                         let ctx = build::Ctx {
@@ -1239,6 +1321,13 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             &mut report,
         )
         .await;
+        self.sweep_panels(
+            &panels,
+            &kept_panels,
+            existing_panels.as_deref(),
+            &mut report,
+        )
+        .await;
 
         // Rights change only on a complete picture: a failed listing of the
         // users or the teams must not empty them.
@@ -1272,6 +1361,26 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                                 .map_or(&[][..], Vec::as_slice),
                             users,
                         );
+                    }
+                    // RFC 0020 §6.4: plugin tab rights while one has a tab.
+                    if self.plugins.iter().any(|p| !p.tabs.is_empty()) {
+                        g.panel_readers = build_grants(team, &[], users).0;
+                        g.panel_shares = panel_shares
+                            .get(&ns.name)
+                            .into_iter()
+                            .flatten()
+                            .flat_map(|(component, key, panel, teams)| {
+                                build_grants(team, &[(component.clone(), teams.clone())], users)
+                                    .1
+                                    .into_iter()
+                                    .map(|s| PanelShare {
+                                        component: component.clone(),
+                                        key: key.clone(),
+                                        panel: panel.clone(),
+                                        subjects: s.subjects,
+                                    })
+                            })
+                            .collect();
                     }
                     let owners = uids.remove(&ns.name).unwrap_or_default();
                     bindings =

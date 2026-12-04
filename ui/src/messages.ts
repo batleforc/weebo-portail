@@ -559,6 +559,17 @@ export const messages = {
     permissionMissing: "L'opérateur n'a pas le droit de lire les statuts de ce dépôt (ForgePermissionMissing). Prévenez un admin.",
     checks: "Contrôles",
   },
+  /** RFC 0020 §4.2: a plugin's tab, its blocks. */
+  panel: {
+    loading: "Lecture…",
+    refused: "Onglet illisible : il a disparu, ou vos droits ont changé.",
+    unavailable: "Le cluster ne répond pas ; réessayez dans un instant.",
+    empty: "Rien à montrer pour l'instant.",
+    error: (why: string) => `La dernière lecture a échoué (${why}) ; ce qui suit est la précédente.`,
+    stamp: (date: string, source: string | undefined) => (source === undefined ? `Lu le ${date}` : `Lu le ${date} dans ${source}`),
+    newTab: "(nouvel onglet)",
+    unknownChecks: "Contrôle non lu.",
+  },
   interfaces: {
     title: "Interfaces déclarées",
     none: "Aucune interface déclarée.",

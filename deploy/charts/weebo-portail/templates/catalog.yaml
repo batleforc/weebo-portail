@@ -121,6 +121,19 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
+  name: catalog-panel-reader
+  labels:
+    {{- include "weebo-portail.labels" . | nindent 4 }}
+# RFC 0020 §6.4: the plugins' tabs. Bound by the operator in each team
+# namespace (catalog-team-panel-readers), never by the chart.
+rules:
+  - apiGroups: [catalog.weebo.io]
+    resources: [catalogpanels]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
   name: catalog-operations-reader
   labels:
     {{- include "weebo-portail.labels" . | nindent 4 }}

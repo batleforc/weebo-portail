@@ -13,7 +13,8 @@
 #     a forge's host on 443 (decision Q9), never a pattern;
 #   - catalog-build-reader (RFC 0008 §6.2) reads catalogbuilds only, and the
 #     chart binds it to Groups only (catalog-public, catalog-platform);
-#     catalog-operations-reader (phase 5) likewise for catalogoperations;
+#     catalog-operations-reader (phase 5) likewise for catalogoperations,
+#     and catalog-panel-reader (RFC 0020 §6.4) for catalogpanels;
 #   - catalog-operator-rbac (roles, rolebindings, and the team's
 #     catalogbuilds and catalogoperations) exists and is never
 #     bound cluster-wide: the operator writes RBAC only where a team
@@ -38,7 +39,7 @@
 # Prints one line per violation and exits with their count (0: clean).
 # Usage: assert-render.sh <rendered.yaml>
 #        assert-render.sh --self-test   (the checks can fail: a fixture that
-#        breaks each rule once must give exactly 37 violations)
+#        breaks each rule once must give exactly 39 violations)
 set -euo pipefail
 
 if [ "${1:-}" = --self-test ]; then
@@ -168,6 +169,14 @@ rules:
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
+metadata: { name: catalog-panel-reader }
+rules:
+  - apiGroups: [catalog.weebo.io]
+    resources: [catalogpanels, components]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
 metadata: { name: catalog-selfservice-reader }
 rules:
   - apiGroups: [catalog.weebo.io]
@@ -234,8 +243,8 @@ FIXTURE
   # writing any Lease;
   # catalog-operator-grants-delete missing and unbound, the Applications
   # read cluster-wide.
-  [ "$n" = 38 ] || { echo "self-test: $n violations in the fixture, expected 38" >&2; exit 1; }
-  echo "self-test: the 38 violations of the fixture are found"
+  [ "$n" = 39 ] || { echo "self-test: $n violations in the fixture, expected 39" >&2; exit 1; }
+  echo "self-test: the 39 violations of the fixture are found"
   exit 0
 fi
 
@@ -279,6 +288,11 @@ violations=$(yq -o=json -I=0 '.' "$1" | jq -rs '
                or any(.verbs[]; . != "get" and . != "list" and . != "watch"))
       | "catalog-operations-reader grants more than reading catalogoperations"),
   (named("RoleBinding"; "catalog-operations-reader") | .subjects[] | select(.kind != "Group") | "catalog-operations-reader bound to a \(.kind), not a group"),
+  require("ClusterRole"; "catalog-panel-reader"),
+  (named("ClusterRole"; "catalog-panel-reader") | .rules[]
+      | select(.apiGroups != ["catalog.weebo.io"] or .resources != ["catalogpanels"]
+               or any(.verbs[]; . != "get" and . != "list" and . != "watch"))
+      | "catalog-panel-reader grants more than reading catalogpanels"),
   require("ValidatingAdmissionPolicy"; "catalog-operator-grants"),
   (named("ValidatingAdmissionPolicy"; "catalog-operator-grants") | select(.spec.failurePolicy != "Fail") | "catalog-operator-grants does not fail closed"),
   (if any($docs[]; .kind == "ValidatingAdmissionPolicyBinding" and .spec.policyName == "catalog-operator-grants" and (.spec.validationActions | index("Deny")))
@@ -301,8 +315,9 @@ violations=$(yq -o=json -I=0 '.' "$1" | jq -rs '
   (named("ClusterRole"; "catalog-operator-rbac") | .rules[]
       | select((.apiGroups != ["rbac.authorization.k8s.io"] or any(.resources[]; . != "roles" and . != "rolebindings"))
                and (.apiGroups != ["catalog.weebo.io"] or any(.resources[]; . != "catalogbuilds" and . != "catalogbuilds/status"
-                                                                   and . != "catalogoperations" and . != "catalogoperations/status")))
-      | "catalog-operator-rbac grants more than roles, rolebindings, catalogbuilds and catalogoperations"),
+                                                                   and . != "catalogoperations" and . != "catalogoperations/status"
+                                                                   and . != "catalogpanels" and . != "catalogpanels/status")))
+      | "catalog-operator-rbac grants more than roles, rolebindings, catalogbuilds, catalogoperations and catalogpanels"),
   (kind("ClusterRoleBinding") | select(.roleRef.name == "catalog-operator-rbac") | "catalog-operator-rbac bound cluster-wide"),
   (named("ClusterRole"; "catalog-operator") | .rules[]
       | select(any((.resources // [])[]; . == "roles" or . == "rolebindings"))

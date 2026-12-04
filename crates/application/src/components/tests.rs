@@ -25,6 +25,9 @@ struct Store {
     operations_writes: Mutex<usize>,
     /// RFC 0019: the listing of the CatalogOperations fails.
     operations_fail: Mutex<bool>,
+    /// RFC 0020: the CatalogPanels by `(namespace, name)`, and their writes.
+    panels: Mutex<BTreeMap<(String, String), PanelWant>>,
+    panel_writes: Mutex<usize>,
 }
 
 impl ComponentStore for &Store {
@@ -194,6 +197,36 @@ impl ComponentStore for &Store {
                 status: Some(o.status.clone()),
             })
             .collect())
+    }
+    async fn panels(&self) -> Result<Vec<BuildView<CatalogPanelStatus>>, PortError> {
+        Ok(self
+            .panels
+            .lock()
+            .unwrap()
+            .values()
+            .map(|p| BuildView {
+                namespace: p.namespace.clone(),
+                name: p.name.clone(),
+                status: Some(p.status.clone()),
+            })
+            .collect())
+    }
+    async fn apply_panel(&self, p: &PanelWant) -> Result<(), PortError> {
+        let mut w = self.panel_writes.lock().unwrap();
+        *w = w.saturating_add(1);
+        drop(w);
+        self.panels
+            .lock()
+            .unwrap()
+            .insert((p.namespace.clone(), p.name.clone()), p.clone());
+        Ok(())
+    }
+    async fn delete_panel(&self, namespace: &str, name: &str) -> Result<(), PortError> {
+        self.panels
+            .lock()
+            .unwrap()
+            .remove(&(namespace.to_owned(), name.to_owned()));
+        Ok(())
     }
     async fn apply_operations(&self, o: &OperationsWant) -> Result<(), PortError> {
         let mut w = self.operations_writes.lock().unwrap();
@@ -551,6 +584,8 @@ fn store(components: Vec<ComponentView>) -> Store {
         operations: Mutex::default(),
         operations_writes: Mutex::default(),
         operations_fail: Mutex::default(),
+        panels: Mutex::default(),
+        panel_writes: Mutex::default(),
     }
 }
 
@@ -1276,6 +1311,7 @@ fn plugin(
     vec![crate::plugins::PluginChecks {
         id: id.into(),
         declared: vec![id.into()],
+        tabs: Vec::new(),
         running,
     }]
 }
@@ -1330,5 +1366,97 @@ async fn branch_protection_follows_the_head_and_is_off_by_default() {
             .unwrap()
             .iter()
             .all(|c| !c.contains("protection"))
+    );
+}
+
+/// What the plugin answers next pass.
+type Answer = Option<Vec<(String, CatalogPanelStatus)>>;
+/// RFC 0020 §6.4: a plugin tab, as the pass writes it.
+struct PanelPlugin(std::sync::Arc<Mutex<Answer>>);
+impl crate::plugins::Running for PanelPlugin {
+    fn component_panels(
+        &self,
+        _: &crate::plugins::ComponentFacts<'_>,
+    ) -> Option<Vec<(String, CatalogPanelStatus)>> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+fn panel(body: &str) -> CatalogPanelStatus {
+    CatalogPanelStatus {
+        blocks: vec![catalog_api::panel::PanelBlock {
+            kind: catalog_api::panel::BlockKind::Text,
+            title: None,
+            body: Some(body.into()),
+            items: Vec::new(),
+            columns: Vec::new(),
+            rows: Vec::new(),
+            checks: Vec::new(),
+        }],
+        ..CatalogPanelStatus::default()
+    }
+}
+
+/// RFC 0020 §6.4: written once and on change only, an undeclared tab
+/// refused, a silent plugin keeps its panel, a plugin gone sweeps it; the
+/// team reads every panel, `tabs.<plugin>.<tab>` shares one by name.
+#[tokio::test]
+async fn plugin_panels_are_written_on_change_and_swept() {
+    let f = forge();
+    let mut c = component("team-weebo", "weebodevimage", &[IMAGE], &["mobile"]);
+    c.spec.tabs.insert(
+        "fake.onglet".into(),
+        catalog_api::TabSpec {
+            visibility: None,
+            shared_with: vec!["mobile".into()],
+        },
+    );
+    let s = store(vec![c]);
+    let says = std::sync::Arc::new(Mutex::new(Some(vec![
+        ("onglet".to_owned(), panel("un")),
+        ("autre".to_owned(), panel("refusé")),
+    ])));
+    let plugins = || {
+        vec![crate::plugins::PluginChecks {
+            id: "fake".into(),
+            declared: Vec::new(),
+            tabs: vec!["onglet".into()],
+            running: Box::new(PanelPlugin(says.clone())),
+        }]
+    };
+    let mut pass =
+        ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>).with_plugins(plugins());
+    let r = pass.run(at("2026-12-04T10:00:00Z")).await;
+    let key = (
+        "team-weebo".to_owned(),
+        "weebodevimage.fake.onglet".to_owned(),
+    );
+    assert_eq!(s.panels.lock().unwrap().keys().collect::<Vec<_>>(), [&key]);
+    assert_eq!(r.plugins["fake"].refused.get("undeclared-tab"), Some(&1));
+    let g = s.grants.lock().unwrap()["team-weebo"].clone();
+    assert!(!g.panel_readers.is_empty());
+    assert_eq!(
+        g.panel_shares
+            .iter()
+            .map(|p| (p.key.as_str(), p.panel.as_str()))
+            .collect::<Vec<_>>(),
+        [("fake.onglet", "weebodevimage.fake.onglet")]
+    );
+
+    pass.run(at("2026-12-04T10:15:00Z")).await;
+    assert_eq!(*s.panel_writes.lock().unwrap(), 1, "unchanged: not written");
+
+    *says.lock().unwrap() = None;
+    pass.run(at("2026-12-04T10:30:00Z")).await;
+    assert!(s.panels.lock().unwrap().contains_key(&key), "silent: kept");
+
+    drop(pass);
+    let mut off = ComponentPass::new(&s, vec![entry(&f)], None::<Mirrors<NoMirrors>>);
+    off.run(at("2026-12-04T10:45:00Z")).await;
+    assert!(s.panels.lock().unwrap().is_empty(), "plugin off: swept");
+    assert!(
+        s.grants.lock().unwrap()["team-weebo"]
+            .panel_readers
+            .is_empty()
     );
 }

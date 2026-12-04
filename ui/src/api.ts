@@ -1,9 +1,9 @@
 // The portal's API through the generated HeyApi client (weebo-api-contract).
 // Every failure becomes one of a few states the page knows how to show.
 
-import { cloneCheck, getComponent, getDaily, getDashboard, getIdentity, getMe, getResource, getWorkspace, listComponents, listOffers, listResources, listWorkspaces, logout, openPathPullRequest, openPullRequest, renderOffer, renderPath, teamTodo } from "./client";
+import { cloneCheck, getComponent, getComponentPanel, getDaily, getDashboard, getIdentity, getMe, getResource, getWorkspace, listComponents, listOffers, listResources, listWorkspaces, logout, openPathPullRequest, openPullRequest, renderOffer, renderPath, teamTodo } from "./client";
 import { client } from "./client/client.gen";
-import type { Brick, BrickDetail, CloneCheck, BrickPage, Daily, FieldProblem, HomeBlocks, Identity, LinkView, Me, Project, ProjectPage, PullRequestStart, RenderError, RenderRequest, Rendered, SelfServicePage, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
+import type { Brick, BrickDetail, CloneCheck, BrickPage, Daily, FieldProblem, HomeBlocks, Identity, LinkView, Me, PanelView, Project, ProjectPage, PullRequestStart, RenderError, RenderRequest, Rendered, SelfServicePage, TeamTodo, WorkspaceDetail, WorkspaceList } from "./client";
 
 // Same origin: the session cookie travels by itself (HttpOnly, never read here).
 client.setConfig({ baseURL: window.location.origin });
@@ -86,6 +86,16 @@ export async function fetchProject(namespace: string, name: string): Promise<Res
   // A malformed path is a page that does not exist.
   const status = res.response?.status;
   return { ok: false, failure: failureOf(status === 400 ? 404 : status) };
+}
+
+/** A plugin's tab of a project (RFC 0020 §6.4), `key` being `<plugin>.<tab>`. */
+export async function fetchPanel(namespace: string, name: string, key: string): Promise<Result<PanelView>> {
+  const [plugin = "", tab = ""] = key.split(".");
+  const res = await getComponentPanel({ path: { namespace, name, plugin, tab } });
+  if (res.data !== undefined) {
+    return { ok: true, value: res.data };
+  }
+  return { ok: false, failure: failureOf(res.response?.status) };
 }
 
 /** A brick's card, with its Build tab when the viewer may read it. */

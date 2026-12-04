@@ -88,6 +88,8 @@ pub struct AppState {
     /// `[features.self_service]` on (RFC 0010); `None`: no tab, its routes
     /// answer `404`.
     pub self_service: Option<Arc<routes::self_service::SelfService>>,
+    /// RFC 0020: the enabled plugins (`[plugins.*]`), for `/me` and their tabs.
+    pub plugins: Arc<Vec<routes::panels::PluginView>>,
 }
 
 /// `/api/v1` and `/auth`, and the spec they describe.
@@ -102,6 +104,7 @@ pub fn app_router() -> (axum::Router<AppState>, utoipa::openapi::OpenApi) {
         .routes(routes!(routes::projects::list_components))
         .routes(routes!(routes::projects::get_component))
         .routes(routes!(routes::projects::get_component_build))
+        .routes(routes!(routes::panels::get_component_panel))
         .routes(routes!(routes::api::get_resource))
         .routes(routes!(routes::workspaces::get_dashboard))
         .routes(routes!(routes::teams::team_todo))

@@ -19,7 +19,7 @@ vi.mock("./api", () => api);
 
 const { default: App } = await import("./App.vue");
 
-const me: Me = { email: "max@weebo.internal", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: true, selfService: false };
+const me: Me = { email: "max@weebo.internal", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: true, selfService: false, plugins: [] };
 const HOSTILE = "<script>alert(1)</script><img src=x onerror=alert(2)>";
 const MOUNT = "Detected unrecoverable event FailedMount 25 times: MountVolume.MountDevice failed for volume \"pvc-1\"";
 const CHE = "https://cde.dev.weebo.poc";

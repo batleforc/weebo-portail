@@ -217,6 +217,10 @@ async fn run(config_path: &str) -> Result<(), String> {
         }
     });
 
+    let plugins = portal_http::routes::panels::enabled_plugins(&config.plugins)?;
+    for p in plugins.iter() {
+        tracing::info!(plugin = %p.id, "plugin enabled");
+    }
     let state = AppState {
         oidc,
         clients: Arc::new(TokenClients {
@@ -232,6 +236,7 @@ async fn run(config_path: &str) -> Result<(), String> {
         platform_namespace: config.catalog.platform_namespace.clone(),
         daily: config.features.daily.map(Arc::new),
         self_service,
+        plugins: Arc::new(plugins),
     };
     let app = portal_http::app(state, config.server.static_dir.as_deref());
     let listener = tokio::net::TcpListener::bind(config.server.listen)

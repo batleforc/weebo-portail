@@ -7,7 +7,7 @@
 import { needsAttention } from "./bricks";
 import type { Brick, FailingCi, HomeAlert, HomeBlocks, ProjectCheck, Workspace } from "./client";
 import { BUILD_CHECKS, OPERATIONS_CHECKS, diagnosticOf, phraseOf, sortChecks } from "./health";
-import type { Tab } from "./route";
+import type { CoreTab as Tab } from "./route";
 
 export type Level = "todo" | "watch";
 

@@ -206,6 +206,17 @@ impl KubeClient {
             .await
     }
 
+    /// A plugin's tab (RFC 0020 §6.4): read by the apiserver's own rights.
+    pub async fn get_panel(
+        &self,
+        namespace: &str,
+        name: &str,
+    ) -> Result<catalog_api::panel::CatalogPanel, kube::Error> {
+        Api::<catalog_api::panel::CatalogPanel>::namespaced(self.0.clone(), namespace)
+            .get(name)
+            .await
+    }
+
     /// One page (100) of the Exploitation tabs of `namespace` (RFC 0019
     /// §6.3: their alerts, for « Ce qui bloque »).
     pub async fn list_operations(

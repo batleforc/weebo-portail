@@ -17,7 +17,7 @@ vi.mock("./api", () => api);
 
 const { default: App } = await import("./App.vue");
 
-const me: Me = { email: "max@weebo.internal", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: false, selfService: false };
+const me: Me = { email: "max@weebo.internal", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: false, selfService: false, plugins: [] };
 const CLICKSTACK = "https://clickstack.weebo.poc/search?service=weebodevimage";
 
 const card: Project = {
@@ -47,6 +47,7 @@ const card: Project = {
     { name: "evil", type: "openapi", lifecycle: "experimental", owner: "weebo", link: "javascript:alert(1)", spec: "unreadable" },
   ],
   exposedHosts: ["image.weebo.poc"],
+  panels: [],
   operations: { alerts: [], alertsTruncated: 0, alertsUnmatched: 0, alertConditions: [], alertSources: [], changes: [], changeConditions: [], dashboardUrl: CLICKSTACK, links: [{ title: "Supervision", url: CLICKSTACK }] },
 };
 

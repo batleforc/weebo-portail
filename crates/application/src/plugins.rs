@@ -6,7 +6,8 @@
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use catalog_api::{Check, ComponentStatus};
+use catalog_api::panel::{BlockKind, MAX_PANEL_BYTES, PanelBlock};
+use catalog_api::{CatalogPanelStatus, Check, ComponentStatus};
 
 /// What the pass knows of one component when the plugins are asked.
 pub struct ComponentFacts<'a> {
@@ -21,6 +22,16 @@ pub struct ComponentFacts<'a> {
 
 /// A started plugin (RFC 0020 §6.2).
 pub trait Running: Send + Sync {
+    /// The panels of one component, by tab id (§6.4). `None`: no answer,
+    /// its panels stay as they are.
+    fn component_panels(
+        &self,
+        facts: &ComponentFacts<'_>,
+    ) -> Option<Vec<(String, CatalogPanelStatus)>> {
+        let _ = facts;
+        Some(Vec::new())
+    }
+
     /// A source of a `kind` its manifest declares on the `alerts` port
     /// (§6.3): `url` and the token checked by the operator. `None`: not
     /// one of its kinds.
@@ -57,6 +68,8 @@ pub trait Running: Send + Sync {
 pub struct PluginChecks {
     pub id: String,
     pub declared: Vec<String>,
+    /// The ids of the tabs its manifest declares on a component.
+    pub tabs: Vec<String>,
     pub running: Box<dyn Running>,
 }
 
@@ -65,7 +78,8 @@ pub struct PluginChecks {
 pub struct PluginReport {
     /// No panic this pass.
     pub up: bool,
-    /// Refusals by reason (`undeclared-check`, `panic`).
+    /// Refusals by reason (`undeclared-check`, `undeclared-tab`,
+    /// `panel-too-large`, `panic`).
     pub refused: BTreeMap<&'static str, u64>,
 }
 
@@ -98,6 +112,54 @@ impl PluginChecks {
             tracing::error!(plugin = %self.id, check = %c.name, "check not in the manifest, refused");
         }
         kept
+    }
+}
+
+impl PluginChecks {
+    /// The panels to write for one component (T4, §6.4): declared tabs
+    /// only, each bounded to `MAX_PANEL_BYTES` (past it, one text block
+    /// says so). `None`: no answer or a panic, its panels stay.
+    pub fn panels(
+        &self,
+        facts: &ComponentFacts<'_>,
+        report: &mut PluginReport,
+    ) -> Option<Vec<(String, CatalogPanelStatus)>> {
+        if self.tabs.is_empty() {
+            return Some(Vec::new());
+        }
+        let answer = catch_unwind(AssertUnwindSafe(|| self.running.component_panels(facts)))
+            .unwrap_or_else(|_| {
+                report.up = false;
+                bump(report, "panic");
+                tracing::error!(plugin = %self.id, "plugin panicked, its panels stay");
+                None
+            })?;
+        let mut out = Vec::new();
+        for (tab, mut status) in answer {
+            if !self.tabs.contains(&tab) {
+                bump(report, "undeclared-tab");
+                tracing::error!(plugin = %self.id, %tab, "tab not in the manifest, refused");
+                continue;
+            }
+            if serde_json::to_vec(&status).map_or(true, |b| b.len() > MAX_PANEL_BYTES) {
+                bump(report, "panel-too-large");
+                status.blocks = vec![too_large()];
+            }
+            out.push((tab, status));
+        }
+        Some(out)
+    }
+}
+
+fn too_large() -> PanelBlock {
+    PanelBlock {
+        kind: BlockKind::Text,
+        title: None,
+        body: Some("contenu trop grand".into()),
+        items: Vec::new(),
+        columns: Vec::new(),
+        rows: Vec::new(),
+        checks: Vec::new(),
     }
 }
 
@@ -140,6 +202,7 @@ mod tests {
         PluginChecks {
             id: "p".into(),
             declared: vec!["p".into()],
+            tabs: vec!["t".into()],
             running,
         }
     }

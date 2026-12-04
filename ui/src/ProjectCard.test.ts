@@ -28,6 +28,7 @@ const project: Project = {
   eolShown: false,
   interfaces: [],
   exposedHosts: [],
+  panels: [],
   operations: null,
 };
 

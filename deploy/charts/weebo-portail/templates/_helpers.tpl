@@ -307,6 +307,12 @@ by = {{ . | quote }}
 {{ dict "features" (dict "self_service" $ss) | toToml }}
 {{- end }}
 {{- end }}
+{{- /* RFC 0020 §4.1: whether each plugin is on, its keys being the operator's. */}}
+{{- range (include "weebo-portail.plugins" . | fromJson).items }}
+
+[plugins.{{ .id }}]
+enabled = true
+{{- end }}
 {{- end }}
 
 {{/* RFC 0019 phase 3: "true" when a source of the alerts has a webhook. */}}

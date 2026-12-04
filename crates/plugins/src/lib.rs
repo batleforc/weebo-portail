@@ -140,6 +140,14 @@ impl Enabled {
         Ok(PluginChecks {
             id: self.manifest.id.clone(),
             declared: self.manifest.provides.checks.clone(),
+            tabs: self
+                .manifest
+                .provides
+                .tabs
+                .iter()
+                .filter(|t| t.on == TabOn::Component)
+                .map(|t| t.id.clone())
+                .collect(),
             running: self.plugin.start(&self.config)?,
         })
     }

@@ -331,6 +331,9 @@ pub struct Project {
     /// The Exploitation tab (RFC 0008 phase 5), when the apiserver let the
     /// viewer read it; absent otherwise (the tab is not shown).
     pub operations: Option<ProjectOperations>,
+    /// RFC 0020 §6.4: the plugins' tabs the viewer may read
+    /// (`<plugin>.<tab>`), read with `/panels/{plugin}/{tab}`.
+    pub panels: Vec<String>,
 }
 
 /// `readable`, `unreadable` or `unknown` (check `api-spec`).
@@ -1064,6 +1067,7 @@ impl From<&Component> for Project {
             interfaces: Vec::new(),
             exposed_hosts: Vec::new(),
             operations: None,
+            panels: Vec::new(),
         };
         let Some(status) = c.status.as_ref().filter(|_| ready == Some(true)) else {
             return p;
@@ -1419,12 +1423,14 @@ pub async fn get_component(
     // A project not ready has no tab at all (RFC 0007 §4.5).
     if project.ready == Some(true) {
         // Two independent reads (RFC 0008 §5.4): side by side, not one after the other.
-        let (build, operations, index) = tokio::join!(
+        let (build, operations, index, panels) = tokio::join!(
             read_build(&client, &state.public_namespace, &namespace, &name),
             read_operations(&client, &state.public_namespace, &namespace, &name),
             read_index(&client, &state.public_namespace),
+            crate::routes::panels::readable_tabs(&client, &state.plugins, &namespace, &name),
         );
         project.build = build?;
+        project.panels = panels?;
         project.operations = operations?.map(|o| o.with_sources(index.as_ref(), Timestamp::now()));
     }
     Ok(Json(project))

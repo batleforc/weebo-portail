@@ -359,6 +359,18 @@ pub struct Share {
     pub subjects: Vec<String>,
 }
 
+/// RFC 0020 §6.4: a read by name on one `CatalogPanel` (`panel`, the
+/// `<plugin>.<tab>` tab `key` of `component`), for the members of the teams
+/// its `tabs.<key>.sharedWith` lets in (`Role` + `RoleBinding`
+/// `catalog-tab-<key>-<component>`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PanelShare {
+    pub component: String,
+    pub key: String,
+    pub panel: String,
+    pub subjects: Vec<String>,
+}
+
 /// Every read right the operator holds in one team namespace.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct NamespaceGrants {
@@ -379,6 +391,11 @@ pub struct NamespaceGrants {
     /// `catalog-operations-reader`, and `catalog-tab-operations-<component>`).
     pub operations_readers: Vec<String>,
     pub operations_shares: Vec<Share>,
+    /// RFC 0020 §6.4, with a plugin tab on: the members of the team read
+    /// every `CatalogPanel` of the namespace (`catalog-team-panel-readers`
+    /// to `catalog-panel-reader`), and the shares by name.
+    pub panel_readers: Vec<String>,
+    pub panel_shares: Vec<PanelShare>,
 }
 
 impl NamespaceGrants {
@@ -388,6 +405,7 @@ impl NamespaceGrants {
             &self.team_readers,
             &self.build_readers,
             &self.operations_readers,
+            &self.panel_readers,
         ]
         .into_iter()
         .filter(|r| !r.is_empty())
@@ -397,6 +415,7 @@ impl NamespaceGrants {
             self.shares.len(),
             self.build_shares.len(),
             self.operations_shares.len(),
+            self.panel_shares.len(),
         ]
         .into_iter()
         .fold(0, usize::saturating_add)
@@ -409,6 +428,9 @@ pub const TEAM_BUILD_READERS: &str = "catalog-team-build-readers";
 pub const BUILD_SHARE_PREFIX: &str = "catalog-tab-build-";
 pub const TEAM_OPERATIONS_READERS: &str = "catalog-team-operations-readers";
 pub const OPERATIONS_SHARE_PREFIX: &str = "catalog-tab-operations-";
+/// RFC 0020 §6.4: the plugin tabs, `catalog-tab-<plugin>.<tab>-<component>`.
+pub const TEAM_PANEL_READERS: &str = "catalog-team-panel-readers";
+pub const PANEL_SHARE_PREFIX: &str = "catalog-tab-";
 
 /// The rights of a sensitive tab in a team namespace (threat T2), Build or
 /// Exploitation: its members, and per project the members of the teams

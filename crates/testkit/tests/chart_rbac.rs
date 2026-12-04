@@ -507,6 +507,17 @@ async fn catalog_operator_grants_refuses_anything_but_catalog_reads(cluster: &En
             &["catalogoperations", "catalogbuilds"][..],
             &["get"][..],
         ),
+        // RFC 0020 §6.4: and for the plugins' tabs.
+        (
+            "catalog-tab-p.t-evil",
+            &["catalogpanels"][..],
+            &["get", "update"][..],
+        ),
+        (
+            "catalog-tab-p.t-mixed",
+            &["catalogpanels", "secrets"][..],
+            &["get"][..],
+        ),
     ] {
         refused_by_policy(
             op_roles
@@ -555,6 +566,33 @@ async fn catalog_operator_grants_refuses_anything_but_catalog_reads(cluster: &En
                 "catalog-team-build-readers",
                 "ClusterRole",
                 "catalog-build-reader",
+            ),
+        )
+        .await
+        .unwrap();
+
+    let panel = role(
+        "catalog-tab-p.t-ok",
+        vec![rule(&["catalog.weebo.io"], &["catalogpanels"], &["get"])],
+    );
+    op_roles
+        .create(&PostParams::default(), &panel)
+        .await
+        .unwrap();
+    op_bindings
+        .create(
+            &PostParams::default(),
+            &binding("catalog-tab-p.t-ok", "Role", "catalog-tab-p.t-ok"),
+        )
+        .await
+        .unwrap();
+    op_bindings
+        .create(
+            &PostParams::default(),
+            &binding(
+                "catalog-team-panel-readers",
+                "ClusterRole",
+                "catalog-panel-reader",
             ),
         )
         .await

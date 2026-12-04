@@ -8,7 +8,7 @@
 //   /workspaces                              → my workspaces, a facet of the catalogue (RFC 0013)
 //   /workspaces/<name>                       → one of my workspaces
 //   /projets[?team=<team>]                   → the projects, those of one team (RFC 0013)
-//   /projets/<namespace>/<name>[/<tab>]      → one project, its tab
+//   /projets/<namespace>/<name>[/<tab>]      → one project, its tab; a plugin's is `<plugin>.<tab>` (RFC 0020)
 //   /briques/<namespace>/<name>[/build|/exploitation] → one brick, its tab
 //   /graphe[?par=system][&groupe=<g>][&vue=tableau] → the overview, one node per team or system (RFC 0015)
 //   /graphe/<namespace>/<name>[?profondeur=2][&vue=tableau] → centred on a project
@@ -19,7 +19,9 @@
 //   /me                                      → my account: the token and the apiserver's view of it
 
 /** In the order of RFC 0008 §4.5: Code, Build, Interfaces, Déploiement, Exploitation. */
-export type Tab = "code" | "build" | "interfaces" | "deploiement" | "exploitation";
+export type CoreTab = "code" | "build" | "interfaces" | "deploiement" | "exploitation";
+/** Then a plugin's tab (RFC 0020 §6.4), by its key `<plugin>.<tab>`, as in `spec.tabs`. */
+export type Tab = CoreTab | `${string}.${string}`;
 export type BrickTab = "deploiement" | "build" | "exploitation";
 export type GraphView = "graph" | "table";
 export type GraphBy = "team" | "system";
@@ -132,8 +134,11 @@ export function parseRoute(address: string): Route {
   return team !== null && TEAM.test(team) ? { page: "projects", team } : { page: "projects" };
 }
 
-function isTab(t: string): t is Tab {
-  return TABS.includes(t);
+/** A plugin's tab key: the manifest's ids (a DNS label of 30, then of 63). */
+const PLUGIN_TAB = /^[a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+export function isTab(t: string): t is Tab {
+  return TABS.includes(t) || PLUGIN_TAB.test(t);
 }
 
 export function projectHref(namespace: string, name: string, tab: Tab = "code"): string {

@@ -775,6 +775,7 @@ onBeforeUnmount(() => {
           :project="project"
           :projects="bayProjects"
           :bricks="knownBricks"
+          :plugins="me?.plugins"
         />
         <TodoPage
           v-else-if="route.page === 'todo' && todo"

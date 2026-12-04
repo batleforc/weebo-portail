@@ -227,6 +227,7 @@ pub async fn portal_edit(
         platform_namespace: "catalog-platform".into(),
         daily: None,
         self_service: None,
+        plugins: Arc::default(),
     };
     edit(&mut state);
     Portal {

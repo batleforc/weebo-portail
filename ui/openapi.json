@@ -232,6 +232,110 @@
         ]
       }
     },
+    "/api/v1/components/{namespace}/{name}/panels/{plugin}/{tab}": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "A plugin's tab of one project: `404` when the plugin is off, the tab\nabsent, or refused by the apiserver",
+        "operationId": "get_component_panel",
+        "parameters": [
+          {
+            "name": "namespace",
+            "in": "path",
+            "description": "The project's namespace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The project's name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "plugin",
+            "in": "path",
+            "description": "The plugin's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tab",
+            "in": "path",
+            "description": "The tab's id in the plugin's manifest",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tab",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanelView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a namespace or object name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Off, absent, or refused by the apiserver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The apiserver does not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/daily": {
       "get": {
         "tags": [
@@ -1586,6 +1690,76 @@
           }
         }
       },
+      "BlockType": {
+        "type": "string",
+        "enum": [
+          "text",
+          "facts",
+          "links",
+          "table",
+          "checks",
+          "stamp"
+        ]
+      },
+      "BlockView": {
+        "type": "object",
+        "description": "One block (RFC 0020 §4.2): `type` says which fields count.",
+        "required": [
+          "type",
+          "items",
+          "columns",
+          "rows",
+          "checks"
+        ],
+        "properties": {
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`text`: plain text."
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`checks`: names of the project's checks to show."
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`table`."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemView"
+            },
+            "description": "`facts` (label, value, unit) or `links` (label, url)."
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/CellView"
+              }
+            }
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "$ref": "#/components/schemas/BlockType"
+          }
+        }
+      },
       "Brick": {
         "type": "object",
         "description": "A platform brick of `catalog-public`.",
@@ -1807,6 +1981,24 @@
           },
           "state": {
             "$ref": "#/components/schemas/BuildState"
+          }
+        }
+      },
+      "CellView": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`https://` only."
           }
         }
       },
@@ -2496,6 +2688,36 @@
           "unknown"
         ]
       },
+      "ItemView": {
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`https://` only."
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "LinkView": {
         "type": "object",
         "description": "A link shown once the pull request is open (RFC 0012 §4.1).",
@@ -2521,7 +2743,8 @@
           "groups",
           "expiresAt",
           "dashboard",
-          "selfService"
+          "selfService",
+          "plugins"
         ],
         "properties": {
           "dashboard": {
@@ -2540,6 +2763,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginView"
+            },
+            "description": "RFC 0020 §4.1: the enabled plugins, and their tabs."
           },
           "selfService": {
             "type": "boolean",
@@ -2669,6 +2899,41 @@
           }
         }
       },
+      "PanelView": {
+        "type": "object",
+        "description": "A plugin's tab of a project.",
+        "required": [
+          "blocks"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockView"
+            }
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last pass failed: why, the blocks being the last ones read."
+          },
+          "observedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the source was read (RFC 3339)."
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "PathRequest": {
         "type": "object",
         "description": "What a path's form sends (RFC 0012 §4.4).",
@@ -2766,6 +3031,45 @@
           }
         }
       },
+      "PluginTab": {
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "PluginView": {
+        "type": "object",
+        "description": "An enabled plugin, as the interface needs it.",
+        "required": [
+          "id",
+          "title",
+          "tabs"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tabs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginTab"
+            },
+            "description": "Its tabs on a project's card."
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "Project": {
         "type": "object",
         "description": "One project. A project that is not ready shows its reason and its\nmessage, and nothing else (RFC 0007 §4.5).",
@@ -2782,7 +3086,8 @@
           "technologies",
           "eolShown",
           "interfaces",
-          "exposedHosts"
+          "exposedHosts",
+          "panels"
         ],
         "properties": {
           "build": {
@@ -2892,6 +3197,13 @@
                 "type": "null"
               }
             ]
+          },
+          "panels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "RFC 0020 §6.4: the plugins' tabs the viewer may read\n(`<plugin>.<tab>`), read with `/panels/{plugin}/{tab}`."
           },
           "ready": {
             "type": [

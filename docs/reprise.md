@@ -76,7 +76,7 @@ passé cette date, son `task audit` échoue seul.
 
 ## Chantiers ouverts
 
-### RFC 0020, plugins : acceptée, phases 0 à 2 faites (2026-12-04)
+### RFC 0020, plugins : acceptée, phases 0 à 3 faites (2026-12-04)
 
 Phase 0 commitée (`e8ba1ed`, `feat/rfc-0020-phase-0`, non poussée) ;
 phase 1 sur `feat/rfc-0020-phase-1` : `runbook` et `branch-protection`
@@ -89,8 +89,15 @@ TOML, `ClusterRole` par plugin, egress, Secret), exercé par
 `tests/plugin-fixture.yaml`. Rendu par défaut identique à `main`. Écarts :
 §18 de la RFC. Phase 1 commitée ; phase 2 sur `feat/rfc-0020-phase-2`
 (table des `kind` dans `crates/plugins/kinds.yaml`, sources de plugins
-derrière `OpenAlertSource` / `OpenEolSource`). Suite : phase 3 (onglets,
-pages, `CatalogPanel`, premier plugin réel `kyverno`).
+derrière `OpenAlertSource` / `OpenEolSource`). Phases 1 et 2 commitées
+et poussées (`88e5d9c`). Phase 3 sur `feat/rfc-0020-phase-3`, **non
+commitée** : le socle des onglets de plugin (écrivain et balayage de
+`CatalogPanel`, droits `catalog-panel-reader` / `catalog-tab-<clé>-*`,
+route `/components/{ns}/{nom}/panels/{plugin}/{onglet}`, `/me.plugins`,
+`PanelTab.vue`), exercé par un plugin de test (`tests/panels.rs`).
+**Décision 8 rouverte** : weebo-si coupe les rapports de Kyverno, il n'y
+a pas de `PolicyReport` ; le premier plugin réel est à choisir. Écarts :
+§18 de la RFC. Suite : choisir ce plugin, puis phase 4 (offres).
 
 ### RFC 0012, « Nouveau projet » : acceptée, phases 1 et 2 livrées (v0.4.0)
 

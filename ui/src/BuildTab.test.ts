@@ -21,7 +21,7 @@ vi.mock("./api", () => api);
 
 const { default: App } = await import("./App.vue");
 
-const me: Me = { email: "max@weebo.internal", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: true, selfService: false };
+const me: Me = { email: "max@weebo.internal", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: true, selfService: false, plugins: [] };
 const RUN = "https://git.weebo.poc/batleforc-org/WeeboDevImage/actions/runs/42";
 
 const build: ProjectBuild = {
@@ -57,6 +57,7 @@ const card: Project = {
   build,
   interfaces: [],
   exposedHosts: [],
+  panels: [],
 };
 
 beforeEach(() => {

@@ -8,18 +8,20 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use catalog_api::{
     CatalogBuild, CatalogBuildSpec, CatalogOperations, CatalogOperationsSpec,
-    CatalogOperationsStatus, Component, ComponentSpec, ComponentStatus, FINALIZER,
-    LABEL_MANAGED_BY, LABEL_ORIGIN, LABEL_SOURCE, MANAGED_BY, ORIGIN_DISCOVERED, ORIGIN_PUBLISHED,
-    Resource as Brick, ResourceStatus, SOURCE_FORGEJO_CR, tab_object_name,
+    CatalogOperationsStatus, CatalogPanel, CatalogPanelSpec, CatalogPanelStatus, Component,
+    ComponentSpec, ComponentStatus, FINALIZER, LABEL_MANAGED_BY, LABEL_ORIGIN, LABEL_SOURCE,
+    MANAGED_BY, ORIGIN_DISCOVERED, ORIGIN_PUBLISHED, Resource as Brick, ResourceStatus,
+    SOURCE_FORGEJO_CR, tab_object_name,
 };
 use catalog_application::PortError;
 use catalog_application::components::{
     BuildView, BuildWant, ComponentStore, ComponentView, MirrorSource, NamespaceView,
-    OperationsWant,
+    OperationsWant, PanelWant,
 };
 use catalog_domain::component::{
-    BUILD_SHARE_PREFIX, MirrorView, NamespaceGrants, OPERATIONS_SHARE_PREFIX, SHARE_PREFIX, Share,
-    TEAM_BUILD_READERS, TEAM_OPERATIONS_READERS, TEAM_READERS, UserView,
+    BUILD_SHARE_PREFIX, MirrorView, NamespaceGrants, OPERATIONS_SHARE_PREFIX, PANEL_SHARE_PREFIX,
+    SHARE_PREFIX, Share, TEAM_BUILD_READERS, TEAM_OPERATIONS_READERS, TEAM_PANEL_READERS,
+    TEAM_READERS, UserView,
 };
 use k8s_openapi::api::core::v1::Namespace;
 use k8s_openapi::api::rbac::v1::{PolicyRule, Role, RoleBinding, RoleRef, Subject};
@@ -42,6 +44,8 @@ pub const CATALOG_READER: &str = "catalog-reader";
 pub const BUILD_READER: &str = "catalog-build-reader";
 /// The ClusterRole that reads `catalogoperations` (chart, RFC 0008 §6.2).
 pub const OPERATIONS_READER: &str = "catalog-operations-reader";
+/// The ClusterRole that reads `catalogpanels` (chart, RFC 0020 §6.4).
+pub const PANEL_READER: &str = "catalog-panel-reader";
 /// On a `CatalogBuild`, a `CatalogOperations`: the feature that wrote it.
 const SOURCE_BUILD: &str = "build";
 const SOURCE_OPERATIONS: &str = "operations";
@@ -482,6 +486,39 @@ impl ComponentStore for KubeComponents {
         ] {
             tab_grants(&mut ctx, &tab).await?;
         }
+        // RFC 0020 §6.4: the plugins' tabs, one binding for the team and a
+        // named Role per shared panel.
+        if !grants.panel_readers.is_empty() {
+            let b = binding(
+                TEAM_PANEL_READERS,
+                "ClusterRole",
+                PANEL_READER,
+                &grants.panel_readers,
+                None,
+            );
+            put_binding(&ctx, TEAM_PANEL_READERS, &b).await?;
+            ctx.wanted_bindings.insert(TEAM_PANEL_READERS.to_owned());
+        }
+        for share in &grants.panel_shares {
+            let Some(uid) = owners.get(&share.component) else {
+                continue;
+            };
+            let name = format!("{PANEL_SHARE_PREFIX}{}-{}", share.key, share.component);
+            if name.len() > 253 {
+                continue;
+            }
+            let owner = owner_of(&share.component, uid);
+            let role = named_role(&name, "catalogpanels", &share.panel, &owner);
+            put_role(&ctx, &name, &role).await?;
+            put_binding(
+                &ctx,
+                &name,
+                &binding(&name, "Role", &name, &share.subjects, Some(owner)),
+            )
+            .await?;
+            ctx.wanted_roles.insert(name.clone());
+            ctx.wanted_bindings.insert(name);
+        }
         for n in have_bindings
             .keys()
             .filter(|n| !wanted_bindings.contains(*n))
@@ -647,6 +684,67 @@ impl ComponentStore for KubeComponents {
     async fn delete_operations(&self, namespace: &str, name: &str) -> Result<(), PortError> {
         delete(
             &Api::<CatalogOperations>::namespaced(self.client.clone(), namespace),
+            name,
+        )
+        .await
+    }
+
+    async fn panels(&self) -> Result<Vec<BuildView<CatalogPanelStatus>>, PortError> {
+        let api: Api<CatalogPanel> = Api::all(self.client.clone());
+        let selector = format!("{LABEL_MANAGED_BY}={MANAGED_BY}");
+        Ok(list_all(&api, ListParams::default().labels(&selector))
+            .await?
+            .into_iter()
+            .map(|p| BuildView {
+                namespace: p.namespace().unwrap_or_default(),
+                name: p.name_any(),
+                status: p.status,
+            })
+            .collect())
+    }
+
+    /// Like [`Self::apply_operations`]: the object, owned by its
+    /// `Component`, then its status.
+    async fn apply_panel(&self, p: &PanelWant) -> Result<(), PortError> {
+        use catalog_api::panel::{LABEL_PLUGIN, LABEL_TAB};
+        let api: Api<CatalogPanel> = Api::namespaced(self.client.clone(), &p.namespace);
+        let mut labels = managed();
+        labels.insert(LABEL_PLUGIN.to_owned(), p.plugin.clone());
+        labels.insert(LABEL_TAB.to_owned(), p.tab.clone());
+        labels.insert(catalog_api::LABEL_COMPONENT.to_owned(), p.owner.0.clone());
+        let object = CatalogPanel {
+            metadata: ObjectMeta {
+                name: Some(p.name.clone()),
+                labels: Some(labels),
+                owner_references: Some(vec![owner_of(&p.owner.0, &p.owner.1)]),
+                ..ObjectMeta::default()
+            },
+            spec: CatalogPanelSpec {
+                target: p.target.clone(),
+                plugin: p.plugin.clone(),
+                tab: p.tab.clone(),
+            },
+            status: None,
+        };
+        apply(&api, &p.name, &object).await?;
+        let body = serde_json::json!({
+            "apiVersion": CatalogPanel::api_version(&()),
+            "kind": CatalogPanel::kind(&()),
+            "status": p.status,
+        });
+        api.patch_status(
+            &p.name,
+            &PatchParams::apply(FIELD_MANAGER).force(),
+            &Patch::Apply(&body),
+        )
+        .await
+        .map(drop)
+        .map_err(port)
+    }
+
+    async fn delete_panel(&self, namespace: &str, name: &str) -> Result<(), PortError> {
+        delete(
+            &Api::<CatalogPanel>::namespaced(self.client.clone(), namespace),
             name,
         )
         .await

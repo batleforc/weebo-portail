@@ -739,7 +739,7 @@ constat de ce que weebo-si déploie.
 | 5 | Composants Vue propres aux plugins autorisés dès le début ? | **Oui, en exception** : rendu par blocs par défaut, composant propre sans appel réseau, relu (§6.6) |
 | 6 | Métriques : `weebo_plugin_<id>_*` ou `weebo_catalog_*` ? | **`weebo_plugin_*`** : le préfixe dit d'où vient la série, et le jeu commun est le même pour tous |
 | 7 | Un plugin côté portail seul (sans opérateur) ? | **Oui pour les pages qui agrègent des données déjà lisibles** (comme Déploiements) ; **non** pour tout appel sortant du portail : le portail reste sans egress nouveau (RFC 0007) |
-| 8 | Premier plugin réel après les pilotes ? | **Kyverno, les `PolicyReport`** (`wgpolicyk8s.io`) : Kyverno est déjà déployé par weebo-si, ses rapports sont dans le cluster, par namespace. Le plugin `kyverno` lit les `PolicyReport` des namespaces de team (droit `list` seul, aucun egress, aucun secret), rattache chaque résultat à son composant par le label de l'objet, écrit un onglet « Conformité » (blocs `facts` et `table` : règle, objet, résultat) et un check `kyverno` (`todo` s'il y a un échec, `watch` s'il n'y a que des avertissements). SonarQube, Trivy et OpenCost ne sont pas déployés : ils attendront d'exister |
+| 8 | Premier plugin réel après les pilotes ? | **Kyverno, les `PolicyReport`** (`wgpolicyk8s.io`) : Kyverno est déjà déployé par weebo-si, ses rapports sont dans le cluster, par namespace. Le plugin `kyverno` lit les `PolicyReport` des namespaces de team (droit `list` seul, aucun egress, aucun secret), rattache chaque résultat à son composant par le label de l'objet, écrit un onglet « Conformité » (blocs `facts` et `table` : règle, objet, résultat) et un check `kyverno` (`todo` s'il y a un échec, `watch` s'il n'y a que des avertissements). SonarQube, Trivy et OpenCost ne sont pas déployés : ils attendront d'exister. **Rouverte le 2026-12-04** (phase 3) : weebo-si coupe les rapports de Kyverno (`2.argo/helm/hook/main/templates/kyverno/kyverno.yaml` : reporting désactivé, CRD `wgpolicyk8s.io` supprimées), il n'y a donc pas de `PolicyReport` à lire. La phase 3 livre le socle seul, exercé par un plugin de test ; le premier plugin réel est à choisir |
 | 9 | `maxProperties` de `tabs` : 16 ? | **16** ; à ajuster si plus d'un plugin par team a besoin d'un réglage d'accès |
 | 10 | Le webhook de réveil (RFC 0019) ouvert aux sources de plugins ? | **Oui si la source le déclare** (`provides.sources[].webhook`), même authentification |
 
@@ -752,7 +752,7 @@ constat de ce que weebo-si déploie.
 | **0** | Crate `plugins`, manifeste et schéma, registre vide, `[plugins.*]` lu, chart générique (`.Files.Get`, RBAC, egress, TOML), CRD `CatalogPanel` (non utilisée), `tabs` et `Facet.source` ouverts, métriques communes ; test de rendu identique | non |
 | **1** | Checks et facettes par le registre ; pilotes `runbook` et `branch-protection` migrés, `[features.checks]` lu comme alias ; libellés depuis le manifeste | non (même rendu) |
 | **2** | Ports ouverts : `AlertSource` et `EolSource` par `kind` ; sources d'alertes du cœur inscrites dans la table ; règle « a un jeton » sortie du chart | non |
-| **3** | Onglets et pages : écrivain de `CatalogPanel`, `TabGrants` depuis le registre, route générique, `/me.plugins`, rendu par blocs, bande et navigation itérées ; **le premier plugin réel, `kyverno`** (décision 8) | oui |
+| **3** | Onglets et pages : écrivain de `CatalogPanel`, `TabGrants` depuis le registre, route générique, `/me.plugins`, rendu par blocs, bande et navigation itérées ; le premier plugin réel est reporté (décision 8 rouverte) | non (aucun plugin à onglet) |
 | **4** | Offres : `OfferBehavior`, `forgejo-org` migré ; composant Vue propre (§6.6) si le plugin de la phase 3 en a besoin | non / oui |
 | **5** | `docs/plugins.md`, section générée de `docs/metriques.md`, retrait annoncé des alias `[features.*]` migrés | doc |
 
@@ -876,3 +876,41 @@ Phase 2 (branche `feat/rfc-0020-phase-2`, 2026-12-04) :
   par un plugin factice (`kinds_are_the_cores_then_the_enabled_plugins`)
   et, dans le chart, par le `kind` `fixture-am` du plugin de test.
 
+Phase 3 (branche `feat/rfc-0020-phase-3`, 2026-12-04) :
+
+- **Le socle sans plugin réel.** `kyverno` n'a rien à lire (décision 8
+  rouverte) ; l'écrivain, les droits, la route et le rendu sont exercés
+  par un plugin de test, de bout en bout dans envtest
+  (`crates/portal-http/tests/panels.rs`) : écriture par le compte de
+  l'opérateur sous la politique d'admission, lecture par chacun avec son
+  identité, balayage. Le `pass()` asynchrone, `stale_after` et les
+  libellés servis par `/me` attendent toujours le premier plugin qui lit
+  quelque chose.
+- **Le crochet des panneaux est synchrone**, comme celui des checks :
+  `Running::component_panels` rend les onglets d'un composant ; `None`
+  garde les panneaux du plugin tels quels (ni réécrits ni balayés). Un
+  onglet hors manifeste est refusé (`undeclared-tab`), un statut de plus
+  de 64 Kio est remplacé par un bloc « contenu trop grand »
+  (`panel-too-large`).
+- **Panneaux des projets confirmés seulement** (team connue), comme le
+  Build ; un nom de plus de 253 caractères n'est pas écrit.
+- **Droits** : `catalog-panel-reader` (lecture de `catalogpanels`) lié
+  par namespace à la team (`catalog-team-panel-readers`), et un `Role`
+  `catalog-tab-<plugin>.<onglet>-<composant>` par partage (`tabs.<clé>`,
+  `resourceNames`) ; la politique `catalog-operator-grants` admet ces
+  `Role` et la liaison à `catalog-panel-reader`, son préfixe passe de
+  `catalog-tab-build-`/`catalog-tab-operations-` à `catalog-tab-`.
+- **Pas de copie publique des panneaux** : un onglet de plugin est lu dans
+  le namespace de la team seulement ; `visibility: Public` sur la clé
+  d'un onglet de plugin ne l'ouvre pas encore à tous. La route lira la
+  copie publique quand l'opérateur en écrira.
+- **Le portail lit `[plugins.<id>] enabled`** (le chart ne lui rend que
+  cela) et connaît titres et onglets par le registre ; un id inconnu
+  l'arrête au démarrage. La route ne relaie que l'onglet d'un plugin
+  activé. `get_component` ajoute `panels` (les clés lisibles), un `get`
+  par onglet, côte à côte.
+- **Adresse** : `/projets/<ns>/<nom>/<plugin>.<onglet>`, la clé telle
+  qu'écrite dans `spec.tabs`, au lieu de `p:<plugin>.<onglet>` : un point
+  ne peut pas être un onglet du cœur.
+- **Pas de pages de plugin** (`{ page: "plugin" }`) : aucun plugin n'en
+  déclare ; elles viennent avec le premier.

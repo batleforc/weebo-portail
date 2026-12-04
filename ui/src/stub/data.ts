@@ -28,7 +28,7 @@ const NOW = new Date().toISOString();
 const MOUNT =
   'Detected unrecoverable event FailedMount 25 times: MountVolume.MountDevice failed for volume "pvc-1" : rpc error: code = Internal desc = volume pvc-1 is not ready for workloads';
 
-export const me: Me = { email: "max@weebo.internal", groups: ["weebo_user", "weebo_moderator"], expiresAt: new Date(Date.now() + 8 * 3600_000).toISOString(), dashboard: true, selfService: true };
+export const me: Me = { email: "max@weebo.internal", groups: ["weebo_user", "weebo_moderator"], expiresAt: new Date(Date.now() + 8 * 3600_000).toISOString(), dashboard: true, selfService: true, plugins: [] };
 
 export const identity: Identity = {
   email: me.email,
@@ -237,6 +237,7 @@ export function project(namespace: string, name: string): Project | undefined {
     warnings: [],
     eolShown: false,
     exposedHosts: [],
+    panels: [],
     interfaces: [],
     checks,
     locations: [

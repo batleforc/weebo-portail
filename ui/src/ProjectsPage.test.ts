@@ -17,7 +17,7 @@ vi.mock("./api", () => api);
 
 const { default: App } = await import("./App.vue");
 
-const me: Me = { email: "max@weebo.internal", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: false, selfService: false };
+const me: Me = { email: "max@weebo.internal", groups: ["weebo_user"], expiresAt: "2026-11-29T22:00:00Z", dashboard: false, selfService: false, plugins: [] };
 
 function summary(name: string, over: Partial<ProjectSummary> = {}): ProjectSummary {
   return { namespace: "team-weebo", name, team: "weebo", ready: true, reason: "Ready", forges: ["forgejo"], shared: false, checks: [], ...over };
@@ -59,6 +59,7 @@ const card: Project = {
   eolShown: false,
   interfaces: [],
   exposedHosts: [],
+  panels: [],
 };
 
 beforeEach(() => {

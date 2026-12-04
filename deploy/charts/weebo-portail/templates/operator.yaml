@@ -62,6 +62,10 @@ rules:
   - apiGroups: [catalog.weebo.io]
     resources: [catalogoperations]
     verbs: [get, list, watch]
+  # RFC 0020 §6.4: and the plugins' tabs (the sweep, catalog-panel-reader).
+  - apiGroups: [catalog.weebo.io]
+    resources: [catalogpanels]
+    verbs: [get, list, watch]
   - apiGroups: [catalog.weebo.io]
     resources: [components/status]
     verbs: [get, patch, update]
@@ -211,6 +215,14 @@ rules:
     verbs: [get, list, watch, create, patch, update, delete]
   - apiGroups: [catalog.weebo.io]
     resources: [catalogoperations/status]
+    verbs: [get, patch, update]
+  # The plugins' tabs (RFC 0020 §6.4), even with no plugin on: the sweep
+  # deletes them.
+  - apiGroups: [catalog.weebo.io]
+    resources: [catalogpanels]
+    verbs: [get, list, watch, create, patch, update, delete]
+  - apiGroups: [catalog.weebo.io]
+    resources: [catalogpanels/status]
     verbs: [get, patch, update]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

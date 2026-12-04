@@ -11,23 +11,34 @@
 // the Interfaces tab, read with the project. Phase 5: the Exploitation
 // tab, like Build only when the apiserver let the viewer read it.
 import { computed, nextTick } from "vue";
-import type { Brick, Project, ProjectCheck, ProjectSummary } from "../client";
+import type { Brick, PluginView, Project, ProjectCheck, ProjectSummary } from "../client";
 import { contactOf, safeHref } from "../bricks";
 import { type Mark, markOf } from "../catalogue";
 import { CODE_CHECKS, INTERFACE_CHECKS, OPERATIONS_CHECKS, countChecks, phraseOf, sortChecks } from "../health";
 import { formatDate, messages } from "../messages";
 import { deployState, deployedShown, mirrorNote, shortCommit, supportNote, versionNote } from "../projects";
-import { egoHref, projectHref, projectsHref, todoHref, type Tab } from "../route";
+import { egoHref, isTab, projectHref, projectsHref, todoHref, type CoreTab, type Tab } from "../route";
 import BuildTab from "./BuildTab.vue";
 import CheckList from "./CheckList.vue";
 import InterfacesTab from "./InterfacesTab.vue";
 import RelatedUses from "./RelatedUses.vue";
 import OperationsTab from "./OperationsTab.vue";
+import PanelTab from "./PanelTab.vue";
 import StateMatrix from "./StateMatrix.vue";
 import DotIcon from "./DotIcon.vue";
 
 // RFC 0014: the lists the session already read, to resolve relations against.
-const props = defineProps<{ project: Project; projects?: readonly ProjectSummary[] | undefined; bricks?: readonly Brick[] | undefined }>();
+const props = defineProps<{ project: Project; projects?: readonly ProjectSummary[] | undefined; bricks?: readonly Brick[] | undefined; plugins?: readonly PluginView[] | undefined }>();
+
+/** RFC 0020 §6.4: the plugins' tabs the viewer reads, titled by `/me.plugins`. */
+const pluginTabs = computed(() =>
+  props.project.panels.flatMap((key) => {
+    const [id, tab] = key.split(".");
+    const p = props.plugins?.find((x) => x.id === id);
+    const title = p?.tabs.find((x) => x.id === tab)?.title;
+    return p === undefined || title === undefined || !isTab(key) ? [] : [{ key, title }];
+  }),
+);
 const t = messages.project;
 /** RFC 0018 §4.2: the team's contact, a link only when https. */
 const contact = computed(() => (props.project.contact == null ? undefined : contactOf(props.project.contact)));
@@ -49,7 +60,7 @@ function firstFlag(checks: readonly ProjectCheck[]): string | undefined {
   return c === undefined ? undefined : phraseOf(c).text;
 }
 
-type Cell = { tab: Tab; restricted: boolean; kind?: Kind; word: string; detail?: string | undefined };
+type Cell = { tab: Tab; label: string; restricted: boolean; kind?: Kind; word: string; detail?: string | undefined };
 
 /**
  * The state band (RFC 0013 phase 3): the five dimensions, always in the
@@ -58,16 +69,18 @@ type Cell = { tab: Tab; restricted: boolean; kind?: Kind; word: string; detail?:
  */
 const band = computed((): Cell[] => {
   const p = props.project;
-  const judged = (tab: Tab, checks: readonly ProjectCheck[], restricted = false): Cell => ({ tab, restricted, ...shown(markOf(checks)), detail: firstFlag(checks) });
-  const reserved = (tab: Tab): Cell => ({ tab, restricted: true, word: t.reservedWord, detail: t.reservedDetail });
+  const judged = (tab: CoreTab, checks: readonly ProjectCheck[], restricted = false): Cell => ({ tab, label: messages.tabs[tab], restricted, ...shown(markOf(checks)), detail: firstFlag(checks) });
+  const reserved = (tab: CoreTab): Cell => ({ tab, label: messages.tabs[tab], restricted: true, word: t.reservedWord, detail: t.reservedDetail });
   return [
     judged("code", codeChecks(p)),
     p.build ? judged("build", p.build.checks, true) : reserved("build"),
     judged("interfaces", interfaceChecks(p)),
     judged("deploiement", deployChecks(p)),
     p.operations
-      ? { tab: "exploitation", restricted: true, word: p.operations.links.length > 0 ? t.supervised : t.notJudged }
+      ? { tab: "exploitation", label: messages.tabs.exploitation, restricted: true, word: p.operations.links.length > 0 ? t.supervised : t.notJudged }
       : reserved("exploitation"),
+    // Read, so shown; a tab the viewer cannot read is not in `panels` (§6.4: 404, not « Réservé »).
+    ...pluginTabs.value.map((x): Cell => ({ tab: x.key, label: x.title, restricted: true, word: t.notJudged })),
   ];
 });
 
@@ -231,7 +244,7 @@ function kindLine(p: Project): string {
           :href="projectHref(project.namespace, project.name, c.tab)"
           @click="again(c.tab)"
         >
-          <span class="dim">{{ messages.tabs[c.tab] }}<template v-if="c.restricted"><DotIcon name="lock" /><span class="visually-hidden"> ({{ messages.tabs.restricted }})</span></template></span>
+          <span class="dim">{{ c.label }}<template v-if="c.restricted"><DotIcon name="lock" /><span class="visually-hidden"> ({{ messages.tabs.restricted }})</span></template></span>
           <StateMatrix
             v-if="c.kind"
             :kind="c.kind"
@@ -597,6 +610,22 @@ function kindLine(p: Project): string {
             :contact="project.contact"
             :runbook="project.runbook"
             :runbook-missing="runbookMissing(project)"
+          />
+        </section>
+
+        <section
+          v-for="x in pluginTabs"
+          :id="`sec-${x.key}`"
+          :key="x.key"
+          tabindex="-1"
+          :aria-labelledby="`panel-${x.key}-title`"
+        >
+          <PanelTab
+            :namespace="project.namespace"
+            :name="project.name"
+            :tab-key="x.key"
+            :title="x.title"
+            :checks="project.checks"
           />
         </section>
       </div>

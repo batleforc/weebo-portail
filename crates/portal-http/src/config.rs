@@ -2,6 +2,7 @@
 //! start: an incomplete `[auth]`, a session key under 64 bytes, a non-https
 //! public URL or issuer, an unknown key.
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
@@ -17,6 +18,10 @@ pub struct Config {
     pub catalog: Catalog,
     #[serde(default)]
     pub features: Features,
+    /// RFC 0020: `[plugins.<id>] enabled`, checked against the registry
+    /// by `routes::panels::enabled_plugins` at start.
+    #[serde(default)]
+    pub plugins: BTreeMap<String, crate::routes::panels::PluginOn>,
 }
 
 /// RFC 0009 §4.1: every feature is off by default.
