@@ -2,7 +2,7 @@
 
 | Field       | Value                                                        |
 | ----------- | ------------------------------------------------------------ |
-| Status      | Draft                                                         |
+| Status      | Draft (questions du §15 tranchées le 2026-12-04)              |
 | Short       | Plugins                                                       |
 | Settles     | Comment on ajoute au portail un onglet ou une page, une source de données, une offre de self-service ou un check, par un module du dépôt activé par configuration, sans retoucher à la main les huit à douze endroits qu'une fonctionnalité touche aujourd'hui |
 | Author      | Max Batleforc                                                 |
@@ -726,18 +726,22 @@ cœur tant que rien ne pousse à les migrer : leurs objets
 
 ## 15. Decisions and open questions
 
-| # | Question | Proposition |
+Toutes tranchées le 2026-12-04 par l'exploitant, comme proposé ; la
+décision 8, sans proposition dans la version initiale, est prise sur le
+constat de ce que weebo-si déploie.
+
+| # | Question | Décision (2026-12-04) |
 | --- | --- | --- |
 | 1 | Un crate par plugin ou un crate `plugins` avec un module par plugin ? | **Un crate, un module par plugin** : moins de `Cargo.toml`, un seul point de dépendance ; à revoir si un plugin tire une dépendance lourde |
 | 2 | Compiler sans les plugins éteints (Cargo features) ? | **Non** : une image, activation par configuration (§12 C) |
-| 3 | `CatalogPanel` neuf, ou étendre `CatalogOperations` ? | **Neuf** : `CatalogOperations` garde son contrat (RFC 0018, 0019) ; un panneau générique ne doit pas hériter de ses champs |
+| 3 | `CatalogPanel` neuf, ou étendre `CatalogOperations` ? | **Neuf** : `CatalogOperations` garde son contrat (RFC 0018, 0019) ; un panneau générique n'hérite pas de ses champs |
 | 4 | Migrer les fonctionnalités existantes d'un coup ? | **Non** : quand on les retouche, dans l'ordre du §13 ; Exploitation et Build restent cœur |
 | 5 | Composants Vue propres aux plugins autorisés dès le début ? | **Oui, en exception** : rendu par blocs par défaut, composant propre sans appel réseau, relu (§6.6) |
 | 6 | Métriques : `weebo_plugin_<id>_*` ou `weebo_catalog_*` ? | **`weebo_plugin_*`** : le préfixe dit d'où vient la série, et le jeu commun est le même pour tous |
 | 7 | Un plugin côté portail seul (sans opérateur) ? | **Oui pour les pages qui agrègent des données déjà lisibles** (comme Déploiements) ; **non** pour tout appel sortant du portail : le portail reste sans egress nouveau (RFC 0007) |
-| 8 | Premier plugin réel après les pilotes ? | À choisir : SonarQube (qualité), rapports Trivy de l'opérateur (sécurité des images), OpenCost (coût) |
-| 9 | `maxProperties` de `tabs` : 16 ? | Proposé 16 ; à ajuster si plus d'un plugin par team a besoin d'un réglage d'accès |
-| 10 | Le webhook de réveil (RFC 0019) ouvert aux sources de plugins ? | Oui si la source le déclare (`provides.sources[].webhook`) ; même authentification |
+| 8 | Premier plugin réel après les pilotes ? | **Kyverno, les `PolicyReport`** (`wgpolicyk8s.io`) : Kyverno est déjà déployé par weebo-si, ses rapports sont dans le cluster, par namespace. Le plugin `kyverno` lit les `PolicyReport` des namespaces de team (droit `list` seul, aucun egress, aucun secret), rattache chaque résultat à son composant par le label de l'objet, écrit un onglet « Conformité » (blocs `facts` et `table` : règle, objet, résultat) et un check `kyverno` (`todo` s'il y a un échec, `watch` s'il n'y a que des avertissements). SonarQube, Trivy et OpenCost ne sont pas déployés : ils attendront d'exister |
+| 9 | `maxProperties` de `tabs` : 16 ? | **16** ; à ajuster si plus d'un plugin par team a besoin d'un réglage d'accès |
+| 10 | Le webhook de réveil (RFC 0019) ouvert aux sources de plugins ? | **Oui si la source le déclare** (`provides.sources[].webhook`), même authentification |
 
 ---
 
@@ -748,7 +752,7 @@ cœur tant que rien ne pousse à les migrer : leurs objets
 | **0** | Crate `plugins`, manifeste et schéma, registre vide, `[plugins.*]` lu, chart générique (`.Files.Get`, RBAC, egress, TOML), CRD `CatalogPanel` (non utilisée), `tabs` et `Facet.source` ouverts, métriques communes ; test de rendu identique | non |
 | **1** | Checks et facettes par le registre ; pilotes `runbook` et `branch-protection` migrés, `[features.checks]` lu comme alias ; libellés depuis le manifeste | non (même rendu) |
 | **2** | Ports ouverts : `AlertSource` et `EolSource` par `kind` ; sources d'alertes du cœur inscrites dans la table ; règle « a un jeton » sortie du chart | non |
-| **3** | Onglets et pages : écrivain de `CatalogPanel`, `TabGrants` depuis le registre, route générique, `/me.plugins`, rendu par blocs, bande et navigation itérées ; **un plugin d'exemple réel** (décision 8) | oui |
+| **3** | Onglets et pages : écrivain de `CatalogPanel`, `TabGrants` depuis le registre, route générique, `/me.plugins`, rendu par blocs, bande et navigation itérées ; **le premier plugin réel, `kyverno`** (décision 8) | oui |
 | **4** | Offres : `OfferBehavior`, `forgejo-org` migré ; composant Vue propre (§6.6) si le plugin de la phase 3 en a besoin | non / oui |
 | **5** | `docs/plugins.md`, section générée de `docs/metriques.md`, retrait annoncé des alias `[features.*]` migrés | doc |
 
