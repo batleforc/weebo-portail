@@ -99,8 +99,11 @@ pub struct SourceDecl {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OfferDecl {
+    /// The rule's id: an offer names it `<plugin>.<id>` (`behavior`).
     pub id: String,
-    pub behavior: String,
+    /// The only kind of offer it applies to.
+    pub group: String,
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

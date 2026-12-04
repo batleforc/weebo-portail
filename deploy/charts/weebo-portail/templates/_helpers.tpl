@@ -177,6 +177,13 @@ manifest in plugins/ fails, enabled or not, as the operator would. */}}
 {{- range $id, $on := dict "branch-protection" .Values.operator.checks.branchProtection "runbook" .Values.operator.checks.runbook }}
 {{- if and $on (not (hasKey $plugins $id)) }}{{ $_ := set $plugins $id (dict "enabled" true) }}{{ end }}
 {{- end }}
+{{- /* RFC 0020 §6.7: an offer with server_set and no behavior is the
+deprecated alias of forgejo-org.owner, which turns the plugin on. */}}
+{{- if .Values.selfService.enabled }}
+{{- range (.Values.selfService.offers | default list) }}
+{{- if and .server_set (not .behavior) (not (hasKey $plugins "forgejo-org")) }}{{ $_ := set $plugins "forgejo-org" (dict "enabled" true) }}{{ end }}
+{{- end }}
+{{- end }}
 {{- range $id, $p := $plugins }}
 {{- $m := $.Files.Get (printf "plugins/%s.yaml" $id) }}
 {{- if not $m }}{{ fail (printf "plugins.%s: no such plugin in this chart" $id) }}{{ end }}

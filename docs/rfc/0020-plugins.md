@@ -753,7 +753,7 @@ constat de ce que weebo-si déploie.
 | **1** | Checks et facettes par le registre ; pilotes `runbook` et `branch-protection` migrés, `[features.checks]` lu comme alias ; libellés depuis le manifeste | non (même rendu) |
 | **2** | Ports ouverts : `AlertSource` et `EolSource` par `kind` ; sources d'alertes du cœur inscrites dans la table ; règle « a un jeton » sortie du chart | non |
 | **3** | Onglets et pages : écrivain de `CatalogPanel`, `TabGrants` depuis le registre, route générique, `/me.plugins`, rendu par blocs, bande et navigation itérées ; le premier plugin réel est reporté (décision 8 rouverte) | non (aucun plugin à onglet) |
-| **4** | Offres : `OfferBehavior`, `forgejo-org` migré ; composant Vue propre (§6.6) si le plugin de la phase 3 en a besoin | non / oui |
+| **4** | Offres : `OfferBehavior`, `forgejo-org` migré ; composant Vue propre (§6.6) si le plugin de la phase 3 en a besoin (aucun : reporté) | non |
 | **5** | `docs/plugins.md`, section générée de `docs/metriques.md`, retrait annoncé des alias `[features.*]` migrés | doc |
 
 Chaque phase est une PR, verte sur `task lint`, `task test`,
@@ -914,3 +914,28 @@ Phase 3 (branche `feat/rfc-0020-phase-3`, 2026-12-04) :
   ne peut pas être un onglet du cœur.
 - **Pas de pages de plugin** (`{ page: "plugin" }`) : aucun plugin n'en
   déclare ; elles viennent avec le premier.
+
+Phase 4 (branche `feat/rfc-0020-phase-4`, 2026-12-04) :
+
+- **`OfferBehavior` dit quoi poser, pas comment le lire.** Une règle rend
+  ses chemins et, pour chacun, une `ServerValue` d'une liste fermée
+  (`ForgejoUserRef` seule) ; le portail lit la valeur avec le jeton de la
+  personne, comme avant. Une règle n'apporte donc ni droit ni lecture
+  nouvelle au portail (T3), et le crate `plugins` ne dépend pas du
+  relais. `check()` (refus propre à l'offre) attend la première offre qui
+  en a besoin ; `forgejo-org` n'en a pas.
+- **Manifeste** : `provides.offers[]` vaut `{id, group, kind}` (au lieu de
+  `{id, behavior}`) : la règle ne s'applique qu'à ce `kind`. Une offre la
+  nomme par `behavior: <plugin>.<règle>` (nouveau champ de
+  `SelfServiceOffer`, vérifié par le §4.3 de la RFC 0010).
+- **`forgejo-org`** est un plugin `side: portal` (ni droit, ni egress,
+  ni clé), règle `owner`. **Alias** : une offre avec `server_set`, sans
+  `behavior`, sur `ForgejoOrganization` vaut `forgejo-org.owner`
+  (`behavior_of`, domaine) ; le chart active `forgejo-org` dès qu'une offre
+  a un `server_set` sans `behavior`. Rendu de `values-forges.yaml` :
+  `[plugins.forgejo-org]` s'ajoute à la configuration du portail, rien
+  d'autre.
+- **Fermée si la règle manque** : une offre dont la règle est éteinte,
+  d'un autre `kind` ou qui ne pose pas exactement son `server_set` est
+  `InvalidOffer` (test `an_organization_is_owned_by_the_developers_forgejo_user`).
+- **Pas de composant Vue propre** (§6.6) : aucun plugin n'en a besoin.

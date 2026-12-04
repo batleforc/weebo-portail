@@ -33,9 +33,10 @@ use catalog_api::self_service::{FieldType, SOURCE_SELF_SERVICE, reason};
 use catalog_api::{CatalogIndex, STALE_AFTER_RESYNCS, SelfServiceOffer};
 use catalog_domain::paths::{PathSpec, fed_by, step_values};
 use catalog_domain::self_service::{
-    Compiled, FieldError, OWNER_REF, build_object, check_offer, compile, dns_label, file_name,
+    Compiled, FieldError, behavior_of, build_object, check_offer, compile, dns_label, file_name,
     schema_errors, set_server, to_yaml,
 };
+use catalog_plugins::{OfferBehavior, ServerValue};
 use jiff::{SignedDuration, Timestamp};
 use kube::ResourceExt;
 use portal_auth::{ForgeAuthError, ForgejoOAuth, Viewer};
@@ -94,6 +95,44 @@ pub struct SelfService {
     validators: Mutex<HashMap<String, (String, Arc<Compiled>)>>,
     /// Phase 2, when `open_pull_requests` is on.
     forge: Option<ForgeSide>,
+    /// RFC 0020 §6.7: the offer rules of the enabled plugins.
+    rules: Vec<OfferRule>,
+}
+
+/// An offer rule of an enabled plugin (RFC 0020 §6.7).
+pub struct OfferRule {
+    /// `<plugin>.<rule>`, as an offer's `behavior` names it.
+    pub key: String,
+    /// The only kind of offer it applies to.
+    pub group: String,
+    pub kind: String,
+    pub behavior: &'static dyn OfferBehavior,
+}
+
+/// The offer rules of the plugins `[plugins.*]` turns on.
+pub fn offer_rules(
+    config: &BTreeMap<String, crate::routes::panels::PluginOn>,
+) -> Result<Vec<OfferRule>, String> {
+    let registry = catalog_plugins::PLUGINS;
+    let manifests = catalog_plugins::manifests(registry).map_err(|e| e.to_string())?;
+    let mut rules = Vec::new();
+    for (p, m) in registry.iter().zip(manifests) {
+        if !config.get(&m.id).is_some_and(|o| o.enabled) {
+            continue;
+        }
+        for o in &m.provides.offers {
+            let behavior = p
+                .offer_behavior(&o.id)
+                .ok_or_else(|| format!("plugins.{}: offer rule {} has no code", m.id, o.id))?;
+            rules.push(OfferRule {
+                key: format!("{}.{}", m.id, o.id),
+                group: o.group.clone(),
+                kind: o.kind.clone(),
+                behavior,
+            });
+        }
+    }
+    Ok(rules)
 }
 
 /// Phase 2: the OAuth2 client, the write client, their limits.
@@ -112,7 +151,15 @@ impl SelfService {
             limiter: RateLimiter::per_minute(RENDERS_PER_MINUTE),
             validators: Mutex::default(),
             forge: None,
+            rules: Vec::new(),
         }
+    }
+
+    /// The offer rules the portal applies (RFC 0020 §6.7).
+    #[must_use]
+    pub fn with_rules(mut self, rules: Vec<OfferRule>) -> Self {
+        self.rules = rules;
+        self
     }
 
     /// Phase 2 on: the pull request is opened under the person's identity.
@@ -296,15 +343,18 @@ fn fresh(index: Option<&CatalogIndex>, now: Timestamp) -> bool {
 
 /// The state of `offer` for `team`, as the portal judges it: the operator's
 /// row, unless the offer breaks §4.3 (threat T13), is not `Ready`, asks the
-/// server for a field it does not set (only `spec.ownerRef` of a
-/// `ForgejoOrganization`), or the pass is stale.
-fn state_of(o: &SelfServiceOffer, team: &str, fresh: bool) -> (bool, String) {
+/// server for a field no enabled rule sets (RFC 0020 §6.7), or the pass is
+/// stale.
+fn state_of(o: &SelfServiceOffer, team: &str, fresh: bool, rules: &[OfferRule]) -> (bool, String) {
     let ready = o
         .status
         .as_ref()
         .and_then(|s| s.conditions.iter().find(|c| c.type_ == catalog_api::READY))
         .is_some_and(|c| c.status == "True");
-    if check_offer(&o.spec).is_err() || !ready || !owner_only(&o.spec) || o.name_any() != o.spec.id
+    if check_offer(&o.spec).is_err()
+        || !ready
+        || rule_of(&o.spec, rules).is_err()
+        || o.name_any() != o.spec.id
     {
         return (false, reason::INVALID_OFFER.to_owned());
     }
@@ -320,12 +370,29 @@ fn state_of(o: &SelfServiceOffer, team: &str, fresh: bool) -> (bool, String) {
         )
 }
 
-/// `server_set` is empty, or `spec.ownerRef` on a `ForgejoOrganization`.
-fn owner_only(o: &catalog_api::self_service::SelfServiceOfferSpec) -> bool {
-    o.server_set.is_empty()
-        || (o.server_set == [OWNER_REF]
-            && o.kind.group == "forgejo.weebo.io"
-            && o.kind.kind == "ForgejoOrganization")
+/// The rule that sets the offer's `server_set`: none when it is empty;
+/// `Err` when it names a rule the portal does not enable, of another kind,
+/// or paths the rule does not set.
+fn rule_of<'a>(
+    o: &catalog_api::self_service::SelfServiceOfferSpec,
+    rules: &'a [OfferRule],
+) -> Result<Option<&'a OfferRule>, ()> {
+    let Some(key) = behavior_of(o) else {
+        return if o.server_set.is_empty() {
+            Ok(None)
+        } else {
+            Err(())
+        };
+    };
+    let rule = rules
+        .iter()
+        .find(|r| r.key == key && r.group == o.kind.group && r.kind == o.kind.kind)
+        .ok_or(())?;
+    let mut want: Vec<&str> = rule.behavior.server_set().iter().map(|(p, _)| *p).collect();
+    let mut got: Vec<&str> = o.server_set.iter().map(String::as_str).collect();
+    want.sort_unstable();
+    got.sort_unstable();
+    if want == got { Ok(Some(rule)) } else { Err(()) }
 }
 
 fn protected_of(offers: &[SelfServiceOffer], team: &str) -> Option<bool> {
@@ -344,6 +411,7 @@ fn path_state(
     offers: &[SelfServiceOffer],
     team: &str,
     fresh: bool,
+    rules: &[OfferRule],
 ) -> (bool, String, Option<String>) {
     if offers.iter().any(|o| o.spec.id == p.id) {
         return (false, "InvalidPath".to_owned(), None);
@@ -356,7 +424,7 @@ fn path_state(
             });
             return (false, "UnknownOffer".to_owned(), Some(step.offer.clone()));
         };
-        let (open, why) = state_of(o, team, fresh);
+        let (open, why) = state_of(o, team, fresh, rules);
         if !open {
             return (false, why, Some(step.offer.clone()));
         }
@@ -440,7 +508,7 @@ pub async fn list_offers(
             teams: teams
                 .iter()
                 .map(|t| {
-                    let (open, reason) = state_of(o, t, fresh);
+                    let (open, reason) = state_of(o, t, fresh, &ss.rules);
                     OfferTeamState {
                         team: t.clone(),
                         open,
@@ -477,7 +545,7 @@ pub async fn list_offers(
             teams: teams
                 .iter()
                 .map(|t| {
-                    let (open, reason, step) = path_state(p, &offers, t, fresh);
+                    let (open, reason, step) = path_state(p, &offers, t, fresh, &ss.rules);
                     PathTeamState {
                         team: t.clone(),
                         open,
@@ -973,7 +1041,12 @@ async fn render(
         .await
         .map_err(|e| from_api(ApiError::from_kube(&e)))?;
     let index = read_index(client, public_namespace).await;
-    let (open, why) = state_of(&offer, team, fresh(index.as_ref(), Timestamp::now()));
+    let (open, why) = state_of(
+        &offer,
+        team,
+        fresh(index.as_ref(), Timestamp::now()),
+        &ss.rules,
+    );
     if !open {
         return Err(refuse_with(
             StatusCode::CONFLICT,
@@ -991,7 +1064,10 @@ async fn render(
     }
     let (mut object, name) = build_object(spec, team, values)
         .map_err(|f| refuse_with(StatusCode::BAD_REQUEST, "invalid_field", None, f))?;
-    if !spec.server_set.is_empty() {
+    // RFC 0020 §6.7: what the offer's rule sets, read with the person's token.
+    let rule = rule_of(spec, &ss.rules).ok().flatten();
+    for (path, value) in rule.map_or(&[][..], |r| r.behavior.server_set()) {
+        let ServerValue::ForgejoUserRef = value;
         // Decision 11: the organization is the developer's, through their
         // ForgejoUser of the team; none readable, no request.
         let owner = match login {
@@ -1007,7 +1083,7 @@ async fn render(
         let Some(owner) = owner else {
             return Err(refuse(StatusCode::CONFLICT, "no_forgejo_user"));
         };
-        set_server(&mut object, OWNER_REF, serde_json::json!({ "name": owner }));
+        set_server(&mut object, path, serde_json::json!({ "name": owner }));
     }
     let status = offer.status.as_ref();
     let closed = || {

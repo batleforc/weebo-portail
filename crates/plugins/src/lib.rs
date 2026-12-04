@@ -11,6 +11,7 @@
 use std::collections::BTreeSet;
 
 mod branch_protection;
+mod forgejo_org;
 mod manifest;
 mod runbook;
 
@@ -78,7 +79,11 @@ pub fn kinds(port: Port, enabled: &[Enabled]) -> Result<Vec<Kind>, PluginError> 
 }
 
 /// Every plugin of the repository, one line each.
-pub static PLUGINS: &[&dyn Plugin] = &[&runbook::Runbook, &branch_protection::BranchProtection];
+pub static PLUGINS: &[&dyn Plugin] = &[
+    &runbook::Runbook,
+    &branch_protection::BranchProtection,
+    &forgejo_org::ForgejoOrg,
+];
 
 /// A plugin of this repository (RFC 0020 §6.2).
 pub trait Plugin: Send + Sync + 'static {
@@ -89,6 +94,31 @@ pub trait Plugin: Send + Sync + 'static {
     /// `config` schema, `enabled` removed) and prepares the state. An error
     /// stops the start, with the id.
     fn start(&self, config: &toml::Table) -> Result<Box<dyn Running>, PluginError>;
+
+    /// The offer rule `rule` its manifest declares (`provides.offers`,
+    /// §6.7); `None`: not one of its rules.
+    fn offer_behavior(&self, rule: &str) -> Option<&'static dyn OfferBehavior> {
+        let _ = rule;
+        None
+    }
+}
+
+/// What the portal sets in an offer's object, never the form (§6.7). A
+/// closed list: the portal reads each one with the person's token, and a
+/// rule never gives it a right of its own (T3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerValue {
+    /// `{name: <login>}`: the viewer's `ForgejoUser` in the team namespace
+    /// (RFC 0010 decision 11); none readable, the offer refuses.
+    ForgejoUserRef,
+}
+
+/// An offer rule (RFC 0020 §6.7), named `<plugin>.<rule>` by an offer's
+/// `behavior`.
+pub trait OfferBehavior: Send + Sync {
+    /// The paths the server sets, each from what: exactly the offer's
+    /// `server_set`.
+    fn server_set(&self) -> &'static [(&'static str, ServerValue)];
 }
 
 pub use catalog_application::plugins::{ComponentFacts, PluginChecks, Running};

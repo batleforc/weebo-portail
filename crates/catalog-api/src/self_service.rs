@@ -60,6 +60,12 @@ pub struct SelfServiceOfferSpec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = 8))]
     pub server_set: Vec<String>,
+    /// RFC 0020 §6.7: the offer rule that sets `server_set`,
+    /// `<plugin>.<rule>` (`forgejo-org.owner`). Absent with a `server_set`:
+    /// the deprecated alias of `forgejo-org.owner` on a `ForgejoOrganization`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 94))]
+    pub behavior: Option<String>,
     /// The `*NamespacePolicy` kind of the target operator, evaluated with
     /// empty references (RFC 0010 §6.1); absent: none.
     #[serde(default, skip_serializing_if = "Option::is_none")]

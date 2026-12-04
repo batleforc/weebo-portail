@@ -195,3 +195,15 @@ fn the_rendered_plugins_reach_the_portal() {
     assert_eq!(plugins[0].id, "runbook");
     assert!(parse(&portal_toml(&[])).unwrap().plugins.is_empty());
 }
+
+/// RFC 0020 §6.7: the organization offer (`server_set`, no `behavior`)
+/// turns `forgejo-org` on in the portal, whose rule sets `spec.ownerRef`.
+#[test]
+fn an_owner_offer_turns_forgejo_org_on() {
+    let files = ["tests/values-forges.yaml"];
+    let config = parse(&portal_toml_of(&render_with(&files, &[]).unwrap())).unwrap();
+    let rules = portal_http::routes::self_service::offer_rules(&config.plugins).unwrap();
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].key, "forgejo-org.owner");
+    assert_eq!(rules[0].kind, "ForgejoOrganization");
+}

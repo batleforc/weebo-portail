@@ -277,6 +277,13 @@ struct World {
 }
 
 async fn world(beat: i64, on: bool) -> World {
+    world_with(beat, on.then(self_service)).await
+}
+
+async fn world_with(
+    beat: i64,
+    ss: Option<portal_http::routes::self_service::SelfService>,
+) -> World {
     let seen_max: Seen = Arc::new(Mutex::new(Vec::new()));
     let seen_mobile: Seen = Arc::new(Mutex::new(Vec::new()));
     let mut clients = TestClients::default();
@@ -288,7 +295,7 @@ async fn world(beat: i64, on: bool) -> World {
         apiserver(&["mobile"], beat, seen_mobile.clone()),
     );
     let portal = portal_edit(FakeIssuer::start().await, clients, |s| {
-        s.self_service = on.then(|| Arc::new(self_service()));
+        s.self_service = ss.map(Arc::new);
     })
     .await;
     let max = portal.login(MAX, &["labsso:weebo_user"]).await;
@@ -679,6 +686,12 @@ async fn an_organization_is_owned_by_the_developers_forgejo_user() {
         (code, out["error"].as_str()),
         (409, Some("no_forgejo_user"))
     );
+
+    // RFC 0020 §6.7: `forgejo-org` off, no rule sets the owner: closed,
+    // and nothing is read for it.
+    let off = world_with(1, Some(self_service().with_rules(Vec::new()))).await;
+    let (code, out) = off.render(&off.max, ask("weebo", "weebo-sdk")).await;
+    assert_eq!((code, out["reason"].as_str()), (409, Some("InvalidOffer")));
 }
 
 /// RFC 0011 §6.P.1, §6.P.2 and T1, T3: a repository is rendered private,

@@ -218,3 +218,20 @@ fn the_chart_has_the_core_kinds() {
     .unwrap_or_default();
     assert_eq!(copy, CORE_KINDS, "run task recu");
 }
+
+/// RFC 0020 §6.7: each offer rule a manifest declares has its code, and
+/// sets paths under `spec.` only.
+#[test]
+fn declared_offer_rules_exist() {
+    for p in PLUGINS {
+        let m = Manifest::parse(p.manifest_yaml()).unwrap();
+        for o in &m.provides.offers {
+            let rule = p.offer_behavior(&o.id);
+            assert!(rule.is_some(), "{}.{}: no code", m.id, o.id);
+            for (path, _) in rule.map_or(&[][..], |r| r.server_set()) {
+                assert!(path.starts_with("spec."), "{}.{}: {path}", m.id, o.id);
+            }
+        }
+        assert!(p.offer_behavior("nope").is_none());
+    }
+}

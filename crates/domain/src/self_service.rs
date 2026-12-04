@@ -119,6 +119,17 @@ pub fn check_offer(o: &SelfServiceOfferSpec) -> Result<(), String> {
             o.id
         ));
     }
+    if let Some(b) = &o.behavior {
+        let ok = b
+            .split_once('.')
+            .is_some_and(|(p, r)| dns_label(p) && p.len() <= 30 && dns_label(r));
+        if !ok {
+            return Err(format!(
+                "offer {}: behavior {b:?} is not <plugin>.<rule>",
+                o.id
+            ));
+        }
+    }
     for s in &o.server_set {
         if !under(s, "spec") || s == "spec" || steps(s).is_none() {
             return Err(format!(
@@ -405,6 +416,20 @@ pub fn build_object(
 /// The only `server_set` path the portal knows how to set (RFC 0010 §4.2):
 /// the developer's `ForgejoUser` of the team.
 pub const OWNER_REF: &str = "spec.ownerRef";
+
+/// RFC 0020 §6.7: the rule of an offer, `<plugin>.<rule>`; an offer with
+/// a `server_set` and no `behavior` is the deprecated alias of
+/// `forgejo-org.owner` when it is that offer (RFC 0010 decision 11).
+/// `None`: no rule (then `server_set` must be empty).
+pub fn behavior_of(o: &SelfServiceOfferSpec) -> Option<&str> {
+    if let Some(b) = &o.behavior {
+        return Some(b);
+    }
+    let alias = o.server_set == [OWNER_REF]
+        && o.kind.group == "forgejo.weebo.io"
+        && o.kind.kind == "ForgejoOrganization";
+    alias.then_some("forgejo-org.owner")
+}
 
 /// Sets a `server_set` path of a built object: the server's value, never
 /// a form's.

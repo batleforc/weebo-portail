@@ -92,6 +92,10 @@ fn section_4_3_refuses_each_row() {
             Box::new(|o| o.server_set = vec!["spec.locations".into()]),
         ),
         (
+            "behavior",
+            Box::new(|o| o.behavior = Some("forgejo-org".into())),
+        ),
+        (
             "names star",
             Box::new(|o| o.fields[0].names = vec!["*".into()]),
         ),
@@ -475,4 +479,19 @@ fn branch_protection_has_three_answers() {
         (CheckValue::Unknown, "NoAnswer")
     );
     assert_eq!(BranchProtection.tab(), Tab::Code);
+}
+
+/// RFC 0020 §6.7: an offer names its rule; the organization offer without
+/// one is the alias of `forgejo-org.owner`, nothing else is.
+#[test]
+fn the_rule_of_an_offer_or_its_alias() {
+    let mut o = component();
+    assert_eq!(behavior_of(&o), None);
+    o.server_set = vec![OWNER_REF.into()];
+    assert_eq!(behavior_of(&o), None);
+    o.kind.group = "forgejo.weebo.io".into();
+    o.kind.kind = "ForgejoOrganization".into();
+    assert_eq!(behavior_of(&o), Some("forgejo-org.owner"));
+    o.behavior = Some("other.rule".into());
+    assert_eq!(behavior_of(&o), Some("other.rule"));
 }

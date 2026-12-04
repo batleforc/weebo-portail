@@ -39,6 +39,12 @@
               "spec": {
                 "description": "One offer (RFC 0010 §4.1). Field names follow the chart's\n`selfService.offers` as the RFC writes them (`server_set`, `same_as`):\none shape from the values to this object, no conversion.",
                 "properties": {
+                  "behavior": {
+                    "description": "RFC 0020 §6.7: the offer rule that sets `server_set`,\n`<plugin>.<rule>` (`forgejo-org.owner`). Absent with a `server_set`:\nthe deprecated alias of `forgejo-org.owner` on a `ForgejoOrganization`.",
+                    "maxLength": 94,
+                    "nullable": true,
+                    "type": "string"
+                  },
                   "fields": {
                     "items": {
                       "description": "One field of the form (RFC 0010 §4.1, §7.3).",

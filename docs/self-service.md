@@ -315,8 +315,13 @@ rend un `ForgejoOrganization` dans `team-<team>` :
   de la session (casse ignorée), lu avec le jeton de la personne. Aucun →
   409 `no_forgejo_user`, « Vous n'avez pas de compte Forgejo déclaré dans
   weebo : demandez à un admin de la team. » ;
-- `server_set` n'est accepté que pour `spec.ownerRef` d'un
-  `ForgejoOrganization` ; toute autre offre qui en a reste `InvalidOffer`.
+- `server_set` n'est accepté que si une **règle d'offre** d'un plugin activé
+  le pose (RFC 0020 §6.7) : l'offre la nomme par `behavior:
+  <plugin>.<règle>`. La seule règle est `forgejo-org.owner` (`spec.ownerRef`
+  d'un `ForgejoOrganization`) ; une offre d'organisation avec `server_set`
+  et sans `behavior` en est l'alias, et le chart active alors le plugin
+  `forgejo-org` pour le portail. Une règle d'un autre `kind`, éteinte, ou
+  qui ne pose pas exactement ces chemins ferme l'offre `InvalidOffer`.
 
 Le dernier filet est l'opérateur Forgejo (weebo-forgejo, après la version du
 kit qui suit v0.33.0) : `allowedOrganizations` accepte les motifs (`a-*`),
@@ -463,7 +468,8 @@ nom seulement.
 - **Onglet** affiché quand la feature est allumée, même sans offre (la page
   le dit) : savoir s'il existe une offre coûterait une lecture à chaque page.
 - **`server_set`** : seul `spec.ownerRef` d'un `ForgejoOrganization` est posé
-  par le portail ; toute autre valeur ferme l'offre `InvalidOffer`.
+  par le portail, par la règle `forgejo-org.owner` depuis la RFC 0020 ;
+  toute autre valeur ferme l'offre `InvalidOffer`.
 - **Métriques** : à l'origine des champs de journal seulement ; depuis, la
   jauge des offres et le compteur des demandes existent
   (`docs/metriques.md`).

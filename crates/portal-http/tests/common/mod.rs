@@ -157,6 +157,17 @@ pub fn self_service() -> portal_http::routes::self_service::SelfService {
         },
         "https://portal.weebo.poc",
     )
+    .with_rules(forgejo_org())
+}
+
+/// RFC 0020 §6.7: `[plugins.forgejo-org]` on, as the chart renders it with
+/// an organization offer.
+pub fn forgejo_org() -> Vec<portal_http::routes::self_service::OfferRule> {
+    let on = std::collections::BTreeMap::from([(
+        "forgejo-org".to_owned(),
+        toml::from_str("enabled = true").unwrap(),
+    )]);
+    portal_http::routes::self_service::offer_rules(&on).unwrap()
 }
 
 /// Phase 2 on, against `forge_url` (the fake Forgejo), the OAuth2 client's
@@ -196,6 +207,7 @@ pub fn self_service_phase2(
         "https://portal.weebo.poc",
     )
     .with_forge(oauth)
+    .with_rules(forgejo_org())
 }
 
 /// The portal with every feature off, then `edit` applied to its state.

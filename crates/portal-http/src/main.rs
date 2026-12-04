@@ -147,7 +147,9 @@ async fn run(config_path: &str) -> Result<(), String> {
                 open_pull_requests = oauth.is_some(),
                 "self_service enabled, offers read from the SelfServiceOffers"
             );
-            let ss = portal_http::routes::self_service::SelfService::new(s, &public_url);
+            let rules = portal_http::routes::self_service::offer_rules(&config.plugins)?;
+            let ss = portal_http::routes::self_service::SelfService::new(s, &public_url)
+                .with_rules(rules);
             Some(Arc::new(match oauth {
                 Some(o) => ss.with_forge(o),
                 None => ss,

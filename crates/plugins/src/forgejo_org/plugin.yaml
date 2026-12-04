@@ -1,0 +1,12 @@
+# RFC 0010 decision 11, migrated by RFC 0020 phase 4: an offer of a
+# ForgejoOrganization is owned by the developer, through their ForgejoUser
+# of the team, set by the portal and never by the form. Portal side only:
+# no right, no egress, no key; the read is the person's own.
+id: forgejo-org
+title: Organisation Forgejo
+side: portal
+provides:
+  offers:
+    - id: owner
+      group: forgejo.weebo.io
+      kind: ForgejoOrganization
