@@ -195,6 +195,10 @@ a:hover { color: var(--ink); }
 /* Four channels (DESIGN.md): ink, crimson name, crimson edge, raised fill. */
 a[aria-current] { color: var(--ink); background: var(--ground-raised); border-left-color: var(--accent); }
 a[aria-current] .n { color: var(--accent); }
+/* Stays on screen while the page scrolls; scrolls itself when taller than the window. */
+@media (min-width: 901px) {
+  .bay { position: sticky; top: 0; max-height: 100vh; overflow-y: auto; }
+}
 @media (max-width: 900px) {
   .bay { display: flex; align-items: baseline; overflow-x: auto; border-right: 0; border-bottom: 1px dashed var(--rule-soft); padding-block: 4px 0; }
   .bay ul { display: flex; }
