@@ -236,7 +236,8 @@ export function project(namespace: string, name: string): Project | undefined {
       { forge: "forgejo", slug: `batleforc-org/${name}`, url: `https://git.weebo.poc/batleforc-org/${name}`, confirmed: true, defaultBranch: "main", head: "3f9c2a1", visibility: "public" },
       { forge: "github", slug: `batleforc/${name}`, url: `https://github.com/batleforc/${name}`, confirmed: true, defaultBranch: "main", head: "1b0e9d4", mirrorOf: null, behind: "forgejo", visibility: "public" },
     ],
-    // RFC 0017 §4.5: behind with its compare link, up to date, pinned on a tag, not comparable, unknown.
+    // RFC 0017 §4.5: behind with its compare link, up to date, pinned on a tag, not comparable, unknown;
+    // phase 2: a chart one version behind, an image running several versions.
     deployments: [
       {
         name, source: "argocd", sync: "OutOfSync", health: "Degraded", link: `https://argo.weebo.poc/applications/argocd/${name}`,
@@ -254,14 +255,26 @@ export function project(namespace: string, name: string): Project | undefined {
         trackedRef: "v2.1.0", pinned: true, compareUrl: `https://git.weebo.poc/batleforc-org/${name}/compare/3f2a9c1d5e6f70819a2b3c4d5e6f708192a3b4c5...main`,
       },
       {
+        name: "weebo-portail", source: "argocd", sync: "Synced", health: "Healthy", link: null,
+        revision: null, deployedAt: "2026-11-30T19:40:00Z", via: "chart", state: "behind", stateReason: null,
+        trackedRef: "main", pinned: false, compareUrl: `https://git.weebo.poc/batleforc-org/${name}/compare/v0.6.0...main`,
+        deployed: { tag: "v0.6.0", commit: "1e313a5f0c9b8a7d6e5f4a3b2c1d0e9f8a7b6c5d" }, newerTags: ["v0.7.0"],
+      },
+      {
+        name: "api", source: "argocd", sync: "OutOfSync", health: "Healthy", link: null,
+        revision: null, deployedAt: "2026-12-01T10:15:00Z", via: "image", state: "upToDate", stateReason: null,
+        trackedRef: "main", pinned: false, compareUrl: null,
+        deployed: { tag: "v1.4.0", commit: "dc14ccc0a1b2c3d4e5f60718293a4b5c6d7e8f90" }, mixed: true,
+      },
+      {
         name: "weebo-notify", source: "argocd", sync: "Synced", health: "Healthy", link: null,
         revision: null, deployedAt: "2026-12-01T08:00:00Z", via: null, state: "notComparable", stateReason: "noProjectSource",
         trackedRef: null, pinned: false, compareUrl: null,
       },
       {
         name: "worker", source: "argocd", sync: "Synced", health: "Healthy", link: null,
-        revision: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", deployedAt: "2026-12-01T09:30:00Z", via: "commit", state: "unknown", stateReason: null,
-        trackedRef: "main", pinned: false, compareUrl: null,
+        revision: null, deployedAt: "2026-12-01T09:30:00Z", via: "image", state: "unknown", stateReason: null,
+        trackedRef: "main", pinned: false, compareUrl: null, deployed: { tag: "v2.0.1", commit: null },
       },
     ],
     facetsOmitted: { total: 2, upToDate: 2 },

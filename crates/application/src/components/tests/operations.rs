@@ -144,6 +144,7 @@ async fn a_brick_has_neither_namespace_nor_team() {
         health: None,
         sources: Vec::new(),
         deployed_at: None,
+        images: Vec::new(),
     }];
     let settings = links(&[
         (

@@ -16,6 +16,8 @@
 //! | `batleforc-org/WeeboDevImage` tree (RFC 0014 phase 3) | 2 pages at `a1b2c3…` (`total_count` 1001): `mise.lock`, `ui/package.json`, a link, a folder |
 //! | `x/huge` tree | a page that never ends (`total_count` 10⁶): past 5 pages |
 //! | `x/denied/…` | 403 (a statuses read refused) |
+//! | `batleforc-org/WeeboDevImage` tags (RFC 0017 phase 2) | [`tags`] of `v0.7.0`…`v0.1.0` and a hostile name (ETag, then 304) |
+//! | `x/full` tags | 50 tags (Forgejo's page bound) · `x/big` tags past 2 MiB |
 //! | anything else | 404 |
 #![expect(
     clippy::unwrap_used,
@@ -57,6 +59,34 @@ fn tree_page(page: &str) -> String {
 
 /// The head commit of `branch.json`.
 pub const HEAD: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+
+/// RFC 0017 phase 2: a Forgejo list of tags (its own fields), `names` in
+/// order, each on the commit `c<i>` padded to 40 hex digits.
+pub fn tags(names: &[&str]) -> String {
+    let items: Vec<String> = names
+        .iter()
+        .enumerate()
+        .map(|(i, n)| {
+            let sha = format!("{i:0>40x}");
+            format!(
+                r#"{{"name":"{n}","message":"","id":"{sha}","commit":{{"url":"https://git.weebo.poc/api/v1/repos/batleforc-org/WeeboDevImage/git/commits/{sha}","sha":"{sha}","created":"2026-11-30T19:00:00Z"}},"zipball_url":"https://git.weebo.poc/batleforc-org/WeeboDevImage/archive/{n}.zip","tarball_url":"https://git.weebo.poc/batleforc-org/WeeboDevImage/archive/{n}.tar.gz"}}"#
+            )
+        })
+        .collect();
+    format!("[{}]", items.join(","))
+}
+
+/// The tags of `batleforc-org/WeeboDevImage`, newest first.
+pub const TAGS: [&str; 8] = [
+    "v0.7.0",
+    "v0.6.0",
+    "v0.5.0",
+    "v0.4.0",
+    "v0.3.0",
+    "%2e%2e%2fother",
+    "v0.2.0",
+    "v0.1.0",
+];
 
 /// The recorded forge, and what it was asked.
 #[derive(Clone)]
@@ -119,7 +149,36 @@ async fn recorded(State(forge): State<RecordedForgejo>, req: Request) -> Respons
     let etag_hit = headers
         .get(header::IF_NONE_MATCH)
         .is_some_and(|v| v == "\"r1\"");
+    let tags_hit = headers
+        .get(header::IF_NONE_MATCH)
+        .is_some_and(|v| v == "\"t1\"");
     match path.as_str() {
+        "batleforc-org/WeeboDevImage/tags" if tags_hit => StatusCode::NOT_MODIFIED.into_response(),
+        "batleforc-org/WeeboDevImage/tags" => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "application/json"),
+                (header::ETAG, "\"t1\""),
+            ],
+            tags(&TAGS),
+        )
+            .into_response(),
+        "x/full/tags" => {
+            let names: Vec<String> = (0..50).rev().map(|i| format!("v1.{i}.0")).collect();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "application/json")],
+                tags(&names),
+            )
+                .into_response()
+        }
+        "x/big/tags" => (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "application/json")],
+            format!("[{}]", " ".repeat(2 * 1024 * 1024)),
+        )
+            .into_response(),
         "batleforc-org/WeeboDevImage" if etag_hit => StatusCode::NOT_MODIFIED.into_response(),
         "batleforc-org/WeeboDevImage"
         | "weebo-si-operator/weebo-forgejo"

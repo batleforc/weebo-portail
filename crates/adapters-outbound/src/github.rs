@@ -34,7 +34,7 @@ use std::sync::Mutex;
 
 use base64::Engine as _;
 use catalog_application::components::{
-    BranchHead, FileRead, Forge, ForgeFailure, TreeAnswer, TreeRead,
+    BranchHead, FileRead, Forge, ForgeFailure, TagPage, TreeAnswer, TreeRead,
 };
 use catalog_domain::build::{self, StatusBody};
 use catalog_domain::component::RepoMeta;
@@ -460,6 +460,16 @@ impl Forge for GithubForge {
             commit: b.commit.sha.chars().take(64).collect(),
             protected: b.protected,
         })
+    }
+
+    /// `GET …/tags?per_page=100` (RFC 0017 §6.2), newest first.
+    async fn tags(&self, slug: &Slug) -> Result<TagPage, ForgeFailure> {
+        let auth = self.token(slug).await?;
+        let mut url = self.url(&Self::repo_path(slug, "/tags"))?;
+        url.query_pairs_mut().append_pair("per_page", "100");
+        self.client
+            .tags(url, Self::headers(auth, "application/vnd.github+json"), 100)
+            .await
     }
 }
 

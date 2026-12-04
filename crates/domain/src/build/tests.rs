@@ -392,6 +392,7 @@ fn app(labels: &[(&str, &str)], repo: &str, project: &str) -> ApplicationView {
         health: None,
         sources: Vec::new(),
         deployed_at: None,
+        images: Vec::new(),
     }
 }
 

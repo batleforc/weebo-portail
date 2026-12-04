@@ -50,6 +50,8 @@ pub struct ApplicationView {
     pub sources: Vec<AppSource>,
     /// `deployedAt` of the last `status.history[]` element.
     pub deployed_at: Option<String>,
+    /// `status.summary.images` (16 read, 256 characters each): path 2.
+    pub images: Vec<String>,
 }
 
 /// One source of an Application and its revisions, each a commit
@@ -63,6 +65,12 @@ pub struct AppSource {
     pub deployed: Option<String>,
     /// Its `status.sync.revision(s)`: the revision compared (RFC 0017 §4.2).
     pub synced: Option<String>,
+    /// A Helm source: its chart name (`chart`, or the last segment of an
+    /// `oci://` `repoURL` without one), path 2.
+    pub chart: Option<String>,
+    /// Its `targetRevision` in the last `status.history[]`: the chart
+    /// version actually deployed, not the one `spec` asks (§6.P.0).
+    pub chart_version: Option<String>,
 }
 
 /// A full commit id: 40 (SHA-1) or 64 (SHA-256) lower-case hex digits.
@@ -233,6 +241,7 @@ mod tests {
             health: Some("Healthy".into()),
             sources: Vec::new(),
             deployed_at: None,
+            images: Vec::new(),
         }
     }
 
@@ -263,6 +272,7 @@ mod tests {
                 target_revision: "develop".into(),
                 deployed: Some(commit.clone()),
                 synced: None,
+                ..Default::default()
             }];
             let spec = brick(&a, &settings()).spec;
             assert_eq!(spec.deployed_from.as_deref(), want, "{url}");

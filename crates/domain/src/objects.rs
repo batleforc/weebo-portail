@@ -134,6 +134,9 @@ pub fn object_facets(
             tracked_ref: None,
             pinned: false,
             compare_url: None,
+            deployed: None,
+            newer_tags: Vec::new(),
+            mixed: false,
         });
     }
     found.into_values().take(MAX_FACETS).collect()
@@ -306,6 +309,9 @@ mod tests {
             tracked_ref: None,
             pinned: false,
             compare_url: None,
+            deployed: None,
+            newer_tags: Vec::new(),
+            mixed: false,
         };
         let c = objects_check(&[facet("a", READY)]).unwrap();
         assert_eq!((c.value, c.reason.as_str()), (CheckValue::Ok, READY));

@@ -8,7 +8,8 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use catalog_application::components::ForgeFailure;
+use catalog_application::components::{ForgeFailure, TagPage};
+use catalog_domain::slug::tag_ok;
 use catalog_domain::technologies::tree::TreeEntry;
 use reqwest::header::{ETAG, HeaderMap, HeaderValue, IF_NONE_MATCH, LINK, RETRY_AFTER};
 use reqwest::{RequestBuilder, StatusCode, Url};
@@ -27,6 +28,44 @@ const MAX_KEPT: usize = 16 * 1024;
 /// Largest tree answer read (RFC 0014 §6.2, §18): above GitHub's own 7 MB,
 /// so its `truncated` decides there; a 20 971-entry tree weighs 5.7 MB.
 pub(crate) const MAX_TREE: usize = 8 * 1024 * 1024;
+
+/// Largest list of tags read (RFC 0017 §4.3): GitLab joins each tag's
+/// message and release. Larger: read as a full page without the tag.
+pub(crate) const MAX_TAGS: usize = 2 * 1024 * 1024;
+
+/// What a body becomes before it is kept for a `304` (the list of tags:
+/// 35 KiB at GitHub, past [`MAX_KEPT`], kept reduced).
+type Reduce<'a> = &'a (dyn Fn(Vec<u8>) -> Result<Vec<u8>, ForgeFailure> + Sync);
+
+/// One tag as the three forges list it: GitHub and Forgejo say
+/// `commit.sha`, GitLab `commit.id`; everything else is ignored.
+#[derive(Deserialize)]
+struct TagItem {
+    name: String,
+    #[serde(default)]
+    commit: Option<TagCommit>,
+}
+
+#[derive(Deserialize)]
+struct TagCommit {
+    #[serde(alias = "id")]
+    sha: String,
+}
+
+/// A page of tags reduced to `(full, [(tag, commit)])`: only names
+/// `tag_ok` (T9), commits cut at 64; `full` when the page held `per_page`.
+fn reduce_tags(raw: &[u8], per_page: usize) -> Result<Vec<u8>, ForgeFailure> {
+    let items: Vec<TagItem> = serde_json::from_slice(raw)
+        .map_err(|_| ForgeFailure::Unreachable("unexpected answer".into()))?;
+    let full = items.len() >= per_page;
+    let tags: Vec<(String, String)> = items
+        .into_iter()
+        .filter(|t| tag_ok(&t.name))
+        .filter_map(|t| Some((t.name, t.commit?.sha.chars().take(64).collect())))
+        .collect();
+    serde_json::to_vec(&(full, tags))
+        .map_err(|_| ForgeFailure::Unreachable("unexpected answer".into()))
+}
 
 fn sha(v: &str) -> bool {
     v.len() == 40 && v.bytes().all(|b| b.is_ascii_hexdigit())
@@ -205,7 +244,7 @@ impl ReadHttp {
         etag_key: Option<&str>,
         limit: usize,
     ) -> Result<Body, ForgeFailure> {
-        self.fetch_linked(req, etag_key, limit)
+        self.fetch_linked(req, etag_key, limit, None)
             .await
             .map(|(b, _)| b)
     }
@@ -218,7 +257,7 @@ impl ReadHttp {
         headers: HeaderMap,
         limit: usize,
     ) -> Result<(Body, Option<String>), ForgeFailure> {
-        self.fetch_linked(self.http.get(url).headers(headers), None, limit)
+        self.fetch_linked(self.http.get(url).headers(headers), None, limit, None)
             .await
     }
 
@@ -227,6 +266,7 @@ impl ReadHttp {
         mut req: RequestBuilder,
         etag_key: Option<&str>,
         limit: usize,
+        reduce: Option<Reduce<'_>>,
     ) -> Result<(Body, Option<String>), ForgeFailure> {
         let cached = etag_key.and_then(|k| self.etags.lock().ok().and_then(|m| m.get(k).cloned()));
         if let Some((etag, _)) = &cached {
@@ -272,6 +312,9 @@ impl ReadHttp {
             }
             body.extend_from_slice(&chunk);
         }
+        if let Some(reduce) = reduce {
+            body = reduce(body)?;
+        }
         if body.len() <= MAX_KEPT
             && let (Some(key), Some(etag), Ok(mut m)) = (etag_key, etag, self.etags.lock())
         {
@@ -293,6 +336,41 @@ impl ReadHttp {
         let key = (!pinned(&url)).then(|| url.as_str().to_owned());
         self.fetch(self.http.get(url).headers(headers), key.as_deref(), limit)
             .await
+    }
+
+    /// The first page of tags at `url` (RFC 0017 §6.2), conditional: the
+    /// reduced list is kept with its ETag, so a `304` serves it (T6). A
+    /// list past 2 MiB is a full page without any tag (§4.3); a `403` that
+    /// is not a quota is `Forbidden` (`TagsForbidden`).
+    pub(crate) async fn tags(
+        &self,
+        url: Url,
+        headers: HeaderMap,
+        per_page: usize,
+    ) -> Result<TagPage, ForgeFailure> {
+        let key = url.as_str().to_owned();
+        let reduce = move |raw: Vec<u8>| reduce_tags(&raw, per_page);
+        let (body, _) = self
+            .fetch_linked(
+                self.http.get(url).headers(headers),
+                Some(&key),
+                MAX_TAGS,
+                Some(&reduce),
+            )
+            .await
+            .map_err(forbidden)?;
+        match body {
+            Body::Ok(b) => {
+                let (full, tags): (bool, Vec<(String, String)>) = serde_json::from_slice(&b)
+                    .map_err(|_| ForgeFailure::Unreachable("unexpected answer".into()))?;
+                Ok(TagPage { tags, full })
+            }
+            Body::TooLarge => Ok(TagPage {
+                tags: Vec::new(),
+                full: true,
+            }),
+            Body::NotFound => Err(ForgeFailure::Unreachable("HTTP 404".into())),
+        }
     }
 
     /// A `GET` of JSON: a `404` on a repository or a branch is the forge's

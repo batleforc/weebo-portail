@@ -4,14 +4,16 @@
 //!
 //! RFC 0017 phase 1: what each Application runs (the commit of its last
 //! deployment), whether it is the head it follows, the compare link, and
-//! the choice of the 32 facets kept.
+//! the choice of the 32 facets kept. Phase 2: otherwise, the tag of an
+//! image or of the chart of the project, found among its repository's tags.
 
 use catalog_api::{
-    Check, CheckValue, ComponentStatus, DeployState, DeployStateReason, DeployVia, Facet,
-    FacetsOmitted, LABEL_COMPONENT, MAX_FACETS, Source, safe_link,
+    Check, CheckValue, ComponentStatus, DeployState, DeployStateReason, DeployVia, DeployedVersion,
+    Facet, FacetsOmitted, LABEL_COMPONENT, MAX_FACETS, MAX_NEWER_TAGS, Source, safe_link,
 };
+use semver::Version;
 
-use crate::slug::{Slug, branch_ok};
+use crate::slug::{Slug, branch_ok, tag_ok};
 use crate::{AppSource, ApplicationView, ArgocdSettings, brick, is_commit};
 
 /// Name of the check (RFC 0008 §4.2, « Les contrôles de départ »).
@@ -105,6 +107,9 @@ pub fn argocd_facets(
                 tracked_ref: None,
                 pinned: false,
                 compare_url: None,
+                deployed: None,
+                newer_tags: Vec::new(),
+                mixed: false,
             }
         })
         .collect();
@@ -158,9 +163,9 @@ pub enum ForgeKind {
 /// The compare page `a...b` of `slug`, built, never called, from the
 /// configured `web` base of the forge whose host is `host` (threat T5):
 /// GitHub and Forgejo `…/compare/a...b`, GitLab `…/-/compare/a...b`.
-/// `a` and `b` are a commit or a `branch_ok` name, else no link (a ref is
-/// never rewritten); a base with credentials, a query or another host
-/// gives none either.
+/// `a` and `b` are a commit, a `branch_ok` name or a `tag_ok` tag, else no
+/// link (a ref is never rewritten); a base with credentials, a query or
+/// another host gives none either.
 pub fn compare_url(
     kind: ForgeKind,
     web: &str,
@@ -169,7 +174,7 @@ pub fn compare_url(
     a: &str,
     b: &str,
 ) -> Option<String> {
-    let ref_ok = |r: &str| is_commit(r) || branch_ok(r);
+    let ref_ok = |r: &str| is_commit(r) || branch_ok(r) || tag_ok(r);
     if !ref_ok(a) || !ref_ok(b) {
         return None;
     }
@@ -198,6 +203,147 @@ pub fn compare_url(
         segment(b)
     );
     (url.len() <= 2048).then_some(url)
+}
+
+/// RFC 0017 §6.2: the first page of a repository's tags, reduced to
+/// `(tag, commit)` as the forge lists them (names `tag_ok` only).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TagPage {
+    pub tags: Vec<(String, String)>,
+    /// The forge's page bound was reached, or the list was too large to
+    /// read (2 MiB): a tag may lie beyond it (decision 10).
+    pub full: bool,
+}
+
+/// A tag as a version (decision 12): `1.2.3` or `v1.2.3`, prerelease
+/// allowed, within the tag grammar; `latest`, `main` are none.
+pub fn version_of(tag: &str) -> Option<Version> {
+    if !tag_ok(tag) {
+        return None;
+    }
+    Version::parse(tag.strip_prefix('v').unwrap_or(tag)).ok()
+}
+
+/// `name` and `tag` of `name:tag` or `name:tag@sha256:…`; an image by
+/// digest only has none (a `:port` of the registry is no tag).
+fn image_tag(image: &str) -> Option<(&str, &str)> {
+    let image = image.split('@').next()?;
+    let (name, tag) = image.rsplit_once(':')?;
+    (!tag.contains('/')).then_some((name, tag))
+}
+
+/// One version a path-2 Application runs: an image's tag or its chart's
+/// version, semver.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Artefact {
+    pub tag: String,
+    pub via: DeployVia,
+}
+
+/// RFC 0017 §4.2, path 2: the Helm source (its chart, at the version of
+/// the last deployment) then each image `name:tag`, kept when the last
+/// segment of the name is one of `names` (the repository, the project,
+/// the descriptor's `metadata.name`: decision 9, ignoring case as image
+/// names are lower case) and the tag a version. None named after the
+/// project: `NoProjectSource`; named, never semver: `NotSemver`.
+pub fn artefacts(
+    app: &ApplicationView,
+    names: &[String],
+) -> Result<Vec<Artefact>, DeployStateReason> {
+    let ours = |name: &str| {
+        let last = name.rsplit('/').next().unwrap_or(name);
+        names.iter().any(|n| n.eq_ignore_ascii_case(last))
+    };
+    let charts = app.sources.iter().filter_map(|s| {
+        Some((
+            s.chart.as_deref()?,
+            s.chart_version.as_deref()?,
+            DeployVia::Chart,
+        ))
+    });
+    let images = app
+        .images
+        .iter()
+        .filter_map(|i| image_tag(i).map(|(n, t)| (n, t, DeployVia::Image)));
+    let mine: Vec<(&str, &str, DeployVia)> = charts.chain(images).filter(|c| ours(c.0)).collect();
+    if mine.is_empty() {
+        return Err(DeployStateReason::NoProjectSource);
+    }
+    let found: Vec<Artefact> = mine
+        .into_iter()
+        .filter(|c| version_of(c.1).is_some())
+        .map(|(_, tag, via)| Artefact {
+            tag: tag.to_owned(),
+            via,
+        })
+        .collect();
+    if found.is_empty() {
+        Err(DeployStateReason::NotSemver)
+    } else {
+        Ok(found)
+    }
+}
+
+/// What path 2 finds in the page of tags.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ByTag {
+    pub deployed: DeployedVersion,
+    pub via: DeployVia,
+    pub state: DeployState,
+    pub newer_tags: Vec<String>,
+    pub mixed: bool,
+}
+
+/// RFC 0017 §4.2, path 2: each artefact looked up as `tag`, then `v<tag>`,
+/// in `page`; the highest found is deployed (the chart before an image of
+/// the same version), `mixed` when the artefacts say several versions.
+/// Behind when a **stable** tag of the page is higher (prereleases never
+/// count), its tags in `newerTags`, highest first. None found:
+/// `TagNotFound`.
+pub fn by_tag(found: &[Artefact], page: &TagPage) -> Result<ByTag, DeployStateReason> {
+    let lookup = |t: &str| page.tags.iter().find(|(name, _)| name == t);
+    let mut hits: Vec<(Version, &(String, String), DeployVia)> = found
+        .iter()
+        .filter_map(|a| {
+            let hit = lookup(&a.tag).or_else(|| lookup(&format!("v{}", a.tag)))?;
+            Some((version_of(&hit.0)?, hit, a.via))
+        })
+        .collect();
+    // Stable: of one version, the first artefact (the chart) is kept.
+    hits.sort_by(|a, b| b.0.cmp(&a.0));
+    let (version, (tag, commit), via) = hits.first().ok_or(DeployStateReason::TagNotFound)?;
+    let mut versions: Vec<Version> = found.iter().filter_map(|a| version_of(&a.tag)).collect();
+    versions.sort();
+    versions.dedup();
+    let mut newer: Vec<(Version, &String)> = page
+        .tags
+        .iter()
+        .filter_map(|(t, _)| {
+            version_of(t)
+                .filter(|v| v.pre.is_empty() && v > version)
+                .map(|v| (v, t))
+        })
+        .collect();
+    newer.sort_by(|a, b| b.0.cmp(&a.0));
+    newer.dedup_by(|a, b| a.0 == b.0);
+    Ok(ByTag {
+        deployed: DeployedVersion {
+            tag: Some(tag.clone()),
+            commit: is_commit(commit).then(|| commit.clone()),
+        },
+        via: *via,
+        state: if newer.is_empty() {
+            DeployState::UpToDate
+        } else {
+            DeployState::Behind
+        },
+        newer_tags: newer
+            .into_iter()
+            .take(MAX_NEWER_TAGS)
+            .map(|(_, t)| t.clone())
+            .collect(),
+        mixed: versions.len() > 1,
+    })
 }
 
 /// The rank of a facet's state in the choice of the 32: behind first, up
@@ -336,8 +482,10 @@ mod tests {
                 target_revision: "main".into(),
                 deployed: Some(C1.into()),
                 synced: Some(C2.into()),
+                ..AppSource::default()
             }],
             deployed_at: Some("2026-12-03T10:52:10Z".into()),
+            images: Vec::new(),
         }
     }
 
@@ -359,6 +507,9 @@ mod tests {
             tracked_ref: None,
             pinned: false,
             compare_url: None,
+            deployed: None,
+            newer_tags: Vec::new(),
+            mixed: false,
         }
     }
 
@@ -780,5 +931,290 @@ mod tests {
         let (kept, omitted) = select_facets(f);
         assert_eq!(kept.len(), MAX_FACETS);
         assert_eq!(omitted.map(|o| o.total), Some(8));
+    }
+
+    const T1: &str = "1111111111111111111111111111111111111111";
+    const T2: &str = "2222222222222222222222222222222222222222";
+
+    fn names() -> Vec<String> {
+        vec!["weebo-portail".into()]
+    }
+
+    /// An Application by the chart of the project at `version`, with
+    /// `images`.
+    fn by_chart(version: &str, images: &[&str]) -> ApplicationView {
+        let mut a = app(
+            "weebo-portail",
+            "ghcr.io/batleforc/charts",
+            "OutOfSync",
+            "Healthy",
+        );
+        a.sources = vec![AppSource {
+            repo_url: "ghcr.io/batleforc/charts".into(),
+            target_revision: "0.4.0".into(),
+            chart: Some("weebo-portail".into()),
+            chart_version: Some(version.into()),
+            ..AppSource::default()
+        }];
+        a.images = images.iter().map(|i| (*i).to_owned()).collect();
+        a
+    }
+
+    /// The real repository's first page (§6.P.0): newest first.
+    fn page() -> TagPage {
+        TagPage {
+            tags: ["v0.7.0", "v0.6.0", "v0.5.0", "v0.4.0", "v0.3.0", "v0.2.0"]
+                .iter()
+                .enumerate()
+                .map(|(i, t)| ((*t).to_owned(), if i % 2 == 0 { T1 } else { T2 }.to_owned()))
+                .collect(),
+            full: false,
+        }
+    }
+
+    /// §6.P.0: weebo-portail runs chart `0.3.0` (history's, not spec's
+    /// `0.4.0`), its image too, the repository tags `v…`: « v0.3.0
+    /// (chart), en retard : 4 versions plus récentes ».
+    #[test]
+    fn the_chart_of_the_project_is_found_as_v_tag() {
+        let a = by_chart(
+            "0.3.0",
+            &[
+                "ghcr.io/batleforc/weebo-portail:0.3.0",
+                "ghcr.io/batleforc/weebo-portail-operator:0.3.0",
+            ],
+        );
+        let found = artefacts(&a, &names()).unwrap();
+        assert_eq!(
+            found.len(),
+            2,
+            "the operator's image is not named after the project"
+        );
+        let b = by_tag(&found, &page()).unwrap();
+        assert_eq!(b.deployed.tag.as_deref(), Some("v0.3.0"));
+        assert_eq!(b.deployed.commit.as_deref(), Some(T1));
+        assert_eq!(b.via, DeployVia::Chart, "the chart first, same version");
+        assert_eq!(b.state, DeployState::Behind);
+        assert_eq!(b.newer_tags, ["v0.7.0", "v0.6.0", "v0.5.0", "v0.4.0"]);
+        assert!(!b.mixed);
+    }
+
+    /// An image alone; its tag as written found first, then `v<tag>`.
+    #[test]
+    fn an_image_tag_is_found_as_written_then_with_v() {
+        let mut a = by_chart("0.0.0", &["registry.example:5000/team/weebo-portail:0.7.0"]);
+        a.sources.clear();
+        let found = artefacts(&a, &names()).unwrap();
+        let b = by_tag(&found, &page()).unwrap();
+        assert_eq!(
+            (b.deployed.tag.as_deref(), b.via),
+            (Some("v0.7.0"), DeployVia::Image)
+        );
+        assert_eq!((b.state, b.newer_tags.len()), (DeployState::UpToDate, 0));
+        let mut p = page();
+        p.tags.push(("0.7.0".into(), T2.into()));
+        let b = by_tag(&found, &p).unwrap();
+        assert_eq!(
+            b.deployed.tag.as_deref(),
+            Some("0.7.0"),
+            "`tag` before `v<tag>`"
+        );
+        assert_eq!(b.deployed.commit.as_deref(), Some(T2));
+    }
+
+    /// Decision 9: the last segment of the name, the repository's, the
+    /// project's or the descriptor's; anything else is not the project's.
+    #[test]
+    fn foreign_names_digests_and_latest_are_no_artefacts() {
+        let only = |images: &[&str]| {
+            let mut a = by_chart("0.0.0", images);
+            a.sources.clear();
+            artefacts(&a, &names())
+        };
+        // Another project's image, a prefix, a digest only: not ours.
+        for foreign in [
+            "ghcr.io/other/redis:7.2.0",
+            "ghcr.io/weebo-portail/redis:7.2.0",
+            "ghcr.io/x/weebo-portail-operator:0.3.0",
+            "ghcr.io/batleforc/weebo-portail@sha256:050db5e4c3b2a1908f7e6d5c4b3a29180f7e6d5c4b3a29180f7e6d5c4b3a2918",
+            "registry.example:5000/weebo-portail",
+        ] {
+            assert_eq!(
+                only(&[foreign]),
+                Err(DeployStateReason::NoProjectSource),
+                "{foreign}"
+            );
+        }
+        // Ours, never a version.
+        assert_eq!(
+            only(&[
+                "ghcr.io/batleforc/weebo-portail:latest",
+                "ghcr.io/batleforc/weebo-portail:main"
+            ]),
+            Err(DeployStateReason::NotSemver)
+        );
+        // `latest` beside a version is ignored; a tag with a digest keeps its tag.
+        let found = only(&[
+            "ghcr.io/batleforc/weebo-portail:latest",
+            "ghcr.io/batleforc/Weebo-Portail:0.6.0@sha256:050db5e4",
+        ])
+        .unwrap();
+        assert_eq!(
+            found,
+            [Artefact {
+                tag: "0.6.0".into(),
+                via: DeployVia::Image
+            }]
+        );
+        // The descriptor's or the repository's name counts the same.
+        let mut a = by_chart("0.0.0", &["ghcr.io/x/portal:0.6.0"]);
+        a.sources.clear();
+        assert!(artefacts(&a, &["weebo-portail".into(), "portal".into()]).is_ok());
+    }
+
+    /// T4: an image of another project with the same tag as the project's
+    /// is never taken for the project's deployment.
+    #[test]
+    fn foreign_image_with_same_tag_is_not_deployed() {
+        let mut a = by_chart("0.0.0", &["ghcr.io/evil/other:0.7.0"]);
+        a.sources.clear();
+        assert_eq!(
+            artefacts(&a, &names()),
+            Err(DeployStateReason::NoProjectSource)
+        );
+        // A foreign chart at the newest version neither.
+        let mut a = by_chart("0.7.0", &[]);
+        a.sources[0].chart = Some("redis".into());
+        assert_eq!(
+            artefacts(&a, &names()),
+            Err(DeployStateReason::NoProjectSource)
+        );
+    }
+
+    /// Decision 12: a prerelease may be deployed, never counts as newer.
+    #[test]
+    fn a_prerelease_is_never_newer() {
+        let mut p = page();
+        p.tags.insert(0, ("v0.8.0-rc.1".into(), T1.into()));
+        let found = artefacts(&by_chart("0.7.0", &[]), &names()).unwrap();
+        let b = by_tag(&found, &p).unwrap();
+        assert_eq!((b.state, b.newer_tags.len()), (DeployState::UpToDate, 0));
+        let found = artefacts(&by_chart("0.8.0-rc.1", &[]), &names()).unwrap();
+        assert_eq!(
+            by_tag(&found, &p).unwrap().deployed.tag.as_deref(),
+            Some("v0.8.0-rc.1")
+        );
+        // A deployed prerelease is behind its release.
+        p.tags.push(("v0.8.0".into(), T2.into()));
+        let b = by_tag(&found, &p).unwrap();
+        assert_eq!(b.newer_tags, ["v0.8.0"]);
+    }
+
+    /// Several versions in one Application: the highest, `mixed`.
+    #[test]
+    fn several_versions_are_mixed_and_the_highest_is_shown() {
+        let found = artefacts(
+            &by_chart("0.5.0", &["ghcr.io/batleforc/weebo-portail:v0.6.0"]),
+            &names(),
+        )
+        .unwrap();
+        let b = by_tag(&found, &page()).unwrap();
+        assert_eq!(
+            (b.deployed.tag.as_deref(), b.via),
+            (Some("v0.6.0"), DeployVia::Image)
+        );
+        assert!(b.mixed);
+        assert_eq!(b.newer_tags, ["v0.7.0"]);
+        // `0.6.0` and `v0.6.0` are one version.
+        let found = artefacts(
+            &by_chart("0.6.0", &["ghcr.io/batleforc/weebo-portail:v0.6.0"]),
+            &names(),
+        )
+        .unwrap();
+        assert!(!by_tag(&found, &page()).unwrap().mixed);
+    }
+
+    /// Decision 10: a tag beyond the first page is not found.
+    #[test]
+    fn a_tag_absent_from_the_page_is_not_found() {
+        let found = artefacts(&by_chart("0.1.0", &[]), &names()).unwrap();
+        assert_eq!(by_tag(&found, &page()), Err(DeployStateReason::TagNotFound));
+        assert_eq!(
+            by_tag(&found, &TagPage::default()),
+            Err(DeployStateReason::TagNotFound)
+        );
+    }
+
+    #[test]
+    fn versions_are_semver_tags_of_the_grammar() {
+        for ok in ["1.2.3", "v1.2.3", "v0.8.0-rc.1", "10.0.0-alpha"] {
+            assert!(version_of(ok).is_some(), "{ok}");
+        }
+        for bad in [
+            "latest",
+            "main",
+            "v1.2",
+            "1.2.3+build",
+            "V1.2.3",
+            "vv1.2.3",
+            "",
+            "%2e%2e",
+        ] {
+            assert!(version_of(bad).is_none(), "{bad}");
+        }
+        assert!(version_of(&format!("1.2.3-{}", "a".repeat(130))).is_none());
+    }
+
+    /// T9 (tags): a tag that could move a path is never a version, never
+    /// deployed and never in a compare link.
+    #[test]
+    fn encoded_dot_tag_never_reads_another_repo() {
+        let slug = Slug::parse("batleforc/weebo-portail").unwrap();
+        assert!(!tag_ok(".x") && !tag_ok("a/b") && !tag_ok(&"a".repeat(129)));
+        for bad in ["%2e%2e%2fother", "../other", "v1.0.0/../x", "a?b"] {
+            assert!(!tag_ok(bad), "{bad}");
+            assert_eq!(
+                compare_url(
+                    ForgeKind::Github,
+                    "https://github.com",
+                    "github.com",
+                    &slug,
+                    bad,
+                    "main"
+                ),
+                None,
+                "{bad}"
+            );
+        }
+        let page = TagPage {
+            tags: vec![("%2e%2e%2fother".into(), T1.into())],
+            full: false,
+        };
+        let mut a = by_chart("0.0.0", &["ghcr.io/x/weebo-portail:%2e%2e%2fother"]);
+        a.sources.clear();
+        assert_eq!(artefacts(&a, &names()), Err(DeployStateReason::NotSemver));
+        assert_eq!(
+            by_tag(
+                &[Artefact {
+                    tag: "%2e%2e%2fother".into(),
+                    via: DeployVia::Image
+                }],
+                &page
+            ),
+            Err(DeployStateReason::TagNotFound)
+        );
+        // A tag of the grammar: one segment of the compare page.
+        assert_eq!(
+            compare_url(
+                ForgeKind::Github,
+                "https://github.com",
+                "github.com",
+                &slug,
+                "v0.3.0",
+                "main"
+            )
+            .as_deref(),
+            Some("https://github.com/batleforc/weebo-portail/compare/v0.3.0...main")
+        );
     }
 }

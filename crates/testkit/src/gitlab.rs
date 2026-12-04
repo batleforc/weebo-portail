@@ -8,6 +8,8 @@
 //! | `batleforc%2Finternal` | 200, `visibility: internal` |
 //! | `batleforc%2Fempty` | 200, `default_branch: null` |
 //! | `batleforc%2Fweebo-test` tree (RFC 0014 phase 3) | 2 keyset pages; the first's `Link` names another host (T9) |
+//! | `batleforc%2Fweebo-test` tags (RFC 0017 phase 2) | `v1.1.0`, `v1.0.0` with their message and release (ETag, then 304) |
+//! | `x%2Fbig` tags past 2 MiB · `x%2Fdenied` tags 403 |
 //! | `x%2Fquota` 429 + `ratelimit-remaining: 0` · `x%2Fbroken` 502 · `x%2Fmoved` 302 · anything else 404 |
 #![expect(
     clippy::unwrap_used,
@@ -25,6 +27,8 @@ const PROJECT: &str = include_str!("../fixtures/gitlab/project.json");
 const BRANCH: &str = include_str!("../fixtures/gitlab/branch.json");
 const DESCRIPTOR: &str = include_str!("../fixtures/gitlab/catalog-info.yaml");
 const NOT_FOUND: &str = include_str!("../fixtures/gitlab/not-found.json");
+/// RFC 0017 phase 2: GitLab's tags carry the commit, message and release.
+const TAGS: &str = include_str!("../fixtures/gitlab/tags.json");
 
 #[derive(Clone)]
 pub struct RecordedGitlab {
@@ -69,7 +73,30 @@ async fn recorded(State(gl): State<RecordedGitlab>, req: Request) -> Response {
         .lock()
         .unwrap()
         .push(format!("{} {path}?{query} [{auth}]", req.method()));
+    let tags_hit = req
+        .headers()
+        .get(header::IF_NONE_MATCH)
+        .is_some_and(|v| v == "\"gt1\"");
     match path.as_str() {
+        "batleforc%2Fweebo-test/repository/tags" if tags_hit => {
+            StatusCode::NOT_MODIFIED.into_response()
+        }
+        "batleforc%2Fweebo-test/repository/tags" => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "application/json"),
+                (header::ETAG, "\"gt1\""),
+            ],
+            TAGS,
+        )
+            .into_response(),
+        "x%2Fbig/repository/tags" => (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "application/json")],
+            format!("[{}]", " ".repeat(2 * 1024 * 1024)),
+        )
+            .into_response(),
+        "x%2Fdenied/repository/tags" => json(StatusCode::FORBIDDEN, r#"{"message":"403 Forbidden"}"#),
         "batleforc%2Fweebo-test" => json(StatusCode::OK, PROJECT),
         "batleforc%2Finternal" => json(
             StatusCode::OK,

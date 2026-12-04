@@ -16,7 +16,9 @@ pub mod routes;
 pub mod self_service;
 pub mod usage;
 
-use catalog_application::components::{BranchHead, FileRead, Forge, ForgeFailure, TreeAnswer};
+use catalog_application::components::{
+    BranchHead, FileRead, Forge, ForgeFailure, TagPage, TreeAnswer,
+};
 use catalog_domain::build::StatusBody;
 use catalog_domain::component::RepoMeta;
 use catalog_domain::interfaces::RepoPath;
@@ -100,6 +102,14 @@ impl Forge for AnyForge {
             Self::Gitlab(f) => f.repo_file(slug, rev, path).await,
         }
     }
+
+    async fn tags(&self, slug: &Slug) -> Result<TagPage, ForgeFailure> {
+        match self {
+            Self::Forgejo(f) => f.tags(slug).await,
+            Self::Github(f) => f.tags(slug).await,
+            Self::Gitlab(f) => f.tags(slug).await,
+        }
+    }
 }
 
 use std::collections::BTreeMap;
@@ -171,7 +181,9 @@ fn repo_urls(app: &DynamicObject) -> Vec<String> {
 /// Application pairs `spec.sources[i]` with `revisions[i]` of the last
 /// `status.history[]` element and of `status.sync`; a single `spec.source`
 /// with their `revision`. Only a commit is kept: an OCI digest
-/// (`sha256:…`) is never one (§6.P.0).
+/// (`sha256:…`) is never one (§6.P.0). A Helm source also gives its chart
+/// and the `targetRevision` of its `source(s)` in that history element:
+/// the version deployed, not the one `spec` asks (phase 2).
 fn sources(app: &DynamicObject) -> Vec<AppSource> {
     use serde_json::Value;
     let last = app
@@ -185,22 +197,43 @@ fn sources(app: &DynamicObject) -> Vec<AppSource> {
             .filter(|r| is_commit(r))
             .map(str::to_owned)
     };
-    let source = |s: &Value, at: &str| AppSource {
-        repo_url: s
-            .get("repoURL")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned(),
-        // 256 characters at most: a longer one stays refused by `branch_ok`.
-        target_revision: s
-            .get("targetRevision")
+    // 256 characters at most: a longer one stays refused by `branch_ok`
+    // and `tag_ok`.
+    let revision = |s: Option<&Value>| -> String {
+        s.and_then(|s| s.get("targetRevision"))
             .and_then(Value::as_str)
             .unwrap_or_default()
             .chars()
             .take(256)
-            .collect(),
-        deployed: commit(last.and_then(|h| h.pointer(at))),
-        synced: commit(sync.and_then(|y| y.pointer(at))),
+            .collect()
+    };
+    let source = |s: &Value, at: &str, deployed: Option<&Value>| {
+        let repo_url = s
+            .get("repoURL")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let chart = s
+            .get("chart")
+            .and_then(Value::as_str)
+            .or_else(|| {
+                repo_url
+                    .strip_prefix("oci://")
+                    .and_then(|r| r.rsplit('/').next())
+            })
+            .filter(|c| !c.is_empty() && c.len() <= 256)
+            .map(str::to_owned);
+        AppSource {
+            target_revision: revision(Some(s)),
+            deployed: commit(last.and_then(|h| h.pointer(at))),
+            synced: commit(sync.and_then(|y| y.pointer(at))),
+            chart_version: chart
+                .as_ref()
+                .map(|_| revision(deployed))
+                .filter(|v| !v.is_empty()),
+            chart,
+            repo_url,
+        }
     };
     match app
         .data
@@ -212,12 +245,15 @@ fn sources(app: &DynamicObject) -> Vec<AppSource> {
             .iter()
             .take(MAX_SOURCES)
             .enumerate()
-            .map(|(i, s)| source(s, &format!("/revisions/{i}")))
+            .map(|(i, s)| {
+                let deployed = last.and_then(|h| h.pointer(&format!("/sources/{i}")));
+                source(s, &format!("/revisions/{i}"), deployed)
+            })
             .collect(),
         None => app
             .data
             .pointer("/spec/source")
-            .map(|s| vec![source(s, "/revision")])
+            .map(|s| vec![source(s, "/revision", last.and_then(|h| h.get("source")))])
             .unwrap_or_default(),
     }
 }
@@ -233,6 +269,20 @@ fn deployed_at(app: &DynamicObject) -> Option<String> {
         .and_then(serde_json::Value::as_str)
         .filter(|t| t.len() <= 64 && t.parse::<jiff::Timestamp>().is_ok())
         .map(str::to_owned)
+}
+
+/// `status.summary.images` (RFC 0017 §4.2): 16 read, 256 characters each.
+fn images(app: &DynamicObject) -> Vec<String> {
+    app.data
+        .pointer("/status/summary/images")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .take(16)
+        .filter_map(serde_json::Value::as_str)
+        .filter(|i| i.len() <= 256)
+        .map(str::to_owned)
+        .collect()
 }
 
 /// What the domain reads of an Application, bounded. Never
@@ -261,6 +311,7 @@ fn application_view(app: &DynamicObject) -> ApplicationView {
         health: status_field(app, "health"),
         sources: sources(app),
         deployed_at: deployed_at(app),
+        images: images(app),
     }
 }
 

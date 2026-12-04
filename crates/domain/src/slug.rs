@@ -64,6 +64,19 @@ pub fn branch_ok(b: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
 }
 
+/// A tag name (RFC 0017 decision 12): `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`,
+/// so never `/`, `%`, nor a segment `.` or `..` (threat T9); and no `..`,
+/// which git refuses in a ref name anyway (as [`branch_ok`]).
+pub fn tag_ok(t: &str) -> bool {
+    t.len() <= 128
+        && !t.contains("..")
+        && t.bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && t.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+}
+
 impl fmt::Display for Slug {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}/{}", self.owner, self.repo)

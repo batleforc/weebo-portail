@@ -1,10 +1,11 @@
-# Déploiements et révisions, phase 1 (RFC 0017)
+# Déploiements et révisions, phases 1 et 2 (RFC 0017)
 
 La section Déploiement d'un projet dit, pour chaque Application Argo CD qui
-le déploie, quelle version tourne, depuis quand, et si elle est en retard sur
-la référence qu'elle suit. La phase 1 couvre le chemin « commit » : une
-Application qui lit le dépôt du projet. Les tags, images, charts et la page
-Déploiements viennent dans les phases suivantes.
+le déploie, quelle version tourne, depuis quand, et si elle est en retard.
+Deux chemins, dans cet ordre : par **commit** (une Application qui lit le
+dépôt du projet, phase 1), sinon par **artefact** (le tag d'une image ou la
+version du chart du projet, retrouvé parmi les tags de son dépôt, phase 2).
+Le changelog et la page Déploiements viennent dans les phases suivantes.
 
 ## Ce que l'opérateur lit
 
@@ -18,8 +19,65 @@ Pour chaque Application qui touche un dépôt du projet (`spec.source` ou
 - **la date** : le `deployedAt` du même élément ;
 - **l'état** : `status.sync.status` et `status.sync.revision(s)`.
 
-Une Application qui ne lit aucun dépôt du projet reste listée, « non
-comparable : aucune source de ce projet ».
+Une Application qui ne lit aucun dépôt du projet passe au chemin par
+artefact (ci-dessous) ; sans artefact du projet, elle reste listée, « non
+comparable : aucune source ni artefact de ce projet ».
+
+## Le chemin par artefact
+
+Les candidats d'une Application sont :
+
+- chaque image `nom:tag` de `status.summary.images` (16 lues, 256
+  caractères chacune ; une image par condensat seul, `nom@sha256:…`, est
+  ignorée) ;
+- sa source Helm : `chart` (ou le dernier segment d'un `repoURL` `oci://`)
+  à la version du **dernier déploiement**,
+  `status.history[-1].source(s).targetRevision`, pas celle que `spec`
+  demande. Pour un chart OCI, `history[-1].revision` est un condensat
+  `sha256:`, jamais montré.
+
+**Convention de nom** : un candidat est du projet si le dernier segment de
+son nom (après le dernier `/`, sans tenir compte de la casse) est le nom du
+dépôt, le nom du projet (`Component`) ou le `metadata.name` de son
+`catalog-info.yaml`. `ghcr.io/batleforc/weebo-portail:0.3.0` est du projet
+`weebo-portail` ; `…/weebo-portail-operator:0.3.0` ne l'est pas, ni un chart
+tiers (`redis`, `external-dns`).
+
+**Convention de tag** : seul un tag semver est une version (`1.2.3` ou
+`v1.2.3`, préversion permise comme `v0.8.0-rc.1`), au motif
+`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$` et sans `..`. `latest`, `main`,
+`stable` ne sont jamais des versions : un projet qui ne publie que ceux-là
+est « non comparable : aucun tag de version (semver) sur ses images ».
+
+Le tag est cherché tel quel, puis préfixé de `v` (`0.3.0`, puis `v0.3.0`),
+dans la **première page** de tags du dépôt du projet (sa première location
+confirmée) : 100 chez GitHub et GitLab, 50 chez Forgejo. Trouvé, la version
+montrée est ce tag, « v0.3.0 (chart) » ou « v0.3.0 (image) » (le chart
+d'abord à version égale) :
+
+- **à jour** si aucun tag semver **stable** de la page n'est plus haut ;
+- sinon **en retard**, « en retard : 4 versions plus récentes (v0.7.0) », et
+  un lien « Comparer v0.3.0…main » vers la branche par défaut. Une
+  préversion n'est jamais comptée ; au-delà de 16, « au moins 16 » ;
+- plusieurs versions du projet dans une Application (un chart et une image
+  qui divergent) : la plus haute, et « plusieurs versions dans cette
+  Application ».
+
+L'état `Synced`/`OutOfSync` n'entre pas dans ce jugement : il reste affiché
+à côté. Causes de « non comparable » propres à ce chemin :
+
+| Cause | Texte |
+| --- | --- |
+| tag absent de la première page (ou liste de plus de 2 Mio) | « version absente des derniers tags du dépôt » ; un `warn` au journal quand la page est pleine |
+| aucun tag semver | « aucun tag de version (semver) sur ses images » |
+| la forge répond `403` sur la liste | « la forge refuse la liste des tags » |
+
+La liste des tags n'est lue que pour un projet dont une Application a un
+artefact du projet, une fois par cadence de la forge (même attente après une
+erreur ou un quota). L'opérateur n'en garde que `(tag, commit)`, avec l'ETag
+de la réponse : la lecture suivante est conditionnelle (`304`). Un nom de tag
+lu sur une forge n'entre jamais dans un chemin de requête ; il n'entre dans le
+lien de comparaison qu'au motif ci-dessus, comme un seul segment.
 
 ## La référence suivie
 
@@ -46,7 +104,8 @@ attente après une erreur ou un quota) et sont gardées entre deux passes.
   forge ;
 - **non comparable** : avec sa raison ;
 - **état inconnu** : la forge n'a pas été lue à ce tour ; la référence suivie
-  du tour précédent est gardée.
+  du tour précédent est gardée, et au chemin par artefact la version trouvée
+  au tour précédent.
 
 L'état est toujours écrit en mots ; le cuivre ne fait que le souligner.
 
@@ -56,7 +115,8 @@ autres sont comptées (« et N autres Applications, toutes à jour. »).
 
 ## Le lien de comparaison
 
-Il n'existe que pour une Application en retard. Il est construit à partir de
+Il n'existe que pour une Application en retard : du commit déployé (ou du tag,
+au chemin par artefact) à la référence suivie. Il est construit à partir de
 l'URL configurée de la forge et du dépôt du projet, jamais d'une valeur lue
 dans l'Application : `/compare/a...b` sur GitHub et Forgejo,
 `/-/compare/a...b` sur GitLab. L'hôte doit être celui de la forge ; une

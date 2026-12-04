@@ -1931,7 +1931,10 @@
         "enum": [
           "noProjectSource",
           "tooManyRefs",
-          "refInvalid"
+          "refInvalid",
+          "tagNotFound",
+          "notSemver",
+          "tagsForbidden"
         ]
       },
       "DeployStateView": {
@@ -1975,16 +1978,36 @@
               "string",
               "null"
             ],
-            "description": "The deployed commit, 7 characters (shown, never compared)."
+            "description": "The deployed commit, 7 characters (shown, never compared), or the\ntag on path 2."
           }
         }
       },
       "DeployViaView": {
         "type": "string",
-        "description": "Where the version comes from (`commit` in RFC 0017 phase 1).",
+        "description": "Where the version comes from: a commit (path 1), an image's or the\nchart's tag (path 2).",
         "enum": [
-          "commit"
+          "commit",
+          "image",
+          "chart"
         ]
+      },
+      "DeployedView": {
+        "type": "object",
+        "description": "What a path-2 Application runs (RFC 0017 §4.4).",
+        "properties": {
+          "commit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tag": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "Diagnostic": {
         "type": "object",
@@ -2917,6 +2940,17 @@
             ],
             "description": "The compare page on the forge, `https://` only; when behind."
           },
+          "deployed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeployedView",
+                "description": "Path 2: the repository's tag it runs (and its commit)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "deployedAt": {
             "type": [
               "string",
@@ -2936,8 +2970,19 @@
             ],
             "description": "`https://` only (threat T9)."
           },
+          "mixed": {
+            "type": "boolean",
+            "description": "Path 2: several versions in this Application; the highest shown."
+          },
           "name": {
             "type": "string"
+          },
+          "newerTags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Path 2: the stable tags above it, highest first (16 at most)."
           },
           "pinned": {
             "type": "boolean",

@@ -620,7 +620,8 @@ export const messages = {
     // RFC 0017 phase 1: what runs, whether it is the head it follows.
     colVersion: "Version",
     colState: "État",
-    version: (short: string) => `${short} (commit)`,
+    // « (commit) » on path 1, « (image) » or « (chart) » on path 2 (phase 2).
+    version: (shown: string, via: "commit" | "image" | "chart" = "commit") => `${shown} (${via})`,
     deployedAt: (when: string) => `déployée le ${when}`,
     neverDeployed: "jamais déployée",
     upToDate: "à jour",
@@ -630,10 +631,17 @@ export const messages = {
     notComparableWord: "non comparable",
     notComparable: (why: string) => `non comparable : ${why}`,
     reasons: {
-      noProjectSource: "aucune source de ce projet",
+      noProjectSource: "aucune source ni artefact de ce projet",
       tooManyRefs: "plus de 4 branches suivies",
       refInvalid: "révision suivie illisible",
+      tagNotFound: "version absente des derniers tags du dépôt",
+      notSemver: "aucun tag de version (semver) sur ses images",
+      tagsForbidden: "la forge refuse la liste des tags",
     },
+    // Path 2: the stable tags above the deployed one (16 kept at most).
+    newer: (n: number, newest: string) =>
+      `en retard : ${n >= 16 ? "au moins 16 versions plus récentes" : `${String(n)} version${n > 1 ? "s" : ""} plus récente${n > 1 ? "s" : ""}`} (${newest})`,
+    mixed: "plusieurs versions dans cette Application",
     unknown: "état inconnu",
     compare: (from: string, to: string | undefined) => (to ? `Comparer ${from}…${to} sur la forge` : `Comparer ${from} sur la forge`),
     compareLabel: (from: string, to: string | undefined, name: string) =>

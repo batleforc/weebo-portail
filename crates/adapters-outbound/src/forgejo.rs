@@ -21,7 +21,7 @@
 //! ```
 
 use catalog_application::components::{
-    BranchHead, FileRead, Forge, ForgeFailure, TreeAnswer, TreeRead,
+    BranchHead, FileRead, Forge, ForgeFailure, TagPage, TreeAnswer, TreeRead,
 };
 use catalog_domain::build::{self, StatusBody};
 use catalog_domain::component::RepoMeta;
@@ -291,6 +291,13 @@ impl Forge for ForgejoForge {
             commit: b.commit.id.chars().take(64).collect(),
             protected: b.protected,
         })
+    }
+
+    /// `GET …/tags?limit=50` (RFC 0017 §6.2): Forgejo's own page bound.
+    async fn tags(&self, slug: &Slug) -> Result<TagPage, ForgeFailure> {
+        let mut url = self.url(slug, "/tags")?;
+        url.query_pairs_mut().append_pair("limit", "50");
+        self.client.tags(url, self.headers(), 50).await
     }
 }
 

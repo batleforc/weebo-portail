@@ -16,7 +16,7 @@ import { contactOf, safeHref } from "../bricks";
 import { type Mark, markOf } from "../catalogue";
 import { CODE_CHECKS, INTERFACE_CHECKS, OPERATIONS_CHECKS, countChecks, phraseOf, sortChecks } from "../health";
 import { formatDate, messages } from "../messages";
-import { deployState, mirrorNote, shortCommit, supportNote, versionNote } from "../projects";
+import { deployState, deployedShown, mirrorNote, shortCommit, supportNote, versionNote } from "../projects";
 import { egoHref, projectHref, projectsHref, todoHref, type Tab } from "../route";
 import BuildTab from "./BuildTab.vue";
 import CheckList from "./CheckList.vue";
@@ -540,7 +540,7 @@ function kindLine(p: Project): string {
                     {{ d.health ?? messages.bricks.unknown }}
                   </td>
                   <td>
-                    <code v-if="d.revision">{{ messages.deploy.version(shortCommit(d.revision) ?? "") }}</code>
+                    <code v-if="deployedShown(d)">{{ messages.deploy.version(deployedShown(d) ?? "", d.via ?? undefined) }}</code>
                     <span
                       v-if="d.state"
                       class="meta"
@@ -548,14 +548,18 @@ function kindLine(p: Project): string {
                   </td>
                   <td>
                     <span :class="{ behind: d.state === 'behind' }">{{ deployState(d) }}</span>
+                    <span
+                      v-if="d.mixed"
+                      class="meta"
+                    >{{ messages.deploy.mixed }}</span>
                     <a
-                      v-if="d.state === 'behind' && d.revision && safeHref(d.compareUrl)"
+                      v-if="d.state === 'behind' && deployedShown(d) && safeHref(d.compareUrl)"
                       class="meta"
                       :href="safeHref(d.compareUrl)"
                       target="_blank"
                       rel="noopener noreferrer"
-                      :aria-label="messages.deploy.compareLabel(shortCommit(d.revision) ?? '', d.pinned ? undefined : d.trackedRef ?? undefined, d.name)"
-                    >{{ messages.deploy.compare(shortCommit(d.revision) ?? "", d.pinned ? undefined : d.trackedRef ?? undefined) }}<DotIcon name="out" /></a>
+                      :aria-label="messages.deploy.compareLabel(deployedShown(d) ?? '', d.pinned ? undefined : d.trackedRef ?? undefined, d.name)"
+                    >{{ messages.deploy.compare(deployedShown(d) ?? "", d.pinned ? undefined : d.trackedRef ?? undefined) }}<DotIcon name="out" /></a>
                   </td>
                 </tr>
               </tbody>

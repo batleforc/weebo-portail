@@ -315,6 +315,23 @@
                           "pattern": "^https://",
                           "type": "string"
                         },
+                        "deployed": {
+                          "description": "RFC 0017 §4.2, path 2: the tag of the repository an image or the\nchart of the project runs, and its commit.",
+                          "nullable": true,
+                          "properties": {
+                            "commit": {
+                              "nullable": true,
+                              "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+                              "type": "string"
+                            },
+                            "tag": {
+                              "nullable": true,
+                              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$",
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
                         "deployedAt": {
                           "description": "`deployedAt` of that deployment (RFC 3339).",
                           "maxLength": 64,
@@ -333,9 +350,22 @@
                           "pattern": "^https://",
                           "type": "string"
                         },
+                        "mixed": {
+                          "description": "Path 2: the Application runs several versions of the project; the\nhighest is `deployed`.",
+                          "type": "boolean"
+                        },
                         "name": {
                           "maxLength": 253,
                           "type": "string"
+                        },
+                        "newerTags": {
+                          "description": "Path 2: the stable semver tags of the first page above the deployed\none, highest first, 16 at most (`MAX_NEWER_TAGS`).",
+                          "items": {
+                            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$",
+                            "type": "string"
+                          },
+                          "maxItems": 16,
+                          "type": "array"
                         },
                         "pinned": {
                           "description": "`trackedRef` is a commit or a tag: compared with the default branch.",
@@ -375,7 +405,10 @@
                             "Unknown",
                             "NoProjectSource",
                             "TooManyRefs",
-                            "RefInvalid"
+                            "RefInvalid",
+                            "TagNotFound",
+                            "NotSemver",
+                            "TagsForbidden"
                           ],
                           "nullable": true,
                           "type": "string"
@@ -392,9 +425,11 @@
                           "type": "string"
                         },
                         "via": {
-                          "description": "Where the version comes from (`commit` in phase 1).",
+                          "description": "Where the version comes from: `commit` (path 1), `image` or `chart`\n(path 2).",
                           "enum": [
                             "commit",
+                            "image",
+                            "chart",
                             "unknown",
                             null
                           ],

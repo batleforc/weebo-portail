@@ -26,7 +26,7 @@ use std::future::Future;
 
 use catalog_api::{
     CatalogBuildStatus, CatalogOperationsStatus, Check, CheckSummary, ComponentSpec,
-    ComponentStatus, Condition, DeployState, DeployStateReason, Facet, LABEL_ORIGIN,
+    ComponentStatus, Condition, DeployState, DeployStateReason, DeployVia, Facet, LABEL_ORIGIN,
     LABEL_WORKSPACE_NAMESPACE, LocationRef, ResourceStatus, SOURCE_FORGEJO_CR, Source, TabTarget,
     reason,
 };
@@ -36,9 +36,10 @@ use catalog_domain::component::{
     allowed, attach, build_grants, candidates, confirm, copy_name, discovered, evaluate, grants,
     mirror_check, mirror_links, published, team_of,
 };
+pub use catalog_domain::deploy::TagPage;
 use catalog_domain::deploy::{
-    ForgeKind, Track, argocd_check, argocd_facets, compare_url, project_repos, project_source,
-    repo_key, select_facets, state, track,
+    ForgeKind, Track, argocd_check, argocd_facets, artefacts, by_tag, compare_url, project_repos,
+    project_source, repo_key, select_facets, state, track,
 };
 use catalog_domain::descriptor::Hints;
 use catalog_domain::interfaces::RouteView;
@@ -290,6 +291,9 @@ pub trait Forge {
         rev: &str,
         path: &catalog_domain::interfaces::RepoPath,
     ) -> impl Future<Output = Result<FileRead, ForgeFailure>> + Send;
+    /// The first page of the repository's tags (RFC 0017 §6.2), reduced to
+    /// `(tag, commit)` and kept so under its ETag; `403` is `Forbidden`.
+    fn tags(&self, slug: &Slug) -> impl Future<Output = Result<TagPage, ForgeFailure>> + Send;
 }
 
 /// The `IngressRoute`s of the cluster (RFC 0008 §6.5), read with the
@@ -334,6 +338,8 @@ pub struct ForgeEntry<F> {
     /// RFC 0017 §4.2: `(slug, branch)` → the head of a ref an Application
     /// follows, read at the forge's poll.
     refs: BTreeMap<(String, String), RefHead>,
+    /// RFC 0017 §6.2: `slug` → its first page of tags, read at the poll.
+    tags: BTreeMap<String, TagsRead>,
     /// Its kind and configured base URL: where a compare link points
     /// (RFC 0017 §4.2); `None`, no link.
     web: Option<(ForgeKind, String)>,
@@ -355,6 +361,7 @@ impl<F> ForgeEntry<F> {
             heads: BTreeMap::new(),
             definitions: BTreeMap::new(),
             refs: BTreeMap::new(),
+            tags: BTreeMap::new(),
             web: None,
         }
     }
@@ -374,6 +381,16 @@ enum RefHead {
     Commit(String),
     /// `404`: no such branch, so a tag (« épinglée »), not a failure.
     Missing,
+    /// The forge did not answer (or waits): `Unknown`.
+    NotRead,
+}
+
+/// A repository's tags, as this pass knows them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum TagsRead {
+    Page(TagPage),
+    /// `403`: `TagsForbidden`.
+    Forbidden,
     /// The forge did not answer (or waits): `Unknown`.
     NotRead,
 }
@@ -402,6 +419,8 @@ struct Poll {
     defs_used: Vec<BTreeSet<interfaces::DefKey>>,
     /// `(slug, branch)` whose tracked head it used (RFC 0017).
     refs_used: Vec<BTreeSet<(String, String)>>,
+    /// `slug` whose tags it used (RFC 0017 §6.2).
+    tags_used: Vec<BTreeSet<String>>,
 }
 
 /// The CRs of the other bricks listed this pass (RFC 0007 phase 4): one
@@ -498,16 +517,26 @@ fn without_deployment(f: &mut Facet) {
     f.tracked_ref = None;
     f.pinned = false;
     f.compare_url = None;
+    f.deployed = None;
+    f.newer_tags = Vec::new();
+    f.mixed = false;
 }
 
 /// The forge did not answer this pass: « état inconnu », the ref the
 /// previous pass found kept (like the Build's `Fresh::Kept`).
 fn unknown(f: &mut Facet, previous: Option<&Facet>) {
     f.state = Some(DeployState::Unknown);
+    f.state_reason = None;
     f.compare_url = None;
     if let Some(p) = previous {
         f.tracked_ref.clone_from(&p.tracked_ref);
         f.pinned = p.pinned;
+        // Path 2: the version found before, said « état inconnu ».
+        if f.via.is_none() && matches!(p.via, Some(DeployVia::Image | DeployVia::Chart)) {
+            f.via = p.via;
+            f.deployed.clone_from(&p.deployed);
+            f.mixed = p.mixed;
+        }
     }
 }
 
@@ -690,6 +719,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             heads_used: vec![BTreeSet::new(); self.forges.len()],
             defs_used: vec![BTreeSet::new(); self.forges.len()],
             refs_used: vec![BTreeSet::new(); self.forges.len()],
+            tags_used: vec![BTreeSet::new(); self.forges.len()],
         };
         if deployments.is_some() && self.deployments {
             report.deployments = Some(BTreeMap::new());
@@ -882,6 +912,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                             self.judge_deployments(
                                 &mut facets,
                                 apps,
+                                &c.name,
                                 &status,
                                 &reads,
                                 old,
@@ -1260,6 +1291,8 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             f.definitions.retain(|k, _| set.contains(k));
             let set = poll.refs_used.get(i).cloned().unwrap_or_default();
             f.refs.retain(|k, _| set.contains(k));
+            let set = poll.tags_used.get(i).cloned().unwrap_or_default();
+            f.tags.retain(|k, _| set.contains(k));
             let had_failure = poll.failed.get(i).copied().unwrap_or(false);
             if poll.due.get(i).copied().unwrap_or(false) {
                 f.last_poll = Some(now);
@@ -1454,7 +1487,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
     /// link. The default branch's head is the one the location read gave;
     /// another branch is read at the forge's poll, 4 at most per project.
     /// A forge that did not answer this pass: `Unknown`, the previous
-    /// facet's ref kept.
+    /// facet's ref kept. Then path 2 ([`Self::judge_artefacts`]).
     #[expect(
         clippy::too_many_arguments,
         reason = "the pass's own state, as `project_build` takes it"
@@ -1463,6 +1496,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
         &mut self,
         facets: &mut [Facet],
         apps: &[ApplicationView],
+        name: &str,
         status: &ComponentStatus,
         reads: &BTreeMap<LocationRef, LocationRead>,
         old: &ComponentStatus,
@@ -1556,6 +1590,171 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                 f.compare_url = compare_url(*kind, web, &entry.view.host, &slug, rev, &against);
             }
         }
+        self.judge_artefacts(facets, apps, name, status, reads, old, now, poll, report)
+            .await;
+    }
+
+    /// RFC 0017 §4.2, path 2: a facet without a source of the project
+    /// gets the tag of its image or chart named after the project, found
+    /// in the first page of tags of the project's first confirmed location
+    /// (read at the forge's poll, only when such an artefact exists), and
+    /// is behind a higher stable tag. The compare link goes from that tag
+    /// to the default branch.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the pass's own state, as `judge_deployments` takes it"
+    )]
+    async fn judge_artefacts(
+        &mut self,
+        facets: &mut [Facet],
+        apps: &[ApplicationView],
+        name: &str,
+        status: &ComponentStatus,
+        reads: &BTreeMap<LocationRef, LocationRead>,
+        old: &ComponentStatus,
+        now: Timestamp,
+        poll: &mut Poll,
+        report: &mut ComponentReport,
+    ) {
+        // Decision 9: the repositories', the project's, the descriptors' names.
+        let confirmed: Vec<(&catalog_api::LocationStatus, Option<&LocationRead>)> = status
+            .locations
+            .iter()
+            .filter(|l| l.confirmed)
+            .map(|l| {
+                let read = reads.get(&LocationRef {
+                    forge: l.forge.clone(),
+                    slug: l.slug.clone(),
+                });
+                (l, read)
+            })
+            .collect();
+        let mut names: Vec<String> = vec![name.to_owned()];
+        for (l, read) in &confirmed {
+            names.extend(Slug::parse(&l.slug).ok().map(|s| s.repo().to_owned()));
+            if let Some(LocationRead::Confirmed { descriptor, .. }) = read {
+                names.extend(descriptor.name.clone());
+            }
+        }
+        for f in facets
+            .iter_mut()
+            .filter(|f| f.state_reason == Some(DeployStateReason::NoProjectSource))
+        {
+            let Some(app) = apps.iter().find(|a| a.name == f.name) else {
+                continue;
+            };
+            let found = match artefacts(app, &names) {
+                Ok(found) => found,
+                Err(why) => {
+                    not_comparable(f, why);
+                    continue;
+                }
+            };
+            let previous = old
+                .facets
+                .iter()
+                .find(|p| p.source == Source::Argocd && p.name == f.name);
+            let location = confirmed.iter().find_map(|(l, read)| {
+                let i = self.forges.iter().position(|e| e.view.id == l.forge)?;
+                let slug = Slug::parse(&l.slug).ok()?;
+                match read {
+                    Some(LocationRead::Confirmed { meta, .. }) => {
+                        Some((i, slug, meta.default_branch.clone()))
+                    }
+                    _ => None,
+                }
+            });
+            let Some((i, slug, default_branch)) = location else {
+                unknown(f, previous);
+                continue;
+            };
+            let page = match self.tag_page(i, &slug, now, poll, report).await {
+                TagsRead::Page(page) => page,
+                TagsRead::Forbidden => {
+                    not_comparable(f, DeployStateReason::TagsForbidden);
+                    continue;
+                }
+                TagsRead::NotRead => {
+                    unknown(f, previous);
+                    continue;
+                }
+            };
+            let b = match by_tag(&found, &page) {
+                Ok(b) => b,
+                Err(why) => {
+                    if page.full {
+                        // Decision 10: deployed beyond the first page.
+                        tracing::warn!(
+                            application = %f.name,
+                            repository = %slug,
+                            "deployed tag not in the first page of tags (full or too large)"
+                        );
+                    }
+                    not_comparable(f, why);
+                    continue;
+                }
+            };
+            f.state = Some(b.state);
+            f.state_reason = None;
+            f.via = Some(b.via);
+            f.tracked_ref = Some(default_branch.clone());
+            if b.state == DeployState::Behind
+                && let (Some(tag), Some(entry)) = (&b.deployed.tag, self.forges.get(i))
+                && let Some((kind, web)) = &entry.web
+            {
+                f.compare_url =
+                    compare_url(*kind, web, &entry.view.host, &slug, tag, &default_branch);
+            }
+            f.deployed = Some(b.deployed);
+            f.newer_tags = b.newer_tags;
+            f.mixed = b.mixed;
+        }
+    }
+
+    /// The first page of tags of `slug` on forge `i`: once per poll, from
+    /// the cache between two (RFC 0017 §6.2, T6). A `403` is said, not a
+    /// failure of the forge.
+    async fn tag_page(
+        &mut self,
+        i: usize,
+        slug: &Slug,
+        now: Timestamp,
+        poll: &mut Poll,
+        report: &mut ComponentReport,
+    ) -> TagsRead {
+        let key = slug.to_string();
+        let first_use = poll
+            .tags_used
+            .get_mut(i)
+            .is_some_and(|set| set.insert(key.clone()));
+        let fresh = first_use && poll.due.get(i).copied().unwrap_or(true);
+        let Some(entry) = self.forges.get_mut(i) else {
+            return TagsRead::NotRead;
+        };
+        let cached = entry.tags.get(&key).cloned();
+        if let Some(t) = cached.clone().filter(|_| !fresh) {
+            return t;
+        }
+        if entry.blocked_until.is_some_and(|t| t > now) {
+            return cached.unwrap_or(TagsRead::NotRead);
+        }
+        report.forge_calls = report.forge_calls.saturating_add(1);
+        let read = match entry.client.tags(slug).await {
+            Ok(page) => TagsRead::Page(page),
+            Err(ForgeFailure::Forbidden) => TagsRead::Forbidden,
+            Err(f) => {
+                let label = format!("{}:{slug}", entry.view.id);
+                if let LocationRead::Unreachable(m) = failure(entry, now, f) {
+                    report.errors.push(format!("tags of {label}: {m}"));
+                }
+                if let Some(x) = poll.failed.get_mut(i) {
+                    *x = true;
+                }
+                return TagsRead::NotRead;
+            }
+        };
+        entry.tags.insert(key, read.clone());
+        read
     }
 
     /// The head of `branch` on forge `i`: once per poll, from the cache

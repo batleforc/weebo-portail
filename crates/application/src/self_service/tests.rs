@@ -91,6 +91,9 @@ impl Forge for &Repos {
     async fn repo_file(&self, _: &Slug, _: &str, _: &RepoPath) -> Result<FileRead, ForgeFailure> {
         Err(ForgeFailure::Forbidden)
     }
+    async fn tags(&self, _: &Slug) -> Result<crate::components::TagPage, ForgeFailure> {
+        Err(ForgeFailure::Forbidden)
+    }
 }
 
 fn component() -> SelfServiceOfferSpec {

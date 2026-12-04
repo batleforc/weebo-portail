@@ -203,6 +203,7 @@ dependencies = [
  "catalog-api",
  "jiff",
  "jsonschema",
+ "semver",
  "serde",
  "serde-saphyr",
  "serde_json",

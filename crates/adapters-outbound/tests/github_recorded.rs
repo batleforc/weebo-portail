@@ -223,3 +223,46 @@ async fn a_definition_is_read_by_its_path_at_the_head() {
         FileRead::Found(testkit::forgejo::OPENAPI.as_bytes().to_vec())
     );
 }
+
+/// RFC 0017 T6: GitHub's first page of tags (100, ≈ 35 KiB, past what a
+/// raw answer may keep for a `304`) is kept reduced with its ETag, so the
+/// next read is conditional and served from it; a `403` is `Forbidden`.
+#[tokio::test]
+async fn tags_page_is_conditional_after_first_read() {
+    let (pem, public) = app_key();
+    let recorded = RecordedGithub::start(public).await;
+    let forge = GithubForge::new(
+        &recorded.url,
+        APP_ID,
+        AppKey::from_pem(pem.as_bytes()).unwrap(),
+        None,
+    )
+    .unwrap();
+    assert!(testkit::github::tags_page().len() > 32 * 1024);
+    let image = slug("batleforc/WeeboDevImage");
+    let first = forge.tags(&image).await.unwrap();
+    assert_eq!(first.tags.len(), 100);
+    assert!(first.full, "100 is GitHub's page bound");
+    assert_eq!(
+        first.tags[0],
+        ("v0.100.0".to_owned(), format!("{:0>40x}", 100))
+    );
+    let second = forge.tags(&image).await.unwrap();
+    assert_eq!(second, first, "the reduced list, from the 304");
+    let asked: Vec<String> = recorded
+        .seen()
+        .into_iter()
+        .filter(|l| l.contains("/tags?"))
+        .collect();
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert!(
+        asked
+            .iter()
+            .all(|l| l.starts_with("GET /repos/batleforc/WeeboDevImage/tags?per_page=100 ")),
+        "{asked:?}"
+    );
+    assert_eq!(
+        forge.tags(&slug("x/denied")).await.unwrap_err(),
+        ForgeFailure::Forbidden
+    );
+}

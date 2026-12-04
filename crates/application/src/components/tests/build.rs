@@ -322,6 +322,7 @@ fn brick(name: &str, labels: &[(&str, &str)], repo: &str, project: &str) -> Appl
         health: None,
         sources: Vec::new(),
         deployed_at: None,
+        images: Vec::new(),
     }
 }
 

@@ -109,7 +109,8 @@ pub struct ProjectSummary {
 pub struct DeploySummary {
     pub name: String,
     pub state: Option<DeployStateView>,
-    /// The deployed commit, 7 characters (shown, never compared).
+    /// The deployed commit, 7 characters (shown, never compared), or the
+    /// tag on path 2.
     pub version: Option<String>,
     pub deployed_at: Option<String>,
 }
@@ -142,13 +143,19 @@ pub enum DeployReasonView {
     NoProjectSource,
     TooManyRefs,
     RefInvalid,
+    TagNotFound,
+    NotSemver,
+    TagsForbidden,
 }
 
-/// Where the version comes from (`commit` in RFC 0017 phase 1).
+/// Where the version comes from: a commit (path 1), an image's or the
+/// chart's tag (path 2).
 #[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum DeployViaView {
     Commit,
+    Image,
+    Chart,
 }
 
 /// The facets left out of the 32 (RFC 0017 §4.2).
@@ -757,6 +764,24 @@ pub struct ProjectDeployment {
     pub pinned: bool,
     /// The compare page on the forge, `https://` only; when behind.
     pub compare_url: Option<String>,
+    /// Path 2: the repository's tag it runs (and its commit).
+    pub deployed: Option<DeployedView>,
+    /// Path 2: the stable tags above it, highest first (16 at most).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schema(required = false)]
+    pub newer_tags: Vec<String>,
+    /// Path 2: several versions in this Application; the highest shown.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[schema(required = false)]
+    pub mixed: bool,
+}
+
+/// What a path-2 Application runs (RFC 0017 §4.4).
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeployedView {
+    pub tag: Option<String>,
+    pub commit: Option<String>,
 }
 
 fn ready_of(c: &Component) -> (Option<bool>, Option<String>, Option<String>) {
@@ -877,7 +902,11 @@ fn summary(
                     .map(|f| DeploySummary {
                         name: f.name.clone(),
                         state: f.state.map(DeployStateView::from),
-                        version: f.revision.as_ref().map(|r| r.chars().take(7).collect()),
+                        version: f
+                            .deployed
+                            .as_ref()
+                            .and_then(|d| d.tag.clone())
+                            .or_else(|| f.revision.as_ref().map(|r| r.chars().take(7).collect())),
                         deployed_at: f.deployed_at.clone(),
                     })
                     .collect()
@@ -996,6 +1025,8 @@ impl From<&Component> for Project {
                 deployed_at: f.deployed_at.clone(),
                 via: f.via.and_then(|v| match v {
                     DeployVia::Commit => Some(DeployViaView::Commit),
+                    DeployVia::Image => Some(DeployViaView::Image),
+                    DeployVia::Chart => Some(DeployViaView::Chart),
                     DeployVia::Unknown => None,
                 }),
                 state: f.state.map(DeployStateView::from),
@@ -1003,6 +1034,9 @@ impl From<&Component> for Project {
                     DeployStateReason::NoProjectSource => Some(DeployReasonView::NoProjectSource),
                     DeployStateReason::TooManyRefs => Some(DeployReasonView::TooManyRefs),
                     DeployStateReason::RefInvalid => Some(DeployReasonView::RefInvalid),
+                    DeployStateReason::TagNotFound => Some(DeployReasonView::TagNotFound),
+                    DeployStateReason::NotSemver => Some(DeployReasonView::NotSemver),
+                    DeployStateReason::TagsForbidden => Some(DeployReasonView::TagsForbidden),
                     DeployStateReason::Unknown => None,
                 }),
                 tracked_ref: f.tracked_ref.clone(),
@@ -1012,6 +1046,12 @@ impl From<&Component> for Project {
                     .as_deref()
                     .and_then(safe_link)
                     .map(str::to_owned),
+                deployed: f.deployed.as_ref().map(|d| DeployedView {
+                    tag: d.tag.clone(),
+                    commit: d.commit.clone(),
+                }),
+                newer_tags: f.newer_tags.clone(),
+                mixed: f.mixed,
             })
             .collect();
         p.facets_omitted = status.facets_omitted.map(FacetsOmittedView::from);
@@ -1379,6 +1419,9 @@ mod tests {
                 tracked_ref: Some("develop".into()),
                 pinned: false,
                 compare_url: Some("javascript:x".into()),
+                deployed: None,
+                newer_tags: Vec::new(),
+                mixed: false,
             }],
             checks: vec![Check {
                 name: "argocd".into(),
@@ -1491,6 +1534,31 @@ mod tests {
         // Not ready: nothing of it.
         let s = summary(&component(false), false, None, true);
         assert!(s.repo_keys.is_empty() && s.deploy.is_empty());
+    }
+
+    /// RFC 0017 phase 2: on path 2 the list shows the tag, the card the
+    /// tag, where it comes from, the newer tags and `mixed`.
+    #[test]
+    fn a_tag_reaches_the_list_and_the_card() {
+        let mut c = component(true);
+        if let Some(f) = c.status.as_mut().and_then(|s| s.facets.first_mut()) {
+            f.revision = None;
+            f.via = Some(DeployVia::Chart);
+            f.deployed = Some(catalog_api::DeployedVersion {
+                tag: Some("v0.3.0".into()),
+                commit: Some("5129c0cf6a7b8c9d0e1f2a3b4c5d6e7f80912345".into()),
+            });
+            f.newer_tags = vec!["v0.7.0".into(), "v0.6.0".into()];
+            f.mixed = true;
+        }
+        let s = summary(&c, false, None, true);
+        assert_eq!(s.deploy[0].version.as_deref(), Some("v0.3.0"));
+        let json = serde_json::to_value(Project::from(&c)).unwrap();
+        let d = &json["deployments"][0];
+        assert_eq!(d["via"], "chart");
+        assert_eq!(d["deployed"]["tag"], "v0.3.0");
+        assert_eq!(d["newerTags"], serde_json::json!(["v0.7.0", "v0.6.0"]));
+        assert_eq!(d["mixed"], true);
     }
 
     /// RFC 0014 §13: a value written by a newer operator reads, and is

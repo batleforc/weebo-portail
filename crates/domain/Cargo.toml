@@ -16,6 +16,7 @@ thiserror = { workspace = true }
 # Already in the graph (the operator's and the portal's configs): mise.toml, mise.lock.
 toml = { workspace = true }
 jsonschema = { workspace = true }
+semver = { workspace = true }
 weebo-kit-domain = { workspace = true }
 
 [lints]

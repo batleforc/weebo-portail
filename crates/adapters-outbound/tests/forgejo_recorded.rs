@@ -221,3 +221,41 @@ async fn tree_pages_are_bounded() {
     assert_eq!((huge.read, huge.pages), (TreeRead::TooLarge, 5));
     assert!(forge.tree(&slug("x/huge"), "../x").await.is_err());
 }
+
+/// RFC 0017 §6.2: Forgejo's tags, `limit=50`; reduced to `(tag, commit)`,
+/// a name that could move a path dropped (T9); conditional after the
+/// first read; 50 is a full page; past 2 MiB, a full page without tags;
+/// `403` is `Forbidden`.
+#[tokio::test]
+async fn forgejo_tags_are_reduced_and_conditional() {
+    let recorded = RecordedForgejo::start().await;
+    let forge = ForgejoForge::new(&recorded.url, None, None).unwrap();
+    let image = slug("batleforc-org/WeeboDevImage");
+    let page = forge.tags(&image).await.unwrap();
+    let names: Vec<&str> = page.tags.iter().map(|(t, _)| t.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "v0.7.0", "v0.6.0", "v0.5.0", "v0.4.0", "v0.3.0", "v0.2.0", "v0.1.0"
+        ]
+    );
+    assert_eq!(page.tags[0].1, format!("{:0>40x}", 0));
+    assert!(!page.full);
+    assert_eq!(forge.tags(&image).await.unwrap(), page, "from the 304");
+    assert!(
+        recorded
+            .seen()
+            .iter()
+            .any(|l| l.starts_with("GET batleforc-org/WeeboDevImage/tags?limit=50 "))
+    );
+
+    let full = forge.tags(&slug("x/full")).await.unwrap();
+    assert_eq!((full.tags.len(), full.full), (50, true));
+    let big = forge.tags(&slug("x/big")).await.unwrap();
+    assert_eq!((big.tags.len(), big.full), (0, true), "2 MiB bound");
+    assert_eq!(
+        forge.tags(&slug("x/denied")).await.unwrap_err(),
+        ForgeFailure::Forbidden
+    );
+    assert!(forge.tags(&slug("x/quota")).await.is_err());
+}

@@ -31,6 +31,10 @@ export function deployState(d: ProjectDeployment): string | undefined {
   if (d.state == null) {
     return undefined;
   }
+  const newest = d.newerTags?.[0];
+  if (d.state === "behind" && newest) {
+    return t.newer(d.newerTags?.length ?? 0, newest);
+  }
   const ref = d.trackedRef ? refShown(d.trackedRef) : undefined;
   if ((d.state === "upToDate" || d.state === "behind") && d.pinned && ref) {
     return t.pinned(ref, stateWord(d.state));
@@ -42,6 +46,11 @@ export function deployState(d: ProjectDeployment): string | undefined {
     return t.notComparable(t.reasons[d.stateReason]);
   }
   return stateWord(d.state);
+}
+
+/** What an Application runs, as shown: its tag (path 2), else its commit on 7 characters. */
+export function deployedShown(d: ProjectDeployment): string | undefined {
+  return d.deployed?.tag ?? shortCommit(d.revision);
 }
 
 /** The project whose repository deploys `brick`, among those the viewer lists (RFC 0017 §4.2): resolved here, never by the API (T7). */

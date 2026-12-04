@@ -304,6 +304,7 @@ mod tests {
             health: None,
             sources: Vec::new(),
             deployed_at: None,
+            images: Vec::new(),
         }
     }
 
@@ -364,6 +365,7 @@ mod tests {
                 target_revision: "develop".into(),
                 deployed: Some(rev.repeat(5)),
                 synced: Some("ffffffff".repeat(5)),
+                ..Default::default()
             }];
             a.deployed_at = Some("2026-12-03T10:52:10Z".into());
             a

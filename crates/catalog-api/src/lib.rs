@@ -499,7 +499,8 @@ pub struct Facet {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 64))]
     pub deployed_at: Option<String>,
-    /// Where the version comes from (`commit` in phase 1).
+    /// Where the version comes from: `commit` (path 1), `image` or `chart`
+    /// (path 2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via: Option<DeployVia>,
     /// Up to date, behind, not comparable or unknown: an information,
@@ -521,16 +522,51 @@ pub struct Facet {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex(pattern = r"^https://"), length(max = 2048))]
     pub compare_url: Option<String>,
+    /// RFC 0017 §4.2, path 2: the tag of the repository an image or the
+    /// chart of the project runs, and its commit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deployed: Option<DeployedVersion>,
+    /// Path 2: the stable semver tags of the first page above the deployed
+    /// one, highest first, 16 at most (`MAX_NEWER_TAGS`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(
+        length(max = 16),
+        inner(regex(pattern = r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$"))
+    )]
+    pub newer_tags: Vec<String>,
+    /// Path 2: the Application runs several versions of the project; the
+    /// highest is `deployed`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mixed: bool,
 }
 
-/// Where a facet's version comes from (RFC 0017 §4.2). `Unknown`: written
-/// by a newer operator (phase 2 adds `image` and `chart`).
+/// Most `newerTags` kept on a facet (RFC 0017 §4.4).
+pub const MAX_NEWER_TAGS: usize = 16;
+
+/// What a path-2 facet runs (RFC 0017 §4.4, `deployed {commit?, tag?}`):
+/// path 1 says its commit in `revision`.
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeployedVersion {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$"))]
+    pub tag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^([0-9a-f]{40}|[0-9a-f]{64})$"))]
+    pub commit: Option<String>,
+}
+
+/// Where a facet's version comes from (RFC 0017 §4.2): a commit of the
+/// project's repository (path 1), the tag of an image or of the chart of
+/// the project (path 2). `Unknown`: written by a newer operator.
 #[derive(
     Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, JsonSchema,
 )]
 #[serde(rename_all = "camelCase")]
 pub enum DeployVia {
     Commit,
+    Image,
+    Chart,
     #[serde(other)]
     Unknown,
 }
@@ -554,12 +590,19 @@ pub enum DeployState {
 )]
 pub enum DeployStateReason {
     /// No source of the Application reads a confirmed location of the
-    /// project (phase 1 has no artefact path).
+    /// project, and no image nor chart is named after it.
     NoProjectSource,
     /// More than 4 tracked refs to read for the project this pass.
     TooManyRefs,
     /// `targetRevision` is neither a commit nor a branch name `branch_ok`.
     RefInvalid,
+    /// Path 2: an artefact of the project, its tag absent from the first
+    /// page of the repository's tags (or that page too large).
+    TagNotFound,
+    /// Path 2: the project's artefacts carry no semver tag (`latest`…).
+    NotSemver,
+    /// Path 2: the forge refuses the list of tags (`403`).
+    TagsForbidden,
     #[serde(other)]
     Unknown,
 }

@@ -43,6 +43,7 @@ fuzz_target!(|data: &[u8]| {
             health: None,
             sources: Vec::new(),
             deployed_at: None,
+            images: Vec::new(),
         };
         let settings = catalog_domain::ArgocdSettings {
             namespace: "argocd".into(),

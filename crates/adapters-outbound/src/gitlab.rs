@@ -15,7 +15,7 @@
 //! ```
 
 use catalog_application::components::{
-    BranchHead, FileRead, Forge, ForgeFailure, TreeAnswer, TreeRead,
+    BranchHead, FileRead, Forge, ForgeFailure, TagPage, TreeAnswer, TreeRead,
 };
 use catalog_domain::build::{self, StatusBody};
 use catalog_domain::component::RepoMeta;
@@ -250,6 +250,14 @@ impl Forge for GitlabForge {
             commit: b.commit.id.chars().take(64).collect(),
             protected: b.protected,
         })
+    }
+
+    /// `GET …/repository/tags?per_page=100` (RFC 0017 §6.2), newest first;
+    /// each tag carries its message and release, hence 2 MiB read.
+    async fn tags(&self, slug: &Slug) -> Result<TagPage, ForgeFailure> {
+        let mut url = self.url(slug, "/repository/tags")?;
+        url.query_pairs_mut().append_pair("per_page", "100");
+        self.client.tags(url, self.headers(), 100).await
     }
 }
 

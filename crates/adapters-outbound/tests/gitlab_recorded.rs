@@ -159,3 +159,42 @@ async fn a_definition_is_read_by_its_path_as_one_segment() {
         FileRead::Found(testkit::forgejo::OPENAPI.as_bytes().to_vec())
     );
 }
+
+/// RFC 0017 §6.2: GitLab's tags (`per_page=100`) carry messages and
+/// releases; only `(tag, commit.id)` is kept (not `target`, an annotated
+/// tag's own object), conditional after the first read; past 2 MiB, a
+/// full page without tags; `403` is `Forbidden`.
+#[tokio::test]
+async fn gitlab_tags_are_reduced_and_conditional() {
+    let recorded = RecordedGitlab::start().await;
+    let forge = GitlabForge::new(&recorded.url, None, None).unwrap();
+    let test = slug("batleforc/weebo-test");
+    let page = forge.tags(&test).await.unwrap();
+    assert_eq!(
+        page.tags,
+        [
+            (
+                "v1.1.0".to_owned(),
+                "1b2c3d4e5f60718293a4b5c6d7e8f90123456789".to_owned()
+            ),
+            (
+                "v1.0.0".to_owned(),
+                "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567".to_owned()
+            ),
+        ]
+    );
+    assert!(!page.full);
+    assert_eq!(forge.tags(&test).await.unwrap(), page, "from the 304");
+    assert!(
+        recorded
+            .seen()
+            .iter()
+            .any(|l| l.starts_with("GET batleforc%2Fweebo-test/repository/tags?per_page=100 "))
+    );
+    let big = forge.tags(&slug("x/big")).await.unwrap();
+    assert_eq!((big.tags.len(), big.full), (0, true), "2 MiB bound");
+    assert_eq!(
+        forge.tags(&slug("x/denied")).await.unwrap_err(),
+        ForgeFailure::Forbidden
+    );
+}

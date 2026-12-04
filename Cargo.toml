@@ -75,6 +75,8 @@ serde = { version = "1", features = ["derive"] }
 schemars = "1.2"
 jiff = { version = "0.2", features = ["serde"] }
 toml = "1"
+# RFC 0017 §8: already in Cargo.lock (rustc_version), now direct in `domain`.
+semver = "1.0.28"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 # Dex (portal). rustls only, no redirect followed (set in code).

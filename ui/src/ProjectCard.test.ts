@@ -108,11 +108,45 @@ test("pinned, not comparable, unknown, and what the 32 left out", () => {
   }).get("#sec-deploiement");
   expect(sec.text()).toContain("épinglée sur v2.1.0 · en retard");
   expect(sec.find("a[href^='javascript']").exists()).toBe(false);
-  expect(sec.text()).toContain("non comparable : aucune source de ce projet");
+  expect(sec.text()).toContain("non comparable : aucune source ni artefact de ce projet");
   expect(sec.text()).toContain("état inconnu");
   expect(sec.text()).toContain("et 2 autres Applications, toutes à jour.");
   const some = card({ deployments: [app({})], facetsOmitted: { total: 3, upToDate: 1 } }).get("#sec-deploiement");
   expect(some.text()).toContain("et 3 autres Applications.");
+});
+
+// RFC 0017 phase 2 (§4.5): the tag of the chart or image, behind by the
+// newer stable tags, several versions said, the new causes in words.
+test("path 2: the tag, where it comes from, the newer versions", () => {
+  const url = "https://github.com/batleforc/weebo-portail/compare/v0.3.0...main";
+  const sec = card({
+    deployments: [
+      app({
+        name: "weebo-portail", revision: null, via: "chart", state: "behind", trackedRef: "main", compareUrl: url,
+        deployed: { tag: "v0.3.0", commit: REV }, newerTags: ["v0.7.0", "v0.6.0", "v0.5.0", "v0.4.0"],
+      }),
+      app({ name: "portal-dev", revision: null, via: "chart", state: "behind", trackedRef: "main", deployed: { tag: "v0.6.0", commit: null }, newerTags: ["v0.7.0"] }),
+      app({ name: "api", revision: null, via: "image", state: "upToDate", deployed: { tag: "v1.4.0", commit: null }, mixed: true }),
+      app({ name: "many", revision: null, via: "image", state: "behind", deployed: { tag: "v0.1.0", commit: null }, newerTags: Array.from({ length: 16 }, (_, i) => `v1.${String(16 - i)}.0`) }),
+    ],
+  }).get("#sec-deploiement");
+  expect(sec.text()).toContain("v0.3.0 (chart)");
+  expect(sec.text()).toContain("en retard : 4 versions plus récentes (v0.7.0)");
+  expect(sec.text()).not.toContain("en retard sur main");
+  expect(sec.get(`a[href='${url}']`).text()).toContain("Comparer v0.3.0…main sur la forge");
+  expect(sec.text()).toContain("en retard : 1 version plus récente (v0.7.0)");
+  expect(sec.text()).toContain("v1.4.0 (image)");
+  expect(sec.text()).toContain("plusieurs versions dans cette Application");
+  expect(sec.text()).toContain("en retard : au moins 16 versions plus récentes (v1.16.0)");
+});
+
+test("path 2: each cause of « non comparable » in words", () => {
+  const nc = (stateReason: "tagNotFound" | "notSemver" | "tagsForbidden") =>
+    app({ name: stateReason, revision: null, via: null, state: "notComparable", stateReason });
+  const sec = card({ deployments: [nc("tagNotFound"), nc("notSemver"), nc("tagsForbidden")] }).get("#sec-deploiement");
+  expect(sec.text()).toContain("non comparable : version absente des derniers tags du dépôt");
+  expect(sec.text()).toContain("non comparable : aucun tag de version (semver) sur ses images");
+  expect(sec.text()).toContain("non comparable : la forge refuse la liste des tags");
 });
 
 test("no contact: no line in the facts, one sentence in the tab", () => {

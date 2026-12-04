@@ -18,6 +18,8 @@
 //! | `x/busy` 429 · `x/broken` 502 · `x/moved` 302 · anything else 404 |
 //! | `batleforc/WeeboDevImage` at `f0e1d2c…` (RFC 0008 phase 3) | combined status (an external CI) and check runs (`build` failing, `clippy` running) |
 //! | `x/nochecks/commits/…/check-runs` | 403 (the App lacks « Checks ») |
+//! | `batleforc/WeeboDevImage` tags (RFC 0017 phase 2) | a full page of 100 (`v0.100.0`…`v0.1.0`, 35 KiB as GitHub's), ETag then 304 |
+//! | `x/denied/tags` | 403 (not a quota) |
 #![expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,
@@ -157,6 +159,21 @@ impl RecordedGithub {
     }
 }
 
+/// RFC 0017 §6.2: GitHub's first page of tags, its own fields (≈ 35 KiB),
+/// `v0.100.0` down to `v0.1.0`; the commit of `v0.<i>.0` is `<i>` on 40.
+pub fn tags_page() -> String {
+    let items: Vec<String> = (1..=100)
+        .rev()
+        .map(|i| {
+            let sha = format!("{i:0>40x}");
+            format!(
+                r#"{{"name":"v0.{i}.0","zipball_url":"https://api.github.com/repos/batleforc/WeeboDevImage/zipball/refs/tags/v0.{i}.0","tarball_url":"https://api.github.com/repos/batleforc/WeeboDevImage/tarball/refs/tags/v0.{i}.0","commit":{{"sha":"{sha}","url":"https://api.github.com/repos/batleforc/WeeboDevImage/commits/{sha}"}},"node_id":"MDM6UmVmMjQ1NjcyODkyOnJlZnMvdGFncy92MC57aX0uMA=="}}"#
+            )
+        })
+        .collect();
+    format!("[{}]", items.join(","))
+}
+
 fn json(status: StatusCode, body: &'static str) -> Response {
     (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
@@ -180,6 +197,10 @@ async fn recorded(State(gh): State<RecordedGithub>, req: Request) -> Response {
         .headers()
         .get(header::IF_NONE_MATCH)
         .is_some_and(|v| v == "\"g1\"");
+    let tags_hit = req
+        .headers()
+        .get(header::IF_NONE_MATCH)
+        .is_some_and(|v| v == "\"gt1\"");
     let path = req.uri().path().to_owned();
     let query = req.uri().query().unwrap_or_default().to_owned();
     let shown = if auth.starts_with("Bearer ey") {
@@ -225,6 +246,20 @@ async fn recorded(State(gh): State<RecordedGithub>, req: Request) -> Response {
     }
     let path = path.trim_start_matches("/repos/");
     match path {
+        "batleforc/WeeboDevImage/tags" if tags_hit => StatusCode::NOT_MODIFIED.into_response(),
+        "batleforc/WeeboDevImage/tags" if query == "per_page=100" => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "application/json"),
+                (header::ETAG, "\"gt1\""),
+            ],
+            tags_page(),
+        )
+            .into_response(),
+        "x/denied/tags" => json(
+            StatusCode::FORBIDDEN,
+            r#"{"message":"Resource not accessible by integration"}"#,
+        ),
         "batleforc/WeeboDevImage" if etag_hit => StatusCode::NOT_MODIFIED.into_response(),
         "batleforc/WeeboDevImage" | "x/nofile" | "x/big" => {
             let mut r = json(StatusCode::OK, REPO);

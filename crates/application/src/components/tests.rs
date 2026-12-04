@@ -236,6 +236,8 @@ struct FakeForge {
     protected: Mutex<Option<bool>>,
     /// RFC 0017: the head of `slug branch` for a branch other than `main`.
     branches: Mutex<BTreeMap<String, Result<String, ForgeFailure>>>,
+    /// RFC 0017 phase 2: the first page of tags by slug (empty by default).
+    tags: Mutex<BTreeMap<String, Result<TagPage, ForgeFailure>>>,
 }
 
 impl Forge for &FakeForge {
@@ -391,6 +393,15 @@ impl Forge for &FakeForge {
             .cloned()
             .unwrap_or(Ok(FileRead::Absent))
     }
+    async fn tags(&self, slug: &Slug) -> Result<TagPage, ForgeFailure> {
+        self.calls.lock().unwrap().push(format!("tags {slug}"));
+        self.tags
+            .lock()
+            .unwrap()
+            .get(&slug.to_string())
+            .cloned()
+            .unwrap_or(Ok(TagPage::default()))
+    }
 }
 
 struct NoMirrors;
@@ -445,6 +456,7 @@ fn forge() -> FakeForge {
         repo_files: Mutex::default(),
         protected: Mutex::default(),
         branches: Mutex::default(),
+        tags: Mutex::default(),
     }
 }
 
@@ -800,6 +812,7 @@ fn app(name: &str, namespace: &str, target: &str, health: &str) -> ApplicationVi
         health: Some(health.into()),
         sources: Vec::new(),
         deployed_at: None,
+        images: Vec::new(),
     }
 }
 

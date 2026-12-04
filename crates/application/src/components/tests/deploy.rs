@@ -4,6 +4,7 @@
 
 use catalog_api::{CheckValue, DeployVia, FacetsOmitted};
 use catalog_domain::AppSource;
+use catalog_domain::deploy::TagPage;
 
 use super::*;
 
@@ -54,8 +55,10 @@ fn deployed(name: &str, repo: &str, target: &str, deployed: &str, synced: &str) 
             target_revision: target.into(),
             deployed: Some(deployed.into()),
             synced: Some(synced.into()),
+            ..Default::default()
         }],
         deployed_at: Some("2026-12-03T10:52:10Z".into()),
+        images: Vec::new(),
     }
 }
 
@@ -390,4 +393,209 @@ async fn an_old_crd_gets_no_deployment_field() {
     );
     let calls = f.calls.lock().unwrap().clone();
     assert!(!calls.iter().any(|c| c.contains("develop")), "{calls:?}");
+}
+
+/// RFC 0017 phase 2: an Application tied by its label, deploying the
+/// project's chart at `version` (the history's) and `images`.
+fn by_chart(name: &str, version: &str, images: &[&str]) -> ApplicationView {
+    let mut a = deployed(name, "ghcr.io/batleforc-org/charts", "0.4.0", OLD, OLD);
+    a.sync = Some("OutOfSync".into());
+    a.labels
+        .insert(catalog_api::LABEL_COMPONENT.into(), TARGET.into());
+    a.sources = vec![AppSource {
+        repo_url: "ghcr.io/batleforc-org/charts".into(),
+        target_revision: "0.4.0".into(),
+        chart: Some("weebodevimage".into()),
+        chart_version: Some(version.into()),
+        ..AppSource::default()
+    }];
+    a.images = images.iter().map(|i| (*i).to_owned()).collect();
+    a
+}
+
+/// The repository's first page, newest first, as GitHub lists it.
+fn tag_page(full: bool) -> TagPage {
+    TagPage {
+        tags: ["v0.7.0", "v0.6.0", "v0.5.0", "v0.4.0", "v0.3.0", "v0.2.0"]
+            .iter()
+            .map(|t| ((*t).to_owned(), TAG.to_owned()))
+            .collect(),
+        full,
+    }
+}
+
+/// §4.2, path 2 (§6.P.0, weebo-portail): the chart at `0.3.0` is
+/// `v0.3.0 (chart)`, behind 4 stable tags, compared with the default
+/// branch; one read of tags for the project, none for a project without
+/// such an artefact.
+#[tokio::test]
+async fn the_artefact_path_finds_the_deployed_tag() {
+    let f = deploy_forge();
+    f.tags
+        .lock()
+        .unwrap()
+        .insert(IMAGE.into(), Ok(tag_page(false)));
+    let s = project();
+    let apps = [
+        by_chart(
+            "portal",
+            "0.3.0",
+            &[
+                "ghcr.io/batleforc-org/weebodevimage:0.3.0",
+                "ghcr.io/batleforc-org/weebodevimage-operator:0.3.0",
+            ],
+        ),
+        by_chart("newest", "0.7.0", &[]),
+        by_chart("lost", "0.0.1", &[]),
+        by_chart("latest", "latest", &["ghcr.io/x/weebodevimage:latest"]),
+    ];
+    let settings = argo();
+    let mut pass = ComponentPass::new(&s, vec![web_entry(&f)], None::<Mirrors<NoMirrors>>);
+    let r = pass
+        .run_with(at("2026-12-03T11:00:00Z"), Some((&apps, &settings)))
+        .await;
+    assert_eq!(r.beats, ["forgejo"], "{r:?}");
+    let st = status_of(&s, "weebodevimage");
+
+    let p = facet(&st, "portal");
+    assert_eq!(p.via, Some(DeployVia::Chart));
+    assert_eq!(
+        p.deployed.as_ref().and_then(|d| d.tag.as_deref()),
+        Some("v0.3.0")
+    );
+    assert_eq!(
+        p.deployed.as_ref().and_then(|d| d.commit.as_deref()),
+        Some(TAG)
+    );
+    assert_eq!(p.revision, None, "path 2 says no commit of the history");
+    assert_eq!(
+        p.state,
+        Some(DeployState::Behind),
+        "OutOfSync plays no part"
+    );
+    assert_eq!(p.newer_tags, ["v0.7.0", "v0.6.0", "v0.5.0", "v0.4.0"]);
+    assert!(!p.mixed);
+    assert_eq!(p.tracked_ref.as_deref(), Some("main"));
+    assert_eq!(
+        p.compare_url.as_deref(),
+        Some(&*format!("{URL}/compare/v0.3.0...main"))
+    );
+
+    let n = facet(&st, "newest");
+    assert_eq!(n.state, Some(DeployState::UpToDate));
+    assert_eq!((n.compare_url.as_deref(), n.newer_tags.len()), (None, 0));
+
+    let l = facet(&st, "lost");
+    assert_eq!(
+        (l.state, l.state_reason),
+        (
+            Some(DeployState::NotComparable),
+            Some(DeployStateReason::TagNotFound)
+        )
+    );
+    let n = facet(&st, "latest");
+    assert_eq!(n.state_reason, Some(DeployStateReason::NotSemver));
+
+    let calls = f.calls.lock().unwrap().clone();
+    assert_eq!(
+        calls.iter().filter(|c| c.starts_with("tags ")).count(),
+        1,
+        "one page per project and poll: {calls:?}"
+    );
+}
+
+/// §4.3: a refused list is `TagsForbidden`, not a forge failure; a
+/// project without an artefact of its own reads no tags.
+#[tokio::test]
+async fn a_refused_list_of_tags_is_said() {
+    let f = deploy_forge();
+    f.tags
+        .lock()
+        .unwrap()
+        .insert(IMAGE.into(), Err(ForgeFailure::Forbidden));
+    let s = project();
+    let apps = [by_chart("portal", "0.3.0", &[])];
+    let settings = argo();
+    let mut pass = ComponentPass::new(&s, vec![web_entry(&f)], None::<Mirrors<NoMirrors>>);
+    let r = pass
+        .run_with(at("2026-12-03T11:00:00Z"), Some((&apps, &settings)))
+        .await;
+    assert_eq!(r.beats, ["forgejo"], "{r:?}");
+    let st = status_of(&s, "weebodevimage");
+    assert_eq!(
+        facet(&st, "portal").state_reason,
+        Some(DeployStateReason::TagsForbidden)
+    );
+
+    // An Application of a foreign chart: no read of tags at all.
+    let f = deploy_forge();
+    let s = project();
+    let mut foreign = by_chart("redis", "7.2.0", &["docker.io/library/redis:7.2.0"]);
+    foreign.sources[0].chart = Some("redis".into());
+    let apps = [foreign];
+    let mut pass = ComponentPass::new(&s, vec![web_entry(&f)], None::<Mirrors<NoMirrors>>);
+    pass.run_with(at("2026-12-03T11:00:00Z"), Some((&apps, &settings)))
+        .await;
+    let st = status_of(&s, "weebodevimage");
+    assert_eq!(
+        facet(&st, "redis").state_reason,
+        Some(DeployStateReason::NoProjectSource)
+    );
+    let calls = f.calls.lock().unwrap().clone();
+    assert!(!calls.iter().any(|c| c.starts_with("tags ")), "{calls:?}");
+}
+
+/// T6: with path 2, two passes without a deployment still write once; the
+/// tags are read once per poll, kept between two; an unanswered forge is
+/// « état inconnu » with the version found before.
+#[tokio::test]
+async fn two_passes_write_once_with_tags() {
+    let f = deploy_forge();
+    f.tags
+        .lock()
+        .unwrap()
+        .insert(IMAGE.into(), Ok(tag_page(true)));
+    let s = project();
+    let apps = [
+        by_chart("portal", "0.3.0", &[]),
+        deployed("develop", URL, "develop", DEV, DEV),
+    ];
+    let settings = argo();
+    let mut pass = ComponentPass::new(&s, vec![web_entry(&f)], None::<Mirrors<NoMirrors>>);
+    pass.run_with(at("2026-12-03T11:00:00Z"), Some((&apps, &settings)))
+        .await;
+    let r = pass
+        .run_with(at("2026-12-03T11:05:00Z"), Some((&apps, &settings)))
+        .await;
+    assert_eq!(r.forge_calls, 0, "between two polls, from the cache");
+    pass.run_with(at("2026-12-03T11:15:00Z"), Some((&apps, &settings)))
+        .await;
+    let tags = |f: &FakeForge| {
+        f.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| c.starts_with("tags "))
+            .count()
+    };
+    assert_eq!(tags(&f), 2, "read again at the next poll");
+    assert_eq!(*s.writes.lock().unwrap(), 1, "same answers, no write");
+
+    f.repo
+        .lock()
+        .unwrap()
+        .insert(IMAGE.into(), Err(ForgeFailure::Down("timeout".into())));
+    pass.run_with(at("2026-12-03T11:30:00Z"), Some((&apps, &settings)))
+        .await;
+    let st = status_of(&s, "weebodevimage");
+    let p = facet(&st, "portal");
+    assert_eq!(p.state, Some(DeployState::Unknown));
+    assert_eq!(p.state_reason, None);
+    assert_eq!(p.via, Some(DeployVia::Chart));
+    assert_eq!(
+        p.deployed.as_ref().and_then(|d| d.tag.as_deref()),
+        Some("v0.3.0"),
+        "the version found before"
+    );
+    assert_eq!(p.compare_url, None);
 }
