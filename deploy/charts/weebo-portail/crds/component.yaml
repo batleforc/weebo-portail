@@ -119,8 +119,8 @@
                       },
                       "type": "object"
                     },
-                    "description": "Who reads the sensitive tabs (RFC 0008 §4.1): `build`, `operations`,\nnothing else (CEL above: a free-key map, so a typo is refused, not\ndropped). Absent: the owning team alone.",
-                    "maxProperties": 2,
+                    "description": "Who reads the sensitive tabs (RFC 0008 §4.1): `build`, `operations`\nand, RFC 0020 §6.4, a plugin's `<plugin>.<tab>`, nothing else (CEL\nabove: a free-key map, so a typo is refused, not dropped). Absent:\nthe owning team alone.",
+                    "maxProperties": 16,
                     "type": "object"
                   },
                   "visibility": {
@@ -139,8 +139,8 @@
                 "type": "object",
                 "x-kubernetes-validations": [
                   {
-                    "message": "tabs only has the keys build and operations",
-                    "rule": "!has(self.tabs) || self.tabs.all(k, k in ['build', 'operations'])"
+                    "message": "tabs only has the keys build, operations and <plugin>.<tab>",
+                    "rule": "!has(self.tabs) || self.tabs.all(k, k.matches('^(build|operations|[a-z0-9-]+[.][a-z0-9-]+)$'))"
                   },
                   {
                     "message": "a tab is never more open than its project: tabs.*.visibility Public needs visibility Public",

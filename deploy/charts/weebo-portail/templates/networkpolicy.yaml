@@ -53,17 +53,21 @@ spec:
 {{- end }}
 {{- if eq $kind "gitlab" }}{{ $fqdns = append $fqdns (urlParse .baseUrl).host }}{{ end }}
 {{- end }}
-{{- /* RFC 0019 §6.2: one egress rule per alert source. */}}
+{{- /* RFC 0019 §6.2: one egress rule per alert source; RFC 0020 §6.1: and per egress of an enabled plugin's manifest. */}}
 {{- $alertRules := list }}
 {{- if .Values.operator.alerts.enabled }}
 {{- range .Values.operator.alerts.sources }}
-{{- $u := urlParse .url }}
-{{- $hostport := split ":" $u.host }}
-{{- if eq $u.scheme "https" }}
-{{- $alertRules = append $alertRules (dict "toFQDNs" (list (dict "matchName" $hostport._0)) "toPorts" (list (dict "ports" (list (dict "port" ($hostport._1 | default "443") "protocol" "TCP"))))) }}
+{{- $alertRules = append $alertRules (include "weebo-portail.egressRule" .url | fromJson) }}
+{{- end }}
+{{- end }}
+{{- range (include "weebo-portail.plugins" . | fromJson).items }}
+{{- $cfg := .values.config | default dict }}
+{{- range (.manifest.needs | default dict).egress }}
+{{- if .from }}
+{{- $url := index $cfg (trimPrefix "config." .from) }}
+{{- if $url }}{{ $alertRules = append $alertRules (include "weebo-portail.egressRule" $url | fromJson) }}{{ end }}
 {{- else }}
-{{- $parts := splitList "." $hostport._0 }}
-{{- $alertRules = append $alertRules (dict "toEndpoints" (list (dict "matchLabels" (dict "k8s:io.kubernetes.pod.namespace" (index $parts 1)))) "toPorts" (list (dict "ports" (list (dict "port" ($hostport._1 | default "80") "protocol" "TCP"))))) }}
+{{- $alertRules = append $alertRules (dict "toFQDNs" (list (dict "matchName" .host)) "toPorts" (list (dict "ports" (list (dict "port" (toString .port) "protocol" "TCP"))))) }}
 {{- end }}
 {{- end }}
 {{- end }}

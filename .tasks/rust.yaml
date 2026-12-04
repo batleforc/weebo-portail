@@ -43,6 +43,17 @@ tasks:
     cmds:
       - mise exec -- cargo run -q -p portal-http --bin portal -- dump-spec > ui/openapi.json
 
+  plugins:copy:
+    desc: "Copy each plugin's manifest (crates/plugins/src/<id>/plugin.yaml) into the chart's plugins/<id>.yaml, the only copy the chart reads (RFC 0020 §6.1)"
+    cmds:
+      - mkdir -p deploy/charts/weebo-portail/plugins
+      - rm -f deploy/charts/weebo-portail/plugins/*.yaml
+      - |
+        for f in crates/plugins/src/*/plugin.yaml; do
+          [ -e "$f" ] || continue
+          cp "$f" "deploy/charts/weebo-portail/plugins/$(basename "$(dirname "$f")").yaml"
+        done
+
   crdgen:
     desc: "Write the CRDs of catalog-api into deploy/crd/ and the chart's crds/"
     cmds:

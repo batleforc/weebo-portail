@@ -1,0 +1,160 @@
+use super::*;
+
+const FAKE: &str = r#"
+id: fake
+title: Factice
+provides:
+  tabs: [{ id: onglet, title: Onglet, on: component }]
+  checks: [fake, fake-gate]
+needs:
+  egress: [{ from: config.url }]
+  rbac: [{ apiGroups: [wgpolicyk8s.io], resources: [policyreports], verbs: [list] }]
+  secrets: [token_file]
+config:
+  type: object
+  additionalProperties: false
+  required: [url]
+  properties:
+    url: { type: string }
+    token_file: { type: string }
+metrics: [weebo_plugin_fake_requests_total]
+"#;
+
+struct Fake(&'static str);
+struct Nothing;
+impl Running for Nothing {}
+
+impl Plugin for Fake {
+    fn manifest_yaml(&self) -> &'static str {
+        self.0
+    }
+    fn start(&self, _: &toml::Table) -> Result<Box<dyn Running>, PluginError> {
+        Ok(Box::new(Nothing))
+    }
+}
+
+static FAKE_PLUGIN: Fake = Fake(FAKE);
+static REGISTRY: &[&dyn Plugin] = &[&FAKE_PLUGIN];
+
+fn conf(text: &str) -> Result<Vec<Enabled>, PluginError> {
+    let table: toml::Table = toml::from_str(text).unwrap();
+    configure(REGISTRY, &table)
+}
+
+#[test]
+fn the_registry_of_the_repository_is_valid() {
+    manifests(PLUGINS).unwrap();
+    assert!(configure(PLUGINS, &toml::Table::new()).unwrap().is_empty());
+}
+
+#[test]
+fn absent_or_off_is_off_and_unchecked() {
+    assert!(conf("").unwrap().is_empty());
+    assert!(
+        conf("[fake]\nenabled = false\nnope = 1\n")
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn on_with_valid_keys_starts() {
+    let on = conf(
+        "[fake]\nenabled = true\nurl = \"https://sonar.weebo.poc\"\ntoken_file = \"/run/secrets/plugins/fake/token_file\"\n",
+    )
+    .unwrap();
+    assert_eq!(on.len(), 1);
+    assert!(!on[0].config.contains_key("enabled"));
+    on[0].start().unwrap();
+}
+
+#[test]
+fn bad_configurations_are_refused_with_the_id_and_the_key() {
+    for (text, says) in [
+        ("[nope]\nenabled = true\n", "plugins.nope"),
+        ("[fake]\nenabled = \"yes\"\n", "enabled"),
+        ("[fake]\nenabled = true\n", "url"),
+        (
+            "[fake]\nenabled = true\nurl = \"https://a.b\"\nextra = 1\n",
+            "extra",
+        ),
+        (
+            "[fake]\nenabled = true\nurl = \"http://sonar.weebo.poc\"\n",
+            "url: https://",
+        ),
+        (
+            "[fake]\nenabled = true\nurl = \"https://x@sonar\"\n",
+            "url: https://",
+        ),
+        (
+            "[fake]\nenabled = true\nurl = \"https://a.b\"\ntoken_file = \"/run/secrets/plugins/fake/../other/t\"\n",
+            "token_file",
+        ),
+        (
+            "[fake]\nenabled = true\nurl = \"https://a.b\"\ntoken_file = \"/run/secrets/plugins/other/t\"\n",
+            "token_file",
+        ),
+    ] {
+        let err = conf(text)
+            .err()
+            .unwrap_or_else(|| panic!("accepted: {text}"));
+        assert!(err.to_string().contains(says), "{text}: {err}");
+    }
+    // An in-cluster http source is fine (T3, as RFC 0019).
+    conf("[fake]\nenabled = true\nurl = \"http://sonar.tools.svc:9000\"\n").unwrap();
+}
+
+#[test]
+fn manifests_breaking_a_rule_are_refused() {
+    for (from, to) in [
+        ("id: fake", "id: Fake"),
+        ("checks: [fake, fake-gate]", "checks: [argocd]"),
+        ("checks: [fake, fake-gate]", "checks: [fake, fake]"),
+        (
+            "weebo_plugin_fake_requests_total",
+            "weebo_catalog_requests_total",
+        ),
+        ("verbs: [list]", "verbs: [list, delete]"),
+        ("resources: [policyreports]", "resources: [secrets]"),
+        ("resources: [policyreports]", "resources: ['*']"),
+        ("from: config.url", "from: config.nope"),
+        ("secrets: [token_file]", "secrets: [nope]"),
+        ("additionalProperties: false", "additionalProperties: true"),
+        ("title: Onglet", "title: ''"),
+        ("on: component", "on: page"),
+        ("metrics:", "unknown_key: 1\nmetrics:"),
+    ] {
+        let yaml = FAKE.replace(from, to);
+        assert_ne!(yaml, FAKE, "{from}");
+        assert!(Manifest::parse(&yaml).is_err(), "{to}");
+    }
+    let twice: &[&dyn Plugin] = &[&FAKE_PLUGIN, &FAKE_PLUGIN];
+    assert!(manifests(twice).is_err());
+}
+
+/// RFC 0020 §6.1: the chart's copies (`task recu`) are the manifests of the
+/// registry, no more, no less.
+#[test]
+fn manifests_match_the_chart() {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../deploy/charts/weebo-portail/plugins"
+    );
+    let mut copies: Vec<String> = std::fs::read_dir(dir)
+        .map(|d| {
+            d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(".yaml"))
+                .collect()
+        })
+        .unwrap_or_default();
+    copies.sort();
+    let mut ids: Vec<String> = Vec::new();
+    for p in PLUGINS {
+        let m = Manifest::parse(p.manifest_yaml()).unwrap();
+        let copy = std::fs::read_to_string(format!("{dir}/{}.yaml", m.id)).unwrap_or_default();
+        assert_eq!(copy, p.manifest_yaml(), "{}: run task recu", m.id);
+        ids.push(format!("{}.yaml", m.id));
+    }
+    ids.sort();
+    assert_eq!(copies, ids, "run task recu");
+}

@@ -15,6 +15,7 @@ members = [
     "crates/testkit",
     "crates/portal-auth",
     "crates/portal-http",
+    "crates/plugins",
 ]
 
 [workspace.package]
@@ -35,6 +36,7 @@ catalog-adapters-inbound = { path = "crates/adapters-inbound" }
 catalog-adapters-outbound = { path = "crates/adapters-outbound" }
 portal-auth = { path = "crates/portal-auth" }
 testkit = { path = "crates/testkit" }
+catalog-plugins = { path = "crates/plugins" }
 
 # Shared operator kit, pinned by tag (same as weebo-forgejo).
 weebo-kit-runtime = { git = "https://github.com/weebo-si-operator/weebo-operator-kit", tag = "v0.33.0" }

@@ -2,6 +2,7 @@
 {{- fail "operator.clusterSecrets must stay false: the catalog operator reads no Secret (RFC 0007 §6.4)" }}
 {{- end }}
 {{- $ns := .Release.Namespace }}
+{{- $root := . }}
 # The catalog operator: one pod, one account (RFC 0007 §6.2). Its rights,
 # listed one by one (clusterSecrets: false): read the Argo CD Applications,
 # the namespaces, the catalog, the WeeboSiUser/WeeboSiTeam and the
@@ -150,6 +151,38 @@ rules:
     resources: [ingressroutes]
     verbs: [get, list, watch]
   {{- end }}
+{{- $plugins := (include "weebo-portail.plugins" . | fromJson).items }}
+{{- range $plugins }}
+{{- $id := .id }}
+{{- with (.manifest.needs | default dict).rbac }}
+---
+# RFC 0020 §6.1, T2: the read rights of one enabled plugin, from its
+# manifest (checked by the registry: get, list, watch; never secrets).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: catalog-operator-plugin-{{ $id }}
+  labels:
+    {{- include "weebo-portail.labels" $root | nindent 4 }}
+rules:
+  {{- toYaml . | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: catalog-operator-plugin-{{ $id }}
+  labels:
+    {{- include "weebo-portail.labels" $root | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: catalog-operator-plugin-{{ $id }}
+subjects:
+  - kind: ServiceAccount
+    name: catalog-operator
+    namespace: {{ $ns }}
+{{- end }}
+{{- end }}
 ---
 # Writing RBAC (RFC 0007 §6.2): never bound cluster-wide. Each team
 # namespace binds it to the operator with a RoleBinding laid with the
@@ -458,6 +491,11 @@ spec:
             {{- if and .Values.operator.alerts.enabled .Values.operator.alerts.sources }}
             - { name: alerts, mountPath: /run/secrets/alerts, readOnly: true }
             {{- end }}
+            {{- range $plugins }}
+            {{- if .values.secret }}
+            - { name: plugin-{{ .id }}, mountPath: /run/secrets/plugins/{{ .id }}, readOnly: true }
+            {{- end }}
+            {{- end }}
           securityContext:
             {{- include "weebo-portail.containerSecurityContext" . | nindent 12 }}
           resources:
@@ -489,6 +527,14 @@ spec:
           secret:
             secretName: {{ .Values.operator.alerts.secret }}
             optional: true
+        {{- end }}
+        {{- range $plugins }}
+        {{- if .values.secret }}
+        # RFC 0020 T8: one mount per plugin, its own Secret.
+        - name: plugin-{{ .id }}
+          secret:
+            secretName: {{ .values.secret }}
+        {{- end }}
         {{- end }}
 {{- if include "weebo-portail.alertHooks" . }}
 ---

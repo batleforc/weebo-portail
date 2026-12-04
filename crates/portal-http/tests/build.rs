@@ -329,6 +329,7 @@ async fn the_build_tab_is_read_by_who_its_rbac_says() {
     for spec in [
         serde_json::json!({ "visibility": "Team", "tabs": { "build": { "visibility": "Public" } } }),
         serde_json::json!({ "tabs": { "biuld": { "visibility": "Team" } } }),
+        serde_json::json!({ "tabs": { "kyverno.conformite.x": { "visibility": "Team" } } }),
     ] {
         let mut spec = spec;
         spec["locations"] = serde_json::json!([{ "forge": "forgejo", "slug": IMAGE }]);
@@ -343,6 +344,24 @@ async fn the_build_tab_is_read_by_who_its_rbac_says() {
             "{r:?}"
         );
     }
+    // RFC 0020 §6.4: a plugin's tab is a key of its own.
+    let plugin_tab: Component = serde_json::from_value(serde_json::json!({
+        "apiVersion": "catalog.weebo.io/v1alpha1", "kind": "Component",
+        "metadata": { "name": "plugin-tab" },
+        "spec": {
+            "locations": [{ "forge": "forgejo", "slug": IMAGE }],
+            "tabs": { "kyverno.conformite": { "sharedWith": ["mobile"] } }
+        }
+    }))
+    .unwrap();
+    components
+        .create(&PostParams::default(), &plugin_tab)
+        .await
+        .unwrap();
+    components
+        .delete("plugin-tab", &Default::default())
+        .await
+        .unwrap();
 
     // §6.P.15: the feature off, a pass: no CatalogBuild, no Build right.
     let mut off = pass(&operator, &forge, false);

@@ -1,0 +1,20 @@
+# RFC 0020: a plugin manifest for the chart test only (task chart:test
+# copies it into a scratch copy of the chart as plugins/fixture.yaml).
+id: fixture
+title: Plugin de test
+provides:
+  tabs: [{ id: conformite, title: Conformité, on: component }]
+  checks: [fixture]
+needs:
+  egress:
+    - from: config.url
+    - { host: api.fixture.example, port: 443 }
+  rbac:
+    - { apiGroups: [wgpolicyk8s.io], resources: [policyreports], verbs: [get, list] }
+  secrets: [token_file]
+config:
+  type: object
+  additionalProperties: false
+  properties:
+    url: { type: string }
+    token_file: { type: string }

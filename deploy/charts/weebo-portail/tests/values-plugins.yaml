@@ -1,0 +1,7 @@
+# RFC 0020: the fixture plugin on (task chart:test).
+plugins:
+  fixture:
+    enabled: true
+    config:
+      url: https://sonar.weebo.poc
+    secret: portal-plugin-fixture

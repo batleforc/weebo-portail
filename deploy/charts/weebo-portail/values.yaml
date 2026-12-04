@@ -290,6 +290,18 @@ selfService:
   #       - { label: "Ouvrir dans Che", url: "https://cde.dev.weebo.poc/#https://git.weebo.poc/{team}/{name}" }
   paths: []
 
+# RFC 0020: the plugins of this portail, by id (docs/plugins.md). Each
+# one's manifest (plugins/<id>.yaml, copied by `task recu`) gives its
+# rights, its egress and the keys of `config`, rendered as
+# [plugins.<id>] for the operator. `secret`: a Secret of this namespace
+# mounted under /run/secrets/plugins/<id>/, one key per secret key of the
+# manifest (`needs.secrets`). An unknown id fails the render.
+#   kyverno:
+#     enabled: true
+#     config: {}
+#     secret: ""
+plugins: {}
+
 # Prometheus metrics of both pods, plain HTTP on a port of their own
 # (`GET /metrics`, env WEEBO_METRICS_ADDR): never behind the ingress, and
 # closed by the network policy until `networkPolicy.metricsFrom` names the

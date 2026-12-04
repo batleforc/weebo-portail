@@ -158,6 +158,48 @@ runbook = {{ .Values.operator.checks.runbook }}
 {{ dict "features" (dict "self_service" (dict "enabled" true "forge" .forge "team_repo" .teamRepo "branch" .branch "offers" (.offers | default list))) | toToml }}
 {{- end }}
 {{- end }}
+{{- range (include "weebo-portail.plugins" . | fromJson).items }}
+{{- if ne (.manifest.side | default "operator") "portal" }}
+{{- $id := .id }}
+{{- $cfg := deepCopy (.values.config | default dict) }}
+{{- $_ := set $cfg "enabled" true }}
+{{- range (.manifest.needs | default dict).secrets }}
+{{- $_ := set $cfg . (printf "/run/secrets/plugins/%s/%s" $id .) }}
+{{- end }}
+
+{{ dict "plugins" (dict $id $cfg) | toToml }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/* RFC 0020 §6.1: the enabled plugins, by id, with their manifest
+({"items": [{id, values, manifest}]}, for fromJson). An id with no
+manifest in plugins/ fails, enabled or not, as the operator would. */}}
+{{- define "weebo-portail.plugins" -}}
+{{- $items := list }}
+{{- range $id, $p := .Values.plugins }}
+{{- $m := $.Files.Get (printf "plugins/%s.yaml" $id) }}
+{{- if not $m }}{{ fail (printf "plugins.%s: no such plugin in this chart" $id) }}{{ end }}
+{{- if $p.enabled }}
+{{- $manifest := fromYaml $m }}
+{{- if and ($manifest.needs | default dict).secrets (not $p.secret) }}{{ fail (printf "plugins.%s.secret is required: its manifest needs secrets" $id) }}{{ end }}
+{{- $items = append $items (dict "id" $id "values" $p "manifest" $manifest) }}
+{{- end }}
+{{- end }}
+{{- dict "items" $items | toJson }}
+{{- end }}
+
+{{/* RFC 0019 §6.2, RFC 0020 §6.1: the egress rule of one URL (JSON):
+https by FQDN, its port or 443; http://<svc>.<ns>.svc to that namespace. */}}
+{{- define "weebo-portail.egressRule" -}}
+{{- $u := urlParse . }}
+{{- $hostport := split ":" $u.host }}
+{{- if eq $u.scheme "https" }}
+{{- dict "toFQDNs" (list (dict "matchName" $hostport._0)) "toPorts" (list (dict "ports" (list (dict "port" ($hostport._1 | default "443") "protocol" "TCP")))) | toJson }}
+{{- else }}
+{{- $parts := splitList "." $hostport._0 }}
+{{- dict "toEndpoints" (list (dict "matchLabels" (dict "k8s:io.kubernetes.pod.namespace" (index $parts 1)))) "toPorts" (list (dict "ports" (list (dict "port" ($hostport._1 | default "80") "protocol" "TCP")))) | toJson }}
+{{- end }}
 {{- end }}
 
 {{/* The resource name of an offer's kind (RFC 0010 §6.1): `plural`, else the

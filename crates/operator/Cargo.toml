@@ -16,6 +16,7 @@ axum = { workspace = true }
 catalog-api = { workspace = true }
 catalog-domain = { workspace = true }
 catalog-application = { workspace = true }
+catalog-plugins = { workspace = true }
 catalog-adapters-inbound = { workspace = true }
 catalog-adapters-outbound = { workspace = true }
 jiff = { workspace = true }

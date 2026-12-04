@@ -2,7 +2,7 @@
 
 | Field       | Value                                                        |
 | ----------- | ------------------------------------------------------------ |
-| Status      | Draft (questions du §15 tranchées le 2026-12-04)              |
+| Status      | Accepted (phase 0 livrée)                                     |
 | Short       | Plugins                                                       |
 | Settles     | Comment on ajoute au portail un onglet ou une page, une source de données, une offre de self-service ou un check, par un module du dépôt activé par configuration, sans retoucher à la main les huit à douze endroits qu'une fonctionnalité touche aujourd'hui |
 | Author      | Max Batleforc                                                 |
@@ -789,3 +789,37 @@ Chaque phase est une PR, verte sur `task lint`, `task test`,
   `cd2b634` (alertes phase 1, 43 fichiers), `8055a6c` et `d493dd6` (une
   source d'alertes de plus, 4 à 9 fichiers), `a2d6eab` (check `runbook`,
   15 fichiers), `2a7413a` (page Déploiements, 21 fichiers).
+
+---
+
+## 18. Écarts à l'implémentation
+
+Phase 0 (branche `feat/rfc-0020-phase-0`, 2026-12-04) :
+
+- **`Facet.source` reste un `enum`.** Le passer en chaîne change l'ordre
+  des facettes (ordre de déclaration aujourd'hui, alphabétique pour une
+  chaîne) et touche une vingtaine d'endroits ; aucun plugin prévu
+  n'apporte de facette (`kyverno` apporte un onglet et un check). Il
+  s'ouvre avec le premier plugin qui en a besoin.
+- **Les métriques communes** (§6.9) arrivent avec la passe des plugins
+  (phase 1) : en phase 0 rien ne tourne, il n'y a rien à mesurer.
+- **Pas de `plugin.schema.json`.** La structure `Manifest`
+  (`deny_unknown_fields`) et `Manifest::check` sont le seul validateur ;
+  un schéma JSON à côté serait une seconde copie de la règle, le défaut
+  que le §2 relève.
+- **Les noms de checks sont complets dans le manifeste** (`kyverno`,
+  `sonarqube-quality-gate`), pas des suffixes : c'est le nom écrit dans le
+  statut, vérifié tel quel.
+- **Egress `{host, port}`** : le port est gardé, mais `assert-render.sh`
+  n'accepte que 443 vers un FQDN, comme pour les sources d'alertes.
+- **Le portail ne lit pas encore `[plugins.*]`** : le chart ne le rend que
+  pour l'opérateur (`side` `operator` ou `both`) ; la partie portail vient
+  avec les onglets (phase 3).
+- **Le chart vérifie le rendu** avec un plugin de test
+  (`tests/plugin-fixture.yaml`, copié dans une copie du chart par
+  `task chart:test`) : le registre est vide, le chemin générique est
+  quand même exercé. Le rendu des valeurs par défaut, de
+  `values-forges.yaml` et de `values-paths.yaml` est identique à `main`
+  octet pour octet (CRD exceptées : `catalogpanel.yaml` s'ajoute, et la
+  règle CEL de `tabs` s'ouvre).
+

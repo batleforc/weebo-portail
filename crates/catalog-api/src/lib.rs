@@ -2,8 +2,10 @@
 //! (RFC 0007 §6.1): the `Resource` CRD and the `catalog-index` ConfigMap.
 
 pub mod clone_log;
+pub mod panel;
 pub mod self_service;
 
+pub use panel::{CatalogPanel, CatalogPanelSpec, CatalogPanelStatus};
 pub use self_service::{SelfServiceOffer, SelfServiceOfferSpec, SelfServiceOfferStatus};
 
 use std::collections::BTreeMap;
@@ -168,8 +170,8 @@ pub const LABEL_WORKSPACE_NAMESPACE: &str = "hardening.weebo.io/workspace-namesp
 #[serde(rename_all = "camelCase")]
 #[schemars(extend("x-kubernetes-validations" = [
     {
-        "rule": "!has(self.tabs) || self.tabs.all(k, k in ['build', 'operations'])",
-        "message": "tabs only has the keys build and operations"
+        "rule": "!has(self.tabs) || self.tabs.all(k, k.matches('^(build|operations|[a-z0-9-]+[.][a-z0-9-]+)$'))",
+        "message": "tabs only has the keys build, operations and <plugin>.<tab>"
     },
     {
         "rule": "(has(self.visibility) && self.visibility == 'Public') || !has(self.tabs) || self.tabs.all(k, !has(self.tabs[k].visibility) || self.tabs[k].visibility != 'Public')",
@@ -190,11 +192,12 @@ pub struct ComponentSpec {
         inner(regex(pattern = r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"))
     )]
     pub shared_with: Vec<String>,
-    /// Who reads the sensitive tabs (RFC 0008 §4.1): `build`, `operations`,
-    /// nothing else (CEL above: a free-key map, so a typo is refused, not
-    /// dropped). Absent: the owning team alone.
+    /// Who reads the sensitive tabs (RFC 0008 §4.1): `build`, `operations`
+    /// and, RFC 0020 §6.4, a plugin's `<plugin>.<tab>`, nothing else (CEL
+    /// above: a free-key map, so a typo is refused, not dropped). Absent:
+    /// the owning team alone.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[schemars(extend("maxProperties" = 2))]
+    #[schemars(extend("maxProperties" = 16))]
     pub tabs: BTreeMap<String, TabSpec>,
 }
 

@@ -68,6 +68,9 @@ struct Config {
     features: Features,
     #[serde(default = "default_health")]
     health_listen: SocketAddr,
+    /// RFC 0020 §6.8: `[plugins.<id>]`, checked by the registry.
+    #[serde(default)]
+    plugins: toml::Table,
 }
 
 #[derive(Debug, Deserialize)]
@@ -595,6 +598,7 @@ fn parse(text: &str) -> anyhow::Result<(Config, ArgocdSettings)> {
     operations_settings(&config, true)?;
     self_service(&config)?;
     alerts::feature(&config)?;
+    catalog_plugins::configure(catalog_plugins::PLUGINS, &config.plugins)?;
     Ok((config, settings))
 }
 
@@ -639,6 +643,16 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
     let text =
         std::fs::read_to_string(config_path).with_context(|| format!("reading {config_path}"))?;
     let (config, settings) = parse(&text)?;
+    // RFC 0020 §6.8 step 3: a plugin that cannot start stops the operator.
+    // shortcut: started, not yet run; the passes come with phase 1.
+    let plugins = catalog_plugins::configure(catalog_plugins::PLUGINS, &config.plugins)?
+        .iter()
+        .map(|p| p.start().map(|r| (p.manifest.id.clone(), r)))
+        .collect::<Result<Vec<_>, _>>()?;
+    tracing::info!(
+        plugins = ?plugins.iter().map(|(id, _)| id).collect::<Vec<_>>(),
+        "plugins started"
+    );
     telemetry.serve_metrics().await?;
 
     // The operator's own account (in-cluster), never a user's.
@@ -1130,6 +1144,9 @@ url = "https://argo.weebo.poc"
         assert!(parse(&OK.replace("enabled = true", "enabled = false")).is_err());
         assert!(parse(&OK.replace("https://argo", "http://argo")).is_err());
         assert!(parse(&OK.replace("= 600", "= 1")).is_err());
+        // RFC 0020: an id no plugin of the registry has.
+        let unknown = parse(&format!("{OK}\n[plugins.nope]\nenabled = true\n")).unwrap_err();
+        assert!(unknown.to_string().contains("plugins.nope"), "{unknown}");
     }
 
     /// RFC 0007 §4.1: a `[features.<name>]` absent is off; a typo refused.

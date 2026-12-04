@@ -1,0 +1,246 @@
+{
+  "apiVersion": "apiextensions.k8s.io/v1",
+  "kind": "CustomResourceDefinition",
+  "metadata": {
+    "name": "catalogpanels.catalog.weebo.io"
+  },
+  "spec": {
+    "group": "catalog.weebo.io",
+    "names": {
+      "kind": "CatalogPanel",
+      "plural": "catalogpanels",
+      "singular": "catalogpanel"
+    },
+    "scope": "Namespaced",
+    "versions": [
+      {
+        "additionalPrinterColumns": [
+          {
+            "jsonPath": ".spec.plugin",
+            "name": "Plugin",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".spec.tab",
+            "name": "Tab",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".status.observedAt",
+            "name": "Observed",
+            "type": "string"
+          }
+        ],
+        "name": "v1alpha1",
+        "schema": {
+          "openAPIV3Schema": {
+            "description": "Auto-generated derived type for CatalogPanelSpec via `CustomResource`",
+            "properties": {
+              "spec": {
+                "description": "One object per component, plugin and tab, named\n`<component>.<plugin>.<tab>`, owned by its `Component`.",
+                "properties": {
+                  "plugin": {
+                    "pattern": "^[a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?$",
+                    "type": "string"
+                  },
+                  "tab": {
+                    "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+                    "type": "string"
+                  },
+                  "target": {
+                    "description": "The object a tab belongs to.",
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "Component",
+                          "Resource"
+                        ],
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 253,
+                        "type": "string"
+                      },
+                      "namespace": {
+                        "maxLength": 63,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "name",
+                      "namespace"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "plugin",
+                  "tab",
+                  "target"
+                ],
+                "type": "object"
+              },
+              "status": {
+                "nullable": true,
+                "properties": {
+                  "blocks": {
+                    "items": {
+                      "description": "One block (§4.2), flat so the schema stays structural: `type` says\nwhich fields count.",
+                      "properties": {
+                        "body": {
+                          "description": "`text`: plain text, never interpreted.",
+                          "maxLength": 4096,
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "checks": {
+                          "description": "`checks`: names of the plugin's checks.",
+                          "items": {
+                            "maxLength": 63,
+                            "type": "string"
+                          },
+                          "maxItems": 32,
+                          "type": "array"
+                        },
+                        "columns": {
+                          "description": "`table`.",
+                          "items": {
+                            "maxLength": 64,
+                            "type": "string"
+                          },
+                          "maxItems": 8,
+                          "type": "array"
+                        },
+                        "items": {
+                          "description": "`facts` (label, value, unit) or `links` (label, url).",
+                          "items": {
+                            "properties": {
+                              "label": {
+                                "maxLength": 128,
+                                "type": "string"
+                              },
+                              "unit": {
+                                "maxLength": 32,
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "url": {
+                                "description": "`https://` only (T4); the host is filtered by the writer.",
+                                "maxLength": 2048,
+                                "nullable": true,
+                                "pattern": "^https://",
+                                "type": "string"
+                              },
+                              "value": {
+                                "maxLength": 256,
+                                "nullable": true,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "label"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 32,
+                          "type": "array"
+                        },
+                        "rows": {
+                          "items": {
+                            "properties": {
+                              "cells": {
+                                "items": {
+                                  "description": "A table cell: text, a link when `url` is set.",
+                                  "properties": {
+                                    "text": {
+                                      "maxLength": 256,
+                                      "type": "string"
+                                    },
+                                    "url": {
+                                      "maxLength": 2048,
+                                      "nullable": true,
+                                      "pattern": "^https://",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "text"
+                                  ],
+                                  "type": "object"
+                                },
+                                "maxItems": 8,
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "cells"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 64,
+                          "type": "array"
+                        },
+                        "title": {
+                          "maxLength": 128,
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "type": {
+                          "enum": [
+                            "text",
+                            "facts",
+                            "links",
+                            "table",
+                            "checks",
+                            "stamp"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 16,
+                    "type": "array"
+                  },
+                  "error": {
+                    "description": "The last pass failed: why, the blocks being the last ones read.",
+                    "maxLength": 1024,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "observedAt": {
+                    "description": "When the source was read (RFC 3339).",
+                    "maxLength": 64,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "source": {
+                    "description": "What was read (`sonarqube`, `kyverno`).",
+                    "maxLength": 64,
+                    "nullable": true,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "spec"
+            ],
+            "title": "CatalogPanel",
+            "type": "object"
+          }
+        },
+        "served": true,
+        "storage": true,
+        "subresources": {
+          "status": {}
+        }
+      }
+    ]
+  }
+}

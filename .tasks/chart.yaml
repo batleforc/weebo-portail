@@ -31,6 +31,30 @@ tasks:
       # RFC 0017 phase 0: an `external` forgejo is let out by FQDN.
       - >-
         grep -q 'matchName: "git.batleforc.fr"' target/chart/render-forges.yaml
+      # RFC 0020: a scratch copy of the chart with the fixture plugin on:
+      # its ClusterRole, its egress, its TOML and its Secret, same schema and
+      # assertions; an unknown id and a missing secret fail the render.
+      - rm -rf target/chart/plugin-chart && cp -r {{.CHART}} target/chart/plugin-chart
+      - mkdir -p target/chart/plugin-chart/plugins && cp {{.CHART}}/tests/plugin-fixture.yaml target/chart/plugin-chart/plugins/fixture.yaml
+      - mise exec -- helm template weebo-portail target/chart/plugin-chart --namespace portal -f {{.CHART}}/tests/values-plugins.yaml > target/chart/render-plugins.yaml
+      - >-
+        mise exec -- kubeconform -strict -summary -skip CustomResourceDefinition
+        -schema-location default
+        -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{"{{"}}.Group{{"}}"}}/{{"{{"}}.ResourceKind{{"}}"}}_{{"{{"}}.ResourceAPIVersion{{"}}"}}.json'
+        target/chart/render-plugins.yaml
+      - mise exec -- {{.CHART}}/tests/assert-render.sh target/chart/render-plugins.yaml
+      - |
+        r=target/chart/render-plugins.yaml
+        for want in 'name: catalog-operator-plugin-fixture' '[plugins.fixture]' 'token_file = "/run/secrets/plugins/fixture/token_file"' \
+          '"matchName":"sonar.weebo.poc"' '"matchName":"api.fixture.example"' 'secretName: portal-plugin-fixture'; do
+          grep -qF "$want" "$r" || { echo "plugin render lacks: $want" >&2; exit 1; }
+        done
+        for bad in '--set plugins.nope.enabled=true' '--set plugins.fixture.secret='; do
+          # shellcheck disable=SC2086
+          if mise exec -- helm template weebo-portail target/chart/plugin-chart --namespace portal -f {{.CHART}}/tests/values-plugins.yaml $bad >/dev/null 2>&1; then
+            echo "rendered with $bad" >&2; exit 1
+          fi
+        done
       # A gate that cannot fail is not one: a fixture breaks each rule once.
       - mise exec -- {{.CHART}}/tests/assert-render.sh --self-test
       # RFC 0007 §6.4: clusterSecrets: true must not render.
