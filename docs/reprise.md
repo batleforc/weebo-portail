@@ -9,26 +9,27 @@ son contenu est périmé.
 
 | Dépôt | Branche | État |
 | --- | --- | --- |
-| weebo-portail | `main` | v0.7.0 taguée (`0427d71`), RFC 0016 comprise |
-| weebo-portail | `feat/rfc-0018-0019` | PR #2 ouverte, **non fusionnée** : RFC 0018 et 0019 livrées (13 commits) ; job `check` rouge, voir « État de la CI » |
-| weebo-si | `feat/portal-paths` | poussée (`422c09c4`), **non fusionnée**. Sur le poste d'origine restent 123 fichiers modifiés non commités de l'exploitant, qui ne suivent pas par git |
+| weebo-portail | `main` | v0.7.0 taguée (`0427d71`), release GitHub encore en **brouillon** (v0.6.0 est « Latest ») ; PR #2 (RFC 0018 et 0019) **fusionnée**, CI verte (`b8b7fd5`) |
+| weebo-portail | PR #1 (dependabot, mise-action 5.3.0) | ouverte, non regardée |
+| weebo-portail | `feat/rfc-0017-phase-0` (ici) | phases 0 à 4 de la RFC 0017, leurs docs et les deux retouches de la baie (RFC 0013) **commitées** (9 commits), **non poussées** ; le worktree `.claude/worktrees/agent-ab2aec8dc15c938e7` est à supprimer |
+| weebo-si | `feat/portal-deploy-versions` (worktree `weebo-si-wt-deploy`) | phase 0 de la RFC 0017, **non commitée** (message `/tmp/commit-weebo-si-0017.txt`) |
+| weebo-si | `feat/portal-paths` | poussée (`422c09c4`), **non fusionnée** dans `develop`. Sur le poste d'origine restent 123 fichiers modifiés non commités de l'exploitant, qui ne suivent pas par git |
 
 `develop` est la **branche de déploiement** de weebo-si : Argo CD la suit,
 tout ce qui y est fusionné part en production.
 
 ## État de la CI (2026-12-03)
 
-- **Toute PR échoue au pas « Conventional commits »** : cog 7.0.0 (mise
-  suit `latest`) lit `user.name` dans `cog verify` et panique sans identité
-  git (exit 134). Le pas ne tourne que sur une PR, d'où `main` vert. Le job
-  s'arrête là : **lint et tests de la PR #2 n'ont jamais tourné en CI**.
-  Correctif : `git config user.name/user.email` dans ce pas
-  (branche `fix/ci-audit-cog`, issue de `main`).
-- **La nuit de `main` échoue à `task audit`** depuis le 2026-12-02 :
-  cross-spawn 7.0.6 (GHSA-ghv9-86vm-4v8m, critique), épinglé par
-  `@hey-api/shared` 0.5.0, dernière version ; corrigé par une surcharge
-  pnpm (`ui/pnpm-workspace.yaml`). Et `pin-project-lite` 0.2.18, retiré de
-  crates.io, refusé par `cargo audit` : passé en 0.2.19. Même branche.
+Verte sur `main` depuis `b8b7fd5`. Les trois correctifs, à connaître si
+ça recasse :
+
+- cog 7.0.0 (mise suit `latest`) lit `user.name` dans `cog verify` et
+  panique sans identité git (exit 134) : le pas « Conventional commits »
+  pose `git config user.name/user.email`.
+- cross-spawn 7.0.6 (GHSA-ghv9-86vm-4v8m), épinglé par `@hey-api/shared`
+  0.5.0 : surcharge pnpm à 7.1.2 (`ui/pnpm-workspace.yaml`), à retirer
+  quand hey-api suit.
+- `pin-project-lite` 0.2.18, retiré de crates.io : passé en 0.2.19.
 
 ## Ce qui attend un geste de l'exploitant
 
@@ -58,11 +59,10 @@ un battement `endoflife` dans l'index (décision de `docs/technologies.md`).
 Reste non émis : `catalog_forge_requests_total`, `catalog_file_errors_total`,
 `catalog_status_writes_total`, `catalog_workspace_usage_last_sync_seconds`.
 
-Les trois correctifs de CI (`fix/ci-audit-cog` : cross-spawn,
-pin-project-lite, identité git de `cog`) sont aussi repris sur la PR #2 :
-la fusionner une fois le job `check` vert rend `main` vert.
+L'exception RUSTSEC-2026-0620 de weebo-forgejo expire le **2026-12-12** :
+passé cette date, son `task audit` échoue seul.
 
-1. **Publier le brouillon de release v0.4.0** sur GitHub (images et chart
+1. **Publier le brouillon de release v0.7.0** sur GitHub (images et chart
    sont déjà sur `ghcr.io` ; `docs/release.md`).
 2. **Fusionner `feat/portal-paths` de weebo-si dans `develop`** : c'est la phase 3 de la RFC 0012 (chart 0.4.0, parcours
    « Nouveau projet », `includesAllRepositories` sur `platform-readers`,
@@ -257,8 +257,8 @@ RFC écrites le 2026-11-30, en `Draft` : la **0018** (lots A et B,
 ne manque que les briques et un filtre dans « Ce qui bloque ». Prochaine
 étape : trancher les questions ouvertes (§15 de chacune), puis la revue.
 
-**Lots A et B livrés** par la RFC 0018 (phases 1 à 4, branche
-`feat/rfc-0018-0019`) : liens paramétrés, contact de team, runbook et son
+**Lots A et B livrés** par la RFC 0018 (phases 1 à 4, PR #2 fusionnée
+dans `main`) : liens paramétrés, contact de team, runbook et son
 contrôle, filtre de team et briques sous « plateforme » ; voir
 `docs/interfaces-et-exploitation.md` et `docs/contact-de-team.md`. Reste
 pour 0.9.0 : refuser `dashboard_url` et retirer `dashboardUrl` de l'API.
@@ -269,10 +269,48 @@ webhook entrant qui ne fait que réveiller la passe ; voir
 `docs/interfaces-et-exploitation.md`. ClickStack n'est pas livré (décision
 6 : pas d'API de liste confirmée, §6.P) ; le chemin Grafana et la forme de
 la réponse de Gatus restent à constater sur un vrai cluster (RFC 0019 §18).
-Reste le **lot C**, à écrire dans la RFC 0017.
+**Lot C : RFC 0017 écrite le 2026-12-03, en `Draft`**
+(`docs/rfc/0017-deploiements-et-revisions.md`). Décisions de l'exploitant
+du jour : version déployée par commit quand l'Application lit le dépôt du
+projet, sinon par tag d'image (les Applications de weebo-si lisent des
+dépôts GitOps, pas les dépôts des projets) ; les trois sujets (lot C,
+weebo-si comme composant, page Déploiements) ; changelog dans
+`CatalogOperations`. Questions A à D tranchées le même jour (§15,
+décisions 8 à 11 : propositions retenues). Revue faite le même jour
+(deux relectures, §18 de la RFC) : phase 0 ajoutée (weebo-si est lu par
+Argo CD sur `git.batleforc.fr`, inconnu du portail ; weebo-portail est
+déployé par son chart OCI, sans label ni `Component`), version tirée de
+`status.history`, chart du projet comme artefact. Questions E et F
+tranchées (décisions 14 et 15 : forge `git.batleforc.fr` ajoutée au
+portail, chart du projet compté comme artefact). **Phase 0 faite le 2026-12-03**
+(branche `feat/rfc-0017-phase-0` ici, `feat/portal-deploy-versions` de
+weebo-si dans le worktree `weebo-si-wt-deploy`) : portes du §6.P.0 jouées
+en lecture seule (71 Applications, 34 lisent weebo-si ; la version d'un
+chart OCI est `history[-1].source.targetRevision`) ; clé `external` d'une
+forge `forgejo` dans le chart ; dans weebo-si : forge `batleforc`
+**en commentaire**, miroir de weebo-portail, label sur l'Application
+`weebo-portail`, déclarations `weebo-si.yaml` et `weebo-portail.yaml`.
+Gestes de l'exploitant, dans cet ordre : jeton `read:repository` sur
+git.batleforc.fr dans Vault `mv/portal/forges/batleforc` (propriété
+`FORGEJO_TOKEN`) ; release de weebo-portail avec la clé `external` ;
+fusion de la branche de weebo-si dans `develop` ; décommenter la forge
+`batleforc` ; copier les deux déclarations dans `weebo/platform`.
+**Phases 1 à 4 faites le 2026-12-03, commitées le 2026-12-04** (écarts
+au §18 de la RFC) sur `feat/rfc-0017-phase-0`, dans l'ordre : `.gitignore`,
+docs, chart de la phase 0, phase 1, phase 2, phase 3, phase 4, puis hors RFC 0017 la
+baie retirée de Self-service (écart noté au §18 de la RFC 0013) et la
+baie collante au défilement au-delà de 900 px. L'état final a passé
+`task recu` (sans écart), `task lint`, `task test` et `task chart:test`
+le 2026-12-04. Reste le commit de weebo-si (`/tmp/commit-weebo-si-0017.txt`).
+Revues accessibilité, écoconception et de code de la phase 4 intégrées
+(2026-12-03) ; la revue de code a laissé un choix assumé : une
+Application nommée par deux projets n'a qu'une ligne, au premier (§18).
+La page Déploiements n'a pas été vue dans un navigateur (`task ui:stub`).
+Reste après les commits : pousser la branche, PR (approbation par
+`request_pr_approval`), puis les gestes de l'exploitant ci-dessus.
 
-**Numérotation** : la 0017 reste réservée (déploiements et révisions, lot
-C) ; la prochaine nouvelle RFC est la **0020** (`docs/rfc/README.md`).
+**Numérotation** : la prochaine nouvelle RFC est la **0020**
+(`docs/rfc/README.md`).
 
 ## Décisions de l'exploitant à ne pas rediscuter
 
