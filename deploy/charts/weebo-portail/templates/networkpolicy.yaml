@@ -45,7 +45,8 @@ spec:
 {{- $forgejo := false }}
 {{- range .Values.operator.forges }}
 {{- $kind := .kind | default "forgejo" }}
-{{- if eq $kind "forgejo" }}{{ $forgejo = true }}{{ end }}
+{{- /* RFC 0017 phase 0: an `external` forgejo (git.batleforc.fr) is reached by FQDN, not through Traefik. */}}
+{{- if and (eq $kind "forgejo") .external }}{{ $fqdns = append $fqdns (urlParse .baseUrl).host }}{{ else if eq $kind "forgejo" }}{{ $forgejo = true }}{{ end }}
 {{- if eq $kind "github" }}
 {{- $host := (urlParse .baseUrl).host }}
 {{- $fqdns = append $fqdns (ternary "api.github.com" $host (eq $host "github.com")) }}

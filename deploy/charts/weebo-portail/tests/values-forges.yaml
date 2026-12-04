@@ -10,6 +10,13 @@ operator:
       baseUrl: https://git.weebo.poc
       allowedOwners: [batleforc-org, weebo-si-operator, batlehub]
       pollSeconds: 900
+    # RFC 0017 phase 0: a Forgejo outside the cluster, by FQDN on 443.
+    - id: batleforc
+      kind: forgejo
+      baseUrl: https://git.batleforc.fr
+      external: true
+      allowedOwners: [batleforc]
+      pollSeconds: 900
     - id: github
       kind: github
       baseUrl: https://github.com

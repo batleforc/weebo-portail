@@ -38,11 +38,12 @@ operator:
   # Phase 2 and 3 (RFC 0007 §4.1): the forges the operator reads. Empty: no
   # project is read (« on commence sans forge »). Each entry:
   # { id, kind: forgejo|gitlab|github, baseUrl: https://..., allowedOwners: [..],
-  #   pollSeconds: 900, appId: <github only> }.
+  #   pollSeconds: 900, appId: <github only>, external: <forgejo only> }.
   # The key `<id>` of the Secret `forgeSecret`, mounted under
   # /run/secrets/forges, is a read token (forgejo, gitlab) or the GitHub
   # App's private key (PEM). github and gitlab are reached by FQDN
-  # (api.github.com, the gitlab host), forgejo through Traefik.
+  # (api.github.com, the gitlab host), forgejo through Traefik, unless
+  # `external: true` (a Forgejo outside the cluster, RFC 0017): by FQDN, 443.
   forges: []
   forgeSecret: catalog-operator-forges
   # Roots of the internal CA that signed the forges (git.weebo.poc), from a

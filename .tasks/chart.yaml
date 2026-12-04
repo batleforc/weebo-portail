@@ -28,6 +28,9 @@ tasks:
         -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{"{{"}}.Group{{"}}"}}/{{"{{"}}.ResourceKind{{"}}"}}_{{"{{"}}.ResourceAPIVersion{{"}}"}}.json'
         target/chart/render-forges.yaml
       - mise exec -- {{.CHART}}/tests/assert-render.sh target/chart/render-forges.yaml
+      # RFC 0017 phase 0: an `external` forgejo is let out by FQDN.
+      - >-
+        grep -q 'matchName: "git.batleforc.fr"' target/chart/render-forges.yaml
       # A gate that cannot fail is not one: a fixture breaks each rule once.
       - mise exec -- {{.CHART}}/tests/assert-render.sh --self-test
       # RFC 0007 §6.4: clusterSecrets: true must not render.
