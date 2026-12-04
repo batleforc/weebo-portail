@@ -13,6 +13,7 @@
 //   /graphe[?par=system][&groupe=<g>][&vue=tableau] → the overview, one node per team or system (RFC 0015)
 //   /graphe/<namespace>/<name>[?profondeur=2][&vue=tableau] → centred on a project
 //   /graphe/briques/<namespace>/<name>[…]     → centred on a brick
+//   /deploiements                            → one row per Argo CD Application (RFC 0017)
 //   /teams/<team>/a-faire                    → what a team has to do
 //   /self-service[/<offer>]                  → the offers, one offer's form (RFC 0010)
 //   /me                                      → my account: the token and the apiserver's view of it
@@ -36,6 +37,7 @@ export type Route =
   | { page: "todo"; team: string }
   | { page: "graph"; view: GraphView; by: GraphBy; group?: string | undefined }
   | { page: "egoGraph"; kind: "project" | "brick" | "workspace"; namespace: string; name: string; depth: 1 | 2; view: GraphView }
+  | { page: "deployments" }
   | { page: "selfService"; offer?: string | undefined }
   | { page: "me" }
   /** Out of the grammar (RFC 0015 §4.2): the « introuvable » panel. */
@@ -55,6 +57,9 @@ export function parseRoute(address: string): Route {
     if (team !== undefined && TEAM.test(team)) {
       return { page: "todo", team };
     }
+  }
+  if (parts[0] === "deploiements" && parts.length === 1) {
+    return { page: "deployments" };
   }
   if (parts[0] === "me" && parts.length === 1) {
     return { page: "me" };
@@ -161,6 +166,10 @@ export function workspacesHref(): string {
   return "/workspaces";
 }
 
+export function deploymentsHref(): string {
+  return "/deploiements";
+}
+
 export function blockingHref(): string {
   return "/ce-qui-bloque";
 }
@@ -224,6 +233,8 @@ export function hrefOf(r: Route): string | undefined {
       return graphHref(r.view, r.by, r.group);
     case "egoGraph":
       return egoHref(r.kind, r.namespace, r.name, r.depth, r.view);
+    case "deployments":
+      return deploymentsHref();
     case "selfService":
       return selfServiceHref(r.offer);
     case "me":

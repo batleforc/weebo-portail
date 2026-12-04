@@ -151,7 +151,7 @@ test("RFC 0013: the bay counts each collection, lists the viewer's teams, and a 
   api.fetchBricks.mockResolvedValue({ ok: true, value: { items: [], next: null, catalog: { stale: false, updatedAt: null } } });
   const wrapper = await at("/projets");
   const bay = wrapper.get("nav[aria-label='Mes collections']");
-  expect(bay.findAll("a").map((a) => a.text())).toEqual(["Graphe", "Projets3 3", "Briques0 0", "Projets · Team weebo2 2", "À faire de la team · Team weebo"]);
+  expect(bay.findAll("a").map((a) => a.text())).toEqual(["Graphe", "Déploiements", "Projets3 3", "Briques0 0", "Projets · Team weebo2 2", "À faire de la team · Team weebo"]);
   expect(bay.findAll("p.grp").map((h) => h.text())).toEqual(["Vue", "Catalogue", "Team weebo"]);
   expect(bay.find("h2").exists()).toBe(false);
   expect(bay.get("[aria-current='page']").attributes("href")).toBe("/projets");
@@ -535,4 +535,23 @@ test("workspace_edges_are_the_viewers_only (RFC 0016 T1): without the dashboard,
   expect(on.findAll("svg a.n.workspace").map((a) => a.attributes("aria-label"))).toEqual(["mine, workspace, En marche, recentrer, utilisé par"]);
   const theirs = await at("/graphe/workspaces/theirs");
   expect(theirs.get("main .panel").text()).toContain("Ce workspace n'est pas parmi les vôtres.");
+});
+
+test("RFC 0017 phase 4: /deploiements reads the Graphe page's lists, nothing else, and is in the bay", async () => {
+  api.fetchProjects.mockResolvedValue(page([summary("weebo-portail", { deploy: [{ name: "weebo-portail", state: "behind", version: "v0.6.0", deployedAt: "2026-11-30T19:40:00Z" }] })]));
+  api.fetchBrickPages.mockResolvedValue({ ok: true, value: { items: [forgejoBrick], more: false } });
+  api.fetchBricks.mockResolvedValue({ ok: true, value: { items: [], next: null, catalog: { stale: false, updatedAt: null } } });
+  let wrapper = await at("/deploiements");
+  expect(wrapper.get("h1").text()).toBe("Déploiements");
+  expect(wrapper.get("nav[aria-label='Mes collections'] [aria-current='page']").attributes("href")).toBe("/deploiements");
+  expect(wrapper.findAll("main tbody th").map((t) => t.text())).toEqual(["weebo-portail", "forgejo"]);
+  expect(api.fetchProject).not.toHaveBeenCalled();
+  expect(api.fetchTeamTodo).not.toHaveBeenCalled();
+  wrapper.unmount();
+  // Unreadable bricks never stop the page: the projects' Applications, and the reason.
+  api.fetchBrickPages.mockResolvedValue({ ok: false, failure: "unavailable" });
+  wrapper = await at("/deploiements");
+  expect(wrapper.findAll("main tbody th").map((t) => t.text())).toEqual(["weebo-portail"]);
+  expect(wrapper.text()).toContain("Briques illisibles");
+  wrapper.unmount();
 });

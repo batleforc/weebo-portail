@@ -17,6 +17,7 @@ import { brickHref, projectHref, workspaceHref } from "../route";
 import ClonePanel from "./ClonePanel.vue";
 import DotIcon from "./DotIcon.vue";
 import StateMatrix from "./StateMatrix.vue";
+import TeamSelect from "./TeamSelect.vue";
 
 const props = defineProps<{
   rows: readonly QueueRow[];
@@ -28,15 +29,8 @@ const props = defineProps<{
 const d = messages.dashboard;
 const v = messages.checks.value;
 
-/** `all`, `platform`, or `team:<name>`: a native select's value. */
-const choice = ref("all");
+const filter = ref<TeamFilter>({ kind: "all" });
 const teams = computed(() => teamsOf(props.rows));
-const filter = computed((): TeamFilter => {
-  if (choice.value === "platform") {
-    return { kind: "platform" };
-  }
-  return choice.value.startsWith("team:") ? { kind: "team", team: choice.value.slice("team:".length) } : { kind: "all" };
-});
 const shown = computed(() => filterQueue(props.rows, props.bricks ?? [], filter.value, props.platform));
 const sev = messages.operations.alerts.severity;
 const counts = computed(() => countLevels(shown.value));
@@ -59,18 +53,10 @@ const empty = computed(() => {
     >
       <span class="pixel">{{ d.queue }}</span><span class="count"><span class="visually-hidden">, </span>{{ shown.length === 0 ? empty : d.summary(counts.todo, counts.watch) }}</span>
     </h2>
-    <label class="team">
-      <span class="meta">{{ d.filterTeam }}</span>
-      <select v-model="choice">
-        <option value="all">{{ d.filterAll }}</option>
-        <option
-          v-for="team in teams"
-          :key="team"
-          :value="`team:${team}`"
-        >{{ team }}</option>
-        <option value="platform">{{ d.filterPlatform }}</option>
-      </select>
-    </label>
+    <TeamSelect
+      v-model="filter"
+      :teams="teams"
+    />
     <!-- Always in the page, so a change of count is announced (RGAA 7.5). -->
     <p
       class="visually-hidden"
@@ -283,17 +269,6 @@ const empty = computed(() => {
   font-weight: 400;
 }
 .sec:focus { outline: none; }
-.team { display: flex; align-items: center; gap: var(--s3); margin: 0 0 var(--s3); }
-.team select {
-  background: var(--ground);
-  color: var(--ink);
-  font-family: var(--face-text);
-  font-size: var(--t-meta);
-  letter-spacing: 0.06em;
-  padding: var(--s3);
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius);
-}
 .sec:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .count { font-family: var(--face-text); font-size: var(--t-meta); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-dim); }
 .table-wrap { overflow-x: auto; overscroll-behavior-x: contain; max-width: 100%; }

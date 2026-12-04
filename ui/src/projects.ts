@@ -6,10 +6,15 @@ function refShown(ref: string): string {
   return /^([0-9a-f]{40}|[0-9a-f]{64})$/.test(ref) ? ref.slice(0, 7) : ref;
 }
 
+/** An Application's state on the Déploiements page: a brick no facet judged is `notCompared` (RFC 0017 §4.2). */
+export type RowState = DeployStateView | "notCompared";
+
 /** A state in one or two words (`à jour`, `en retard`…). */
-function stateWord(s: DeployStateView): string {
+export function stateWord(s: RowState): string {
   const t = messages.deploy;
   switch (s) {
+    case "notCompared":
+      return messages.brick.notCompared;
     case "upToDate":
       return t.upToDate;
     case "behind":
@@ -61,12 +66,16 @@ export function deployedBy(brick: Brick, projects: readonly ProjectSummary[]): P
 
 /** A brick's state: its facet of the same name on that project; left out of the 32 while all those left out are up to date, `à jour`; otherwise `non comparé`. */
 export function brickDeployState(brick: Brick, project: ProjectSummary): string {
-  const d = project.deploy?.find((x) => x.name === brick.name);
+  return stateWord(brickState(brick, project));
+}
+
+/** The same rule as a state; `d`, the facet of the brick's name, when another listed project has it. */
+export function brickState(brick: Brick, project: ProjectSummary | undefined, d = project?.deploy?.find((x) => x.name === brick.name)): RowState {
   if (d?.state) {
-    return stateWord(d.state);
+    return d.state;
   }
-  const o = project.facetsOmitted;
-  return !d && o && o.total > 0 && o.total === o.upToDate ? messages.deploy.upToDate : messages.brick.notCompared;
+  const o = project?.facetsOmitted;
+  return !d && o && o.total > 0 && o.total === o.upToDate ? "upToDate" : "notCompared";
 }
 
 /** Ready first? No: refused ones first, they ask for action; then by team and name. */

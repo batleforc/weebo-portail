@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { egoHref, graphHref, parseRoute, signInHref, projectHref, todoHref, workspaceHref } from "./route";
+import { deploymentsHref, egoHref, graphHref, hrefOf, parseRoute, signInHref, projectHref, todoHref, workspaceHref } from "./route";
 
 test("hash routes", () => {
   expect(parseRoute("")).toEqual({ page: "home" });
@@ -78,4 +78,15 @@ test("RFC 0015 decision 2: signing in names the page to come back to, the home p
   expect(signInHref({ page: "graph", view: "table", by: "system" })).toBe("/auth/login?next=%2Fgraphe%3Fpar%3Dsystem%26vue%3Dtableau");
   expect(signInHref({ page: "home" })).toBe("/auth/login");
   expect(signInHref({ page: "notFound" })).toBe("/auth/login");
+});
+
+test("RFC 0017 phase 4: /deploiements, and nothing under it", () => {
+  expect(parseRoute("/deploiements")).toEqual({ page: "deployments" });
+  expect(parseRoute("/deploiements?team=weebo")).toEqual({ page: "deployments" });
+  expect(hrefOf({ page: "deployments" })).toBe(deploymentsHref());
+  expect(parseRoute(deploymentsHref())).toEqual({ page: "deployments" });
+  expect(signInHref({ page: "deployments" })).toBe("/auth/login?next=%2Fdeploiements");
+  for (const bad of ["/deploiements/x", "/deploiement", "/deploiements/"]) {
+    expect(parseRoute(bad)).toEqual({ page: "notFound" });
+  }
 });

@@ -20,6 +20,7 @@ export const messages = {
     todo: "À faire de la team",
     blocking: "Ce qui bloque",
     graph: "Graphe",
+    deployments: "Déploiements",
     unknown: "—",
     unknownSpoken: "nombre inconnu",
     spokenCount: (n: number, more: boolean) => `${String(n)}${more ? " ou plus" : ""}`,
@@ -120,6 +121,30 @@ export const messages = {
     svgTitle: "Graphe des relations, de gauche à droite",
     egoSvgTitle: (name: string) => `Relations de ${name} : qui l'utilise à gauche, ce qu'il utilise à droite`,
     nodeLabel: (label: string, nature: string, state: string, action?: string) => `${label}, ${nature}, ${state}${action === undefined ? "" : `, ${action}`}`,
+  },
+  // RFC 0017 phase 4: one row per Argo CD Application, from the lists already read.
+  deployments: {
+    title: "Déploiements",
+    behindOnly: "en retard seulement",
+    summary: (behind: number, notComparable: number, total: number) =>
+      `${String(behind)} en retard · ${String(notComparable)} non comparable${notComparable > 1 ? "s" : ""} · ${String(total)} Application${total > 1 ? "s" : ""}`,
+    shown: (n: number) => ` · ${String(n)} affichée${n > 1 ? "s" : ""}`,
+    // RGAA 5.4: the caption says the current order, not only that there is one.
+    caption: (col: string, ascending: boolean) =>
+      `Applications Argo CD, triées par ${col}, ordre ${ascending ? "croissant" : "décroissant"}`,
+    region: "Tableau des Applications, défilement horizontal",
+    cols: { name: "Application", component: "Composant", team: "Team", version: "Version", state: "État", deployedAt: "Déployée le" },
+    brick: (name: string) => `${name} · brique`,
+    never: "jamais",
+    noVersion: "aucune version",
+    empty: "Aucune Application Argo CD dans les projets et les briques que vous listez.",
+    emptyProjects: "Aucune Application Argo CD dans les projets que vous listez.",
+    noMatch: "Aucune Application ne correspond à ce filtre.",
+    bricksUnread: "Briques illisibles : seules les Applications des projets sont listées.",
+    truncated: "Liste des projets tronquée : leurs autres Applications ne sont pas listées.",
+    bricksTruncated: "Liste des briques tronquée : leurs autres Applications ne sont pas listées.",
+    omitted: (n: number) =>
+      `${String(n)} Application${n > 1 ? "s" : ""} au-delà des 32 d'un projet, non listée${n > 1 ? "s" : ""} ici ni comptée${n > 1 ? "s" : ""} : voir la fiche du projet.`,
   },
   tools: {
     filter: "Filtrer",
@@ -661,7 +686,8 @@ export const messages = {
     unknown: "état inconnu",
     compare: (from: string, to: string | undefined) => (to ? `Comparer ${from}…${to} sur la forge` : `Comparer ${from} sur la forge`),
     compareLabel: (from: string, to: string | undefined, name: string) =>
-      `${to ? `Comparer ${from}…${to}` : `Comparer ${from}`} de ${name} sur la forge (nouvel onglet)`,
+      // RGAA 6.1 / WCAG 2.5.3: the visible text first, unbroken, then what tells it apart.
+      `${to ? `Comparer ${from}…${to}` : `Comparer ${from}`} sur la forge, ${name} (nouvel onglet)`,
     omitted: (n: number, allUpToDate: boolean) =>
       `et ${String(n)} autre${n > 1 ? "s" : ""} Application${n > 1 ? "s" : ""}${allUpToDate ? (n > 1 ? ", toutes à jour" : ", à jour") : ""}.`,
   },

@@ -181,6 +181,7 @@ export const projects: ProjectPage = {
       descriptorName: "WeeboDevImage",
       system: "weebo-dev",
       facets: [{ source: "argocd", name: "weebodevimage" }, { source: "angos", name: "weebo/weebodevimage" }],
+      deploy: [{ name: "weebodevimage", state: "notComparable", version: null, deployedAt: "2026-11-27T11:00:00Z" }],
       relations: [
         { type: "dependsOn", kind: "resource", name: "forgejo" },
         { type: "dependsOn", kind: "component", name: "weebo-base" },
@@ -196,6 +197,12 @@ export const projects: ProjectPage = {
       apis: ["portal-api"],
       system: "portail",
       relations: [{ type: "dependsOn", kind: "component", name: "weebodevimage" }],
+      // RFC 0017: behind by its chart, its dev Application up to date.
+      repoKeys: ["git.weebo.poc/batleforc-org/weebo-portail"],
+      deploy: [
+        { name: "weebo-portail", state: "behind", version: "v0.6.0", deployedAt: "2026-11-30T19:40:00Z" },
+        { name: "weebo-portail-dev", state: "upToDate", version: "a1b2c3d", deployedAt: "2026-12-03T10:58:00Z" },
+      ],
     },
     {
       namespace: "team-weebo", name: "dev-cli", title: "dev-cli", team: "weebo", forges: [], ready: false, reason: "OwnerNotConfirmed", shared: false,

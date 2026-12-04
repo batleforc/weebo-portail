@@ -24,6 +24,7 @@ import {
 import BrickCard from "./components/BrickCard.vue";
 import BricksTable from "./components/BricksTable.vue";
 import CommandBar, { type Entry } from "./components/CommandBar.vue";
+import DeploymentsPage from "./components/DeploymentsPage.vue";
 import DailyBand from "./components/DailyBand.vue";
 import EgoGraph from "./components/EgoGraph.vue";
 import GraphPage from "./components/GraphPage.vue";
@@ -60,6 +61,8 @@ rewriteLegacyHash();
 const route = ref(parseRoute(currentAddress()));
 const projects = ref<ProjectSummary[]>([]);
 const truncated = ref(false);
+/** The Déploiements page read 5 pages of bricks and there were more. */
+const deployBricksMore = ref(false);
 const project = ref<Project>();
 const todo = ref<TeamTodo>();
 const identity = ref<Identity>();
@@ -164,7 +167,7 @@ const onDashboard = computed(
 );
 /** The catalogue (RFC 0013): projects, bricks, workspaces, a team's to-do, and their sheets. */
 const onCatalogue = computed(
-  () => route.value.page === "projects" || route.value.page === "graph" || route.value.page === "egoGraph" || route.value.page === "project" || route.value.page === "todo" || route.value.page === "workspaces" || onBricks.value,
+  () => route.value.page === "projects" || route.value.page === "graph" || route.value.page === "egoGraph" || route.value.page === "deployments" || route.value.page === "project" || route.value.page === "todo" || route.value.page === "workspaces" || onBricks.value,
 );
 /** The bricks: their page, or the home page when the dashboard is off. */
 const onBricks = computed(
@@ -193,6 +196,8 @@ const pageTitle = computed(() => {
       return route.value.group === undefined ? m.graph.title : `${m.graph.title} · ${route.value.group}`;
     case "egoGraph":
       return `${m.graph.title} · ${route.value.name}`;
+    case "deployments":
+      return m.deployments.title;
     case "selfService":
       return m.selfService.title;
     case "me":
@@ -327,6 +332,23 @@ async function fetchAll(): Promise<void> {
       if (ws?.ok === true) {
         workspaces.value = ws.value;
       }
+    } else if (r.page === "deployments") {
+      // RFC 0017 T8: the same lists as the Graphe page, read with the person's
+      // token; the page assembles them and reads nothing of its own.
+      const [page, bs] = await Promise.all([fetchProjects(), fetchBrickPages()]);
+      if (!current()) {
+        return;
+      }
+      if (!page.ok) {
+        phase.value = page.failure;
+        return;
+      }
+      projects.value = page.value.items;
+      bayProjects.value = page.value.items;
+      truncated.value = page.value.truncated;
+      freshness.value = page.value.catalog;
+      graphBricks.value = bs.ok ? bs.value.items : undefined;
+      deployBricksMore.value = bs.ok && bs.value.more;
     } else if (r.page === "project") {
       const card = await fetchProject(r.namespace, r.name);
       if (!current()) {
@@ -788,6 +810,14 @@ onBeforeUnmount(() => {
           :depth="route.depth"
           :view="route.view"
           :workspaces="workspaces"
+        />
+        <DeploymentsPage
+          v-else-if="route.page === 'deployments'"
+          :projects="projects"
+          :bricks="graphBricks ?? []"
+          :bricks-unread="graphBricks === undefined"
+          :bricks-truncated="deployBricksMore"
+          :truncated="truncated"
         />
         <template v-else-if="route.page === 'projects'">
           <div

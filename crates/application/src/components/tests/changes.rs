@@ -137,6 +137,27 @@ async fn changelog_cache_keeps_only_current_commits() {
     assert_eq!((reads(&f, OLD), reads(&f, DEV), reads(&f, MAIN)), (2, 1, 1));
 }
 
+/// A pass without the Applications (Argo CD unread) judges nothing: the
+/// deployment caches stay, the next pass reads nothing again.
+#[tokio::test]
+async fn caches_kept_while_argocd_unread() {
+    let f = deploy_forge();
+    changelog_at(&f, OLD, AT_OLD);
+    changelog_at(&f, MAIN, AT_MAIN);
+    let s = project();
+    let settings = argo();
+    let apps = [deployed("a", URL, "", OLD, MAIN)];
+    let mut p = pass(&s, &f);
+    p.run_with(at("2026-12-03T11:00:00Z"), Some((&apps, &settings)))
+        .await;
+    p.run_with(at("2026-12-03T11:05:00Z"), None).await;
+    let r = p
+        .run_with(at("2026-12-03T11:10:00Z"), Some((&apps, &settings)))
+        .await;
+    assert_eq!(r.changelog_reads, [("cached", 2)].into());
+    assert_eq!((reads(&f, OLD), reads(&f, MAIN)), (1, 1));
+}
+
 /// §4.2, path 2: the section naming the deployed tag, not the first;
 /// without `CHANGELOG.md` at its commit, the release of the tag, cleaned,
 /// read once. Path 1 without a file: no source, no release asked

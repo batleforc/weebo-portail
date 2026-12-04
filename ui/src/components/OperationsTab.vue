@@ -136,67 +136,72 @@ const changes = computed(() => {
       <h4 id="changes-title">
         {{ ch.title }}
       </h4>
-      <div
-        v-for="c in changes.list"
-        :key="c.commit"
-        class="change"
-      >
-        <p class="meta">
-          {{ ch.applications(c.applications) }}
-        </p>
-        <template v-if="c.deployed">
-          <p class="head">
-            <strong>{{ c.via === "commit" ? ch.contains(c.deployed.title, c.short) : ch.deployed(c.deployed.title) }}</strong>
-            <span
-              v-if="c.source === 'release'"
-              class="meta"
-            >{{ ` ${ch.release}` }}</span>
+      <!-- RGAA 9.3: a list of changes, each with its list of pending sections. -->
+      <ul class="list">
+        <li
+          v-for="c in changes.list"
+          :key="c.commit"
+          class="change"
+        >
+          <p class="meta">
+            {{ ch.applications(c.applications) }}
           </p>
-          <p class="body">
-            {{ c.deployed.body }}
-          </p>
-        </template>
-        <p v-else-if="c.source == null">
-          {{ ch.none(c.short) }}
-        </p>
-        <template v-if="c.pending.length > 0">
-          <p class="head">
-            <strong>{{ ch.pending(c.pending.length, c.pendingTruncated) }}</strong>
-          </p>
-          <div
-            v-for="(p, i) in c.pending"
-            :key="`${String(i)}-${p.title}`"
-            class="pending"
-          >
-            <p class="title">
-              {{ p.title }}
+          <template v-if="c.deployed">
+            <p class="head">
+              <strong>{{ c.via === "commit" ? ch.contains(c.deployed.title, c.short) : ch.deployed(c.deployed.title) }}</strong>
+              <span
+                v-if="c.source === 'release'"
+                class="meta"
+              >{{ ` ${ch.release}` }}</span>
             </p>
             <p class="body">
-              {{ p.body }}
+              {{ c.deployed.body }}
             </p>
-          </div>
-        </template>
-        <p
-          v-else-if="c.via === 'commit' && c.source === 'changelog'"
-          class="meta"
-        >
-          {{ ch.nothingPending }}
-        </p>
-        <p
-          v-if="c.source === 'changelog'"
-          class="meta"
-        >
-          {{ ch.readIn }}
-        </p>
-        <p v-if="c.compare !== undefined && c.trackedRef">
-          <a
-            :href="c.compare"
-            target="_blank"
-            rel="noopener noreferrer"
-            :aria-label="ch.compareLabel(c.short, c.trackedRef)"
-          >{{ ch.compare(c.short, c.trackedRef) }}<DotIcon name="out" /></a>
-        </p>
-      </div>
+          </template>
+          <p v-else-if="c.source == null">
+            {{ ch.none(c.short) }}
+          </p>
+          <template v-if="c.pending.length > 0">
+            <p class="head">
+              <strong>{{ ch.pending(c.pending.length, c.pendingTruncated) }}</strong>
+            </p>
+            <ul class="list">
+              <li
+                v-for="(p, i) in c.pending"
+                :key="`${String(i)}-${p.title}`"
+                class="pending"
+              >
+                <p class="title">
+                  {{ p.title }}
+                </p>
+                <p class="body">
+                  {{ p.body }}
+                </p>
+              </li>
+            </ul>
+          </template>
+          <p
+            v-else-if="c.via === 'commit' && c.source === 'changelog'"
+            class="meta"
+          >
+            {{ ch.nothingPending }}
+          </p>
+          <p
+            v-if="c.source === 'changelog'"
+            class="meta"
+          >
+            {{ ch.readIn }}
+          </p>
+          <p v-if="c.compare !== undefined && c.trackedRef">
+            <a
+              :href="c.compare"
+              target="_blank"
+              rel="noopener noreferrer"
+              :aria-label="ch.compareLabel(c.short, c.trackedRef)"
+            >{{ ch.compare(c.short, c.trackedRef) }}<DotIcon name="out" /></a>
+          </p>
+        </li>
+      </ul>
       <p
         v-for="(k, i) in changes.conditions"
         :key="`${String(i)}-${k.message}`"
@@ -315,6 +320,7 @@ h3 {
   overflow-wrap: anywhere;
 }
 .changes p { margin: 0 0 var(--s2); }
+.changes .list { list-style: none; margin: 0; padding: 0; }
 .changes .pending { padding-left: var(--s4); }
 .changes .title { margin-bottom: var(--s1); }
 /* Text as written, its lines kept: never markup (RFC 0017 T1). */

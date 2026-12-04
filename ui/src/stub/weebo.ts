@@ -82,6 +82,12 @@ const DEPENDS_ON: Record<string, string[]> = {
 };
 
 const SI_REPO = "git.batleforc.fr/batleforc/weebo-si";
+/** RFC 0017: when weebo-si last deployed some of its bricks; the rest with the last sync. */
+const SI_DEPLOYED: Record<string, string> = {
+  monitoring: "2026-11-28T08:12:40Z", che: "2026-12-01T17:03:22Z", kubearmor: "2026-11-29T21:45:00Z",
+  "weebo-si-endpoint-gateway": "2026-11-25T14:30:00Z", argocd: "2026-12-03T10:52:10Z", traefik: "2026-12-03T10:52:10Z",
+};
+const siAt = (name: string): string => SI_DEPLOYED[name] ?? "2026-12-02T23:10:04Z";
 
 const apps: Brick[] = APPS.map((name) => {
   const [sync, health] = STATES[name] ?? ["Synced", "Healthy"];
@@ -95,7 +101,7 @@ const apps: Brick[] = APPS.map((name) => {
     link: LINKS[name] ?? null,
     // RFC 0017: weebo-si's repository deploys every brick (« Déployée par weebo-si »).
     revision: head(name),
-    deployedAt: "2026-12-02T23:10:04Z",
+    deployedAt: siAt(name),
     deployedFrom: SI_REPO,
     ...(DEPENDS_ON[name] === undefined ? {} : { relations: (DEPENDS_ON[name] ?? []).map((n) => ({ type: "dependsOn" as const, kind: "resource" as const, name: n })) }),
   };
@@ -154,12 +160,18 @@ const SPECS: Spec[] = [
   { name: "weebo-che-notify", team: "weebo", description: "Give IA harness the capability needed to notify the user.", type: "tool", system: "notify", relations: [uses("notify-api"), res("che")] },
   // Team weebo: the platform.
   { name: "weebo-si", team: "weebo", description: "L'env de Dev Presque Parfait.", type: "service", system: "weebo-si", relations: [dep("weebo-si-hardening"), dep("proxyauthk8s"), dep("weebo-git-gate"), res("argocd"), res("forgejo"), res("vault"), res("traefik")], checks: [watch("mirror", "NotSameCommit")],
-    // RFC 0017: forgejo behind develop, argocd up to date, the rest left out of the 32 and up to date.
+    // RFC 0017: a few bricks behind develop, one unknown, one not comparable,
+    // the rest up to date or left out of the 32 and up to date.
     more: {
       repoKeys: ["git.batleforc.fr/batleforc/weebo-si"],
       deploy: [
         { name: "forgejo", state: "behind", version: head("forgejo").slice(0, 7), deployedAt: "2026-12-02T23:10:04Z" },
-        { name: "argocd", state: "upToDate", version: head("argocd").slice(0, 7), deployedAt: "2026-12-03T10:52:10Z" },
+        { name: "monitoring", state: "behind", version: head("monitoring").slice(0, 7), deployedAt: siAt("monitoring") },
+        { name: "che", state: "behind", version: head("che").slice(0, 7), deployedAt: siAt("che") },
+        { name: "kubearmor", state: "unknown", version: head("kubearmor").slice(0, 7), deployedAt: siAt("kubearmor") },
+        { name: "weebo-si-endpoint-gateway", state: "notComparable", version: head("weebo-si-endpoint-gateway").slice(0, 7), deployedAt: siAt("weebo-si-endpoint-gateway") },
+        { name: "argocd", state: "upToDate", version: head("argocd").slice(0, 7), deployedAt: siAt("argocd") },
+        { name: "traefik", state: "upToDate", version: head("traefik").slice(0, 7), deployedAt: siAt("traefik") },
       ],
       facetsOmitted: { total: 2, upToDate: 2 },
     } },
@@ -167,13 +179,17 @@ const SPECS: Spec[] = [
   { name: "proxyauthk8s", team: "weebo", description: "Kubernetes api server reverse proxy and agregator.", type: "service", system: "weebo-si", relations: [res("dex")], forges: ["github"] },
   { name: "weebo-git-gate", team: "weebo", description: "[POC] Hook that need to be setup on the git server side.", type: "tool", system: "weebo-si", relations: [res("forgejo"), dep("weebo-forgejo-hooks")] },
   { name: "weebo5gitops", team: "weebo", description: "L'infrastructure de Weebo 5.", type: "infrastructure", system: "weebo-si", relations: [res("argocd")] },
-  { name: "weebo-kura", team: "weebo", description: "Obsidian sync backend.", type: "service", relations: [res("s3-main")], checks: [todo("ci", "Failed", "build")], build: { statuses: 2, failed: 1, pending: 0 } },
+  { name: "weebo-kura", team: "weebo", description: "Obsidian sync backend.", type: "service", relations: [res("s3-main")], checks: [todo("ci", "Failed", "build")], build: { statuses: 2, failed: 1, pending: 0 },
+    more: { deploy: [{ name: "weebo-kura", state: "notComparable", version: null, deployedAt: "2026-11-20T09:00:00Z" }] } },
+  { name: "monofolio-rs", team: "perso", description: "Le portfolio, en Rust.", type: "website", system: "portfolio", relations: [res("traefik")], checks: [watch("runtime-pinned", "Unpinned", "rust latest (Containerfile)")],
+    more: { deploy: [{ name: "monofolio", state: "behind", version: "v2.3.1", deployedAt: "2026-10-14T18:20:00Z" }] } },
   { name: "dotfiles", team: "weebo", description: "Les dotfiles du poste.", type: "library", forges: ["github"] },
   // Team batlehub.
-  { name: "batlehub", team: "batlehub", description: "Your package hub. Proxy, cache, and host.", type: "service", system: "batlehub", apis: ["batlehub-api"], relations: [res("batlehub-pg"), res("batlehub-valkey"), res("s3-main")], facets: [{ source: "argocd", name: "weebo-batlehub" }], checks: [ok("argocd", "SyncedHealthy"), ok("api-spec", "Readable")], build: { statuses: 4, failed: 0, pending: 0 } },
+  { name: "batlehub", team: "batlehub", description: "Your package hub. Proxy, cache, and host.", type: "service", system: "batlehub", apis: ["batlehub-api"], relations: [res("batlehub-pg"), res("batlehub-valkey"), res("s3-main")], facets: [{ source: "argocd", name: "weebo-batlehub" }], checks: [ok("argocd", "SyncedHealthy"), ok("api-spec", "Readable")], build: { statuses: 4, failed: 0, pending: 0 },
+    // RFC 0017: the brick weebo-batlehub is this facet: one row on the Déploiements page.
+    more: { deploy: [{ name: "weebo-batlehub", state: "upToDate", version: "v1.2.0", deployedAt: "2026-12-01T12:00:00Z" }] } },
   { name: "batlehub-vsx", team: "batlehub", description: "Batlehub Vscode extensions.", type: "library", system: "batlehub", relations: [uses("batlehub-api")] },
   // Team perso.
-  { name: "monofolio-rs", team: "perso", description: "Le portfolio, en Rust.", type: "website", system: "portfolio", relations: [res("traefik")], checks: [watch("runtime-pinned", "Unpinned", "rust latest (Containerfile)")] },
   { name: "monofolio", team: "perso", description: "Portfolio meant to test MonoRepo NX.", type: "website", system: "portfolio" },
   { name: "monofolio-ops", team: "perso", description: "Le déploiement du portfolio.", type: "infrastructure", system: "portfolio", relations: [dep("monofolio-rs")] },
   { name: "portfolio-v2", team: "perso", description: "L'ancien portfolio.", type: "website", system: "portfolio" },

@@ -542,6 +542,10 @@ function kindLine(p: Project): string {
                   <td>
                     <code v-if="deployedShown(d)">{{ messages.deploy.version(deployedShown(d) ?? "", d.via ?? undefined) }}</code>
                     <span
+                      v-else-if="!d.state"
+                      class="meta"
+                    ><span aria-hidden="true">—</span><span class="visually-hidden">{{ messages.deployments.noVersion }}</span></span>
+                    <span
                       v-if="d.state"
                       class="meta"
                     >{{ d.deployedAt ? messages.deploy.deployedAt(formatDate(d.deployedAt)) : messages.deploy.neverDeployed }}</span>

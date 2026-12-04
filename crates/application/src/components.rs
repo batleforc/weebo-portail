@@ -1348,14 +1348,18 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             f.heads.retain(|k, _| set.contains(k));
             let set = poll.defs_used.get(i).cloned().unwrap_or_default();
             f.definitions.retain(|k, _| set.contains(k));
-            let set = poll.refs_used.get(i).cloned().unwrap_or_default();
-            f.refs.retain(|k, _| set.contains(k));
-            let set = poll.tags_used.get(i).cloned().unwrap_or_default();
-            f.tags.retain(|k, _| set.contains(k));
-            let set = poll.changelogs_used.get(i).cloned().unwrap_or_default();
-            f.changelogs.retain(|k, _| set.contains(k));
-            let set = poll.releases_used.get(i).cloned().unwrap_or_default();
-            f.releases.retain(|k, _| set.contains(k));
+            // RFC 0017: no Applications read this pass, nothing judged; keep
+            // the deployment caches rather than read them all again after.
+            if deployments.is_some() {
+                let set = poll.refs_used.get(i).cloned().unwrap_or_default();
+                f.refs.retain(|k, _| set.contains(k));
+                let set = poll.tags_used.get(i).cloned().unwrap_or_default();
+                f.tags.retain(|k, _| set.contains(k));
+                let set = poll.changelogs_used.get(i).cloned().unwrap_or_default();
+                f.changelogs.retain(|k, _| set.contains(k));
+                let set = poll.releases_used.get(i).cloned().unwrap_or_default();
+                f.releases.retain(|k, _| set.contains(k));
+            }
             let had_failure = poll.failed.get(i).copied().unwrap_or(false);
             if poll.due.get(i).copied().unwrap_or(false) {
                 f.last_poll = Some(now);

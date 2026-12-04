@@ -108,10 +108,13 @@ pub struct ProjectSummary {
 #[serde(rename_all = "camelCase")]
 pub struct DeploySummary {
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<DeployStateView>,
     /// The deployed commit, 7 characters (shown, never compared), or the
     /// tag on path 2.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub deployed_at: Option<String>,
 }
 

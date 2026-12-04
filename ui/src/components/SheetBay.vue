@@ -4,7 +4,7 @@
 // not be read is « — », never 0. Below 900px it is a row that scrolls.
 import { messages } from "../messages";
 import type { Route } from "../route";
-import { blockingHref, graphHref, projectsHref, todoHref, workspacesHref } from "../route";
+import { blockingHref, deploymentsHref, graphHref, projectsHref, todoHref, workspacesHref } from "../route";
 
 const props = defineProps<{
   route: Route;
@@ -32,13 +32,16 @@ function again(): void {
   }
 }
 
-function current(target: "home" | "blocking" | "graph" | "workspaces" | "projects" | "bricks" | { team: string } | { todo: string }): "page" | "true" | undefined {
+function current(target: "home" | "blocking" | "graph" | "deployments" | "workspaces" | "projects" | "bricks" | { team: string } | { todo: string }): "page" | "true" | undefined {
   const r = props.route;
   if (target === "home" || target === "blocking") {
     return r.page === "home" && props.dashboard && (r.at === "bloque") === (target === "blocking") ? "page" : undefined;
   }
   if (target === "graph") {
     return r.page === "graph" ? "page" : r.page === "egoGraph" ? "true" : undefined;
+  }
+  if (target === "deployments") {
+    return r.page === "deployments" ? "page" : undefined;
   }
   if (target === "workspaces") {
     return r.page === "workspaces" ? "page" : undefined;
@@ -93,6 +96,12 @@ function current(target: "home" | "blocking" | "graph" | "workspaces" | "project
           :href="graphHref()"
           :aria-current="current('graph')"
         ><span class="n">{{ t.graph }}</span></a>
+      </li>
+      <li>
+        <a
+          :href="deploymentsHref()"
+          :aria-current="current('deployments')"
+        ><span class="n">{{ t.deployments }}</span></a>
       </li>
     </ul>
     <p

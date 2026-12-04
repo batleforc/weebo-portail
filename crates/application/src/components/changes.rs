@@ -94,10 +94,9 @@ impl<S, F: Forge, M, E> ComponentPass<S, F, M, E> {
         report: &mut ComponentReport,
     ) -> Option<Changes> {
         let mut groups: Vec<Group<'_>> = Vec::new();
+        let mut unknown = false;
         for f in facets.iter().filter(|f| f.source == Source::Argocd) {
-            if f.state == Some(DeployState::Unknown) {
-                return None;
-            }
+            unknown |= f.state == Some(DeployState::Unknown);
             let (commit, tag) = match f.via {
                 Some(DeployVia::Commit) => (f.revision.as_deref(), None),
                 Some(DeployVia::Image | DeployVia::Chart) => f
@@ -123,6 +122,23 @@ impl<S, F: Forge, M, E> ComponentPass<S, F, M, E> {
                 }),
                 None => {}
             }
+        }
+        // Marked before any early exit: what is cached stays for the next pass.
+        for g in &groups {
+            let o = g.origin;
+            let slug = o.slug.to_string();
+            if let Some(set) = poll.changelogs_used.get_mut(o.i) {
+                set.insert((slug.clone(), g.commit.to_owned()));
+                if let Some(h) = &o.head {
+                    set.insert((slug.clone(), h.clone()));
+                }
+            }
+            if let (Some(tag), Some(set)) = (g.tag, poll.releases_used.get_mut(o.i)) {
+                set.insert((slug, tag.to_owned(), g.commit.to_owned()));
+            }
+        }
+        if unknown {
+            return None;
         }
         let mut out = Changes::default();
         for g in groups {

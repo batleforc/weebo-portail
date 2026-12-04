@@ -1,4 +1,4 @@
-# Déploiements et révisions, phases 1 à 3 (RFC 0017)
+# Déploiements et révisions (RFC 0017)
 
 La section Déploiement d'un projet dit, pour chaque Application Argo CD qui
 le déploie, quelle version tourne, depuis quand, et si elle est en retard.
@@ -6,8 +6,8 @@ Deux chemins, dans cet ordre : par **commit** (une Application qui lit le
 dépôt du projet, phase 1), sinon par **artefact** (le tag d'une image ou la
 version du chart du projet, retrouvé parmi les tags de son dépôt, phase 2).
 Phase 3 : **ce qui a changé** (le `CHANGELOG.md` à la révision déployée,
-la release de la forge à défaut), dans l'onglet Exploitation. La page
-Déploiements vient en phase 4.
+la release de la forge à défaut), dans l'onglet Exploitation. Phase 4 : la
+**page Déploiements**, toutes les Applications sur une page.
 
 ## Ce que l'opérateur lit
 
@@ -196,6 +196,36 @@ chart `operator.operations.changelog`). `false`, ou l'onglet Exploitation
 
 Métrique `weebo_catalog_changelog_reads_total{result}` (`read`, `cached`,
 `absent`, `unreadable`).
+
+## La page Déploiements (phase 4)
+
+`/deploiements`, entrée « Déploiements » de la baie, sous « Vue ». Une ligne
+par Application Argo CD : Application, Composant (le projet, ou « &lt;nom&gt; ·
+brique »), Team (« plateforme » pour une brique), Version (le tag, ou le
+commit sur 7 caractères), État en mots, Déployée le.
+
+- **Aucune lecture de plus** (T8) : la page lit les mêmes listes que le
+  Graphe (les projets, et jusqu'à 5 pages de briques), avec le jeton de la
+  personne, et les assemble dans le navigateur. Un projet que la personne
+  ne liste pas n'y paraît jamais ; une personne qui n'est pas admin ne voit
+  que les briques publiques.
+- **Une brique et une facette de même nom** (la même Application) font une
+  seule ligne, celle de la brique, avec l'état de la facette.
+- **État d'une brique** : celui de la facette de même nom du projet que son
+  `deployedFrom` désigne (ou, au chemin 2, sans `deployedFrom`, d'un autre
+  projet listé qui a cette facette) ; absente et comptée dans les écartées
+  quand toutes les écartées sont à jour, « à jour » ; sinon « non comparé ».
+- **État** : « à jour », « en retard », « non comparable », « état
+  inconnu » ou « non comparé ». La liste des projets ne porte que l'état de
+  chaque Application : « en retard sur develop » ou « 4 versions plus
+  récentes » se lisent sur la fiche du projet.
+- **Filtres** : la team (« toutes », chaque team, « plateforme » pour les
+  briques, comme « Ce qui bloque ») et « en retard seulement ». Les comptes
+  en tête (« 4 en retard · 12 non comparables · 71 Applications »)
+  suivent la team et sont annoncés à chaque changement.
+- **Tri** par défaut : en retard, puis état inconnu, puis non comparable,
+  puis la date de déploiement la plus ancienne. Chaque colonne se trie d'un
+  clic (`aria-sort`), un second clic inverse.
 
 ## Montée de version
 
