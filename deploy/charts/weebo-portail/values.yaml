@@ -138,7 +138,7 @@ operator:
   # whose catalog-info.yaml has no link titled runbook. Deprecated (RFC
   # 0020 §13): both are now plugins, prefer plugins.branch-protection and
   # plugins.runbook (`enabled: true`); these are read as them meanwhile, and
-  # refused from 0.9.0 (docs/plugins.md).
+  # refused from 0.10.0 (docs/plugins.md).
   checks:
     branchProtection: false
     runbook: false

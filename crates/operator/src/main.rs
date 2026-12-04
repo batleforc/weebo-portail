@@ -665,7 +665,7 @@ async fn run(config_path: &str, telemetry: &telemetry::Telemetry) -> anyhow::Res
         && (c.branch_protection || c.runbook)
     {
         tracing::warn!(
-            "[features.checks] is deprecated and refused from 0.9.0: read as [plugins.branch-protection] and [plugins.runbook] (RFC 0020 §13, docs/plugins.md)"
+            "[features.checks] is deprecated and refused from 0.10.0: read as [plugins.branch-protection] and [plugins.runbook] (RFC 0020 §13, docs/plugins.md)"
         );
     }
     // RFC 0020 §6.8 step 3: a plugin that cannot start stops the operator.
@@ -839,7 +839,7 @@ fn offers_pass(
     {
         tracing::warn!(
             offer = %o.id,
-            "an offer with server_set and no behavior is deprecated and refused from 0.9.0: name its rule, behavior = \"forgejo-org.owner\" (RFC 0020 §6.7, docs/plugins.md)"
+            "an offer with server_set and no behavior is deprecated and refused from 0.10.0: name its rule, behavior = \"forgejo-org.owner\" (RFC 0020 §6.7, docs/plugins.md)"
         );
     }
     Ok(OffersPass::new(
