@@ -555,3 +555,9 @@ test("RFC 0017 phase 4: /deploiements reads the Graphe page's lists, nothing els
   expect(wrapper.text()).toContain("Briques illisibles");
   wrapper.unmount();
 });
+
+test("self-service has no bay: none of its entries is about offers", async () => {
+  api.fetchMe.mockResolvedValue({ ok: true, value: { ...me, selfService: true } });
+  const wrapper = await at("/self-service");
+  expect(wrapper.find("nav[aria-label='Mes collections']").exists()).toBe(false);
+});

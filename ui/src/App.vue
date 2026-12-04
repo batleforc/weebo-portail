@@ -657,8 +657,9 @@ onBeforeUnmount(() => {
   />
 
   <div class="sheet">
+    <!-- The bay is the catalogue's; self-service has nothing in it (RFC 0013 §18). -->
     <SheetBay
-      v-if="me"
+      v-if="me && route.page !== 'selfService'"
       :route="route"
       :dashboard="me.dashboard"
       :projects="bayProjects?.length"

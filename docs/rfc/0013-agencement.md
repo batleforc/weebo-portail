@@ -555,6 +555,7 @@ par dimension, filtre, tri, groupes, teams de la baie) ; `SheetBay.vue` ;
 | §4.2 | baie : « Workspaces » ouvre une facette | ouvre l'accueil, qui les liste | la facette vient en phase 2 |
 | §4.2 | filtre, état et tri sur toute liste | sur les projets ; les briques sont triées et toutes visibles | phase 2 |
 | §10.3 | une page ne relit que sa collection | vrai ; au premier chargement la baie lit les deux autres collections en parallèle | — |
+| §1 | la baie renvoie partout | partout sauf Self-service (2026-12-03) | ses entrées sont celles du catalogue, aucune ne parle des offres ; l'onglet Catalogue et « Aller à… » y ramènent |
 
 **Menaces : le test qui les prouve**
 
