@@ -1,4 +1,4 @@
-# Où on en est (reprise du 2026-12-03)
+# Où on en est (reprise du 2026-12-04)
 
 Cette page est le relais entre deux sessions de travail : tout ce qu'une
 nouvelle session doit savoir et qui ne se lit ni dans le code ni dans
@@ -9,18 +9,19 @@ son contenu est périmé.
 
 | Dépôt | Branche | État |
 | --- | --- | --- |
-| weebo-portail | `main` | v0.7.0 taguée (`0427d71`), release GitHub encore en **brouillon** (v0.6.0 est « Latest ») ; PR #2 (RFC 0018 et 0019) **fusionnée**, CI verte (`b8b7fd5`) |
+| weebo-portail | `main` | v0.8.0 publiée (« Latest », RFC 0013 phases 1 à 3 et RFC 0017 phases 1 à 4) ; RFC 0020 phases 0 à 5 fusionnées après (`c0bce03`), CI verte. Brouillon de release v0.7.0 resté sur GitHub, à publier ou supprimer |
 | weebo-portail | PR #1 (dependabot, mise-action 5.3.0) | ouverte, non regardée |
-| weebo-portail | `feat/rfc-0017-phase-0` (ici) | phases 0 à 4 de la RFC 0017, leurs docs et les deux retouches de la baie (RFC 0013) **commitées** (9 commits), **non poussées** ; le worktree `.claude/worktrees/agent-ab2aec8dc15c938e7` est à supprimer |
-| weebo-si | `feat/portal-deploy-versions` (worktree `weebo-si-wt-deploy`) | phase 0 de la RFC 0017, **non commitée** (message `/tmp/commit-weebo-si-0017.txt`) |
-| weebo-si | `feat/portal-paths` | poussée (`422c09c4`), **non fusionnée** dans `develop`. Sur le poste d'origine restent 123 fichiers modifiés non commités de l'exploitant, qui ne suivent pas par git |
+| weebo-portail | `feat/rfc-0017-phase-0` (locale) et le worktree `.claude/worktrees/agent-ab2aec8dc15c938e7` | contenu déjà dans v0.8.0 : à supprimer |
+| weebo-si | `develop` | RFC 0012 phase 3 déployée (`2512974a`, chart 0.4.0) ; #625 (CI de `develop`) et #627 (retrait de `checks.branchProtection`) fusionnées (`32ad21f1`) |
+| weebo-si | `feat/portal-deploy-versions` (worktree `weebo-si-wt-deploy`) | phase 0 de la RFC 0017 et passage à weebo-portail 0.8.0, poussée (`b2c8c030`), **sans PR, non fusionnée** |
+| weebo-si | `feat/portal-paths`, `rebase/portal-paths` (worktree `weebo-si-wt-paths`), `fix/ci-lint-develop` (worktree `weebo-si-wt-cifix`) | contenu déjà dans `develop` : branches et worktrees à supprimer |
 
 `develop` est la **branche de déploiement** de weebo-si : Argo CD la suit,
 tout ce qui y est fusionné part en production.
 
-## État de la CI (2026-12-03)
+## État de la CI (2026-12-04)
 
-Verte sur `main` depuis `b8b7fd5`. Les trois correctifs, à connaître si
+Verte sur `main` (`c0bce03`) et sur `develop` de weebo-si (`32ad21f1`). Les trois correctifs, à connaître si
 ça recasse :
 
 - cog 7.0.0 (mise suit `latest`) lit `user.name` dans `cog verify` et
@@ -62,51 +63,43 @@ Reste non émis : `catalog_forge_requests_total`, `catalog_file_errors_total`,
 L'exception RUSTSEC-2026-0620 de weebo-forgejo expire le **2026-12-12** :
 passé cette date, son `task audit` échoue seul.
 
-1. **Publier le brouillon de release v0.7.0** sur GitHub (images et chart
-   sont déjà sur `ghcr.io` ; `docs/release.md`).
-2. **Fusionner `feat/portal-paths` de weebo-si dans `develop`** : c'est la phase 3 de la RFC 0012 (chart 0.4.0, parcours
-   « Nouveau projet », `includesAllRepositories` sur `platform-readers`,
-   `devfile.yaml` du modèle). C'est un déploiement.
-   Ce commit embarque cinq fichiers de documentation générés par le hook
-   de pre-commit de weebo-si (diagrammes de flux réseau et
-   d'authentification) qui décrivent le travail en cours de l'exploitant ;
-   décision du 2026-11-30 : on laisse tel quel.
-3. **Regarder la phase 1 de la RFC 0013** à l'écran (`task ui:stub`,
-   `http://localhost:5173`) avant la phase 2.
+1. **RFC 0017 dans weebo-si**, dans cet ordre (détail plus bas) : jeton
+   `read:repository` sur git.batleforc.fr dans Vault, PR et fusion de
+   `feat/portal-deploy-versions` (c'est un déploiement, et le passage à
+   0.8.0), décommenter la forge `batleforc`, copier les deux déclarations
+   dans `weebo/platform`.
+2. **Avant 0.10.0** (RFC 0020) : `behavior: forgejo-org.owner` sur l'offre
+   d'organisation de weebo-si et `plugins.forgejo-org.enabled: true`.
+3. **Choisir le premier plugin réel** (décision 8 de la RFC 0020 rouverte).
+4. **Regarder à l'écran** les fiches (RFC 0013 phase 3), la page
+   Déploiements (RFC 0017) et un onglet de plugin (`task ui:stub`) : rien
+   de cela n'a été vu dans un navigateur.
+5. Le brouillon de release v0.7.0 : publier ou supprimer.
 
 ## Chantiers ouverts
 
-### RFC 0020, plugins : acceptée, phases 0 à 5 faites (2026-12-04)
+### RFC 0020, plugins : acceptée, phases 0 à 5 fusionnées (2026-12-04)
 
-Phase 0 commitée (`e8ba1ed`, `feat/rfc-0020-phase-0`, non poussée) ;
-phase 1 sur `feat/rfc-0020-phase-1` : `runbook` et `branch-protection`
-sont des plugins (crochet `component_checks`), `[features.checks]` et
-`operator.checks.*` en sont des alias. Phase 0 : crate `crates/plugins` (manifeste, registre `PLUGINS` vide,
-`configure` qui valide `[plugins.*]`), lu par l'opérateur au démarrage ;
-CRD `CatalogPanel` (inutilisée) ; clés `<plugin>.<onglet>` dans
-`Component.spec.tabs` (16 au plus) ; chart générique (`plugins.*` :
-TOML, `ClusterRole` par plugin, egress, Secret), exercé par
-`tests/plugin-fixture.yaml`. Rendu par défaut identique à `main`. Écarts :
-§18 de la RFC. Phase 1 commitée ; phase 2 sur `feat/rfc-0020-phase-2`
-(table des `kind` dans `crates/plugins/kinds.yaml`, sources de plugins
-derrière `OpenAlertSource` / `OpenEolSource`). Phases 1 et 2 commitées
-et poussées (`88e5d9c`). Phase 3 sur `feat/rfc-0020-phase-3`, **non
-commitée** : le socle des onglets de plugin (écrivain et balayage de
-`CatalogPanel`, droits `catalog-panel-reader` / `catalog-tab-<clé>-*`,
-route `/components/{ns}/{nom}/panels/{plugin}/{onglet}`, `/me.plugins`,
-`PanelTab.vue`), exercé par un plugin de test (`tests/panels.rs`) ;
-commitée et poussée (`ac960cc`). Phase 4 sur `feat/rfc-0020-phase-4`,
-commitée et poussée (`9945b13`) : `OfferBehavior` et le plugin
-`forgejo-org` (règle `owner`), `behavior` sur les offres, alias pour
-l'offre d'organisation. Phase 5 sur `feat/rfc-0020-phase-5`. PR
-empilées #4 (la RFC) à #9 (phase 5), à fusionner dans l'ordre. Phase 5 : `docs/plugins.md` et la section générée de
-`docs/metriques.md` (`task plugins:doc`), retrait des alias annoncé pour
-0.10.0. **Avant 0.10.0, dans weebo-si** : `behavior: forgejo-org.owner` sur
-l'offre d'organisation, `plugins.forgejo-org.enabled: true`, et
-`plugins.*` au lieu de `operator.checks.*` s'ils sont posés.
+Fusionnées dans `main` (`c0bce03`, PR #4 à #9), pas encore dans une
+release. Ce qui est livré : crate `crates/plugins` (manifestes, registre
+`PLUGINS` = `runbook`, `branch-protection`, `forgejo-org`), crochets
+`component_checks` / `component_panels` / sources d'alertes et de fin de
+vie, CRD `CatalogPanel` et onglets de plugin (droits
+`catalog-panel-reader` / `catalog-tab-<clé>-*`, route
+`/components/{ns}/{nom}/panels/{plugin}/{onglet}`, `/me.plugins`,
+`PanelTab.vue`, exercés par un plugin de test dans `tests/panels.rs`),
+`OfferBehavior` et `behavior` sur les offres, `docs/plugins.md` et la
+section générée de `docs/metriques.md` (`task plugins:doc`). Écarts : §18
+de la RFC.
+
+Alias tolérés en 0.9.0, **refusés à partir de 0.10.0** (v0.8.0 est sortie
+sans plugins) : `[features.checks]` / `operator.checks.*`, et l'offre
+d'organisation sans `behavior`. weebo-si ne pose plus
+`operator.checks.*` (#627) ; il reste à poser `behavior: forgejo-org.owner`
+et `plugins.forgejo-org.enabled: true` avant 0.10.0.
 **Décision 8 rouverte** : weebo-si coupe les rapports de Kyverno, il n'y
-a pas de `PolicyReport` ; le premier plugin réel est à choisir. Écarts :
-§18 de la RFC. Suite : choisir ce premier plugin ; en 0.10.0, retirer les alias.
+a pas de `PolicyReport` ; le premier plugin réel est à choisir. Suite :
+ce premier plugin ; en 0.10.0, retirer les alias.
 
 ### RFC 0012, « Nouveau projet » : acceptée, phases 1 et 2 livrées (v0.4.0)
 
@@ -136,7 +129,7 @@ design. Les maquettes validées sont dans `docs/rfc/assets/0013-*.html`.
 - Phase 2 (faite) : l'accueil « Mon périmètre », les
   facettes filtrables workspaces et briques, « Ce qui bloque » dans la
   baie. Écarts avec la maquette au §18 de la RFC.
-- Phase 3 (faite, non poussée) : les fiches, fil d'Ariane avec l'état,
+- Phase 3 (faite, dans v0.8.0) : les fiches, fil d'Ariane avec l'état,
   bande d'état, sections empilées, objets liés. Reste la preuve §6.P sur
   le portail réel, puis le passage à `Implemented`.
 - Fin de phase 1 (faite) : thème sombre vérifié en capture ; test T3 ;
@@ -333,15 +326,15 @@ docs, chart de la phase 0, phase 1, phase 2, phase 3, phase 4, puis hors RFC 001
 baie retirée de Self-service (écart noté au §18 de la RFC 0013) et la
 baie collante au défilement au-delà de 900 px. L'état final a passé
 `task recu` (sans écart), `task lint`, `task test` et `task chart:test`
-le 2026-12-04. Reste le commit de weebo-si (`/tmp/commit-weebo-si-0017.txt`).
+le 2026-12-04. Livrées dans v0.8.0 ; côté weebo-si, `feat/portal-deploy-versions`
+est poussée sans PR.
 Revues accessibilité, écoconception et de code de la phase 4 intégrées
 (2026-12-03) ; la revue de code a laissé un choix assumé : une
 Application nommée par deux projets n'a qu'une ligne, au premier (§18).
 La page Déploiements n'a pas été vue dans un navigateur (`task ui:stub`).
-Reste après les commits : pousser la branche, PR (approbation par
-`request_pr_approval`), puis les gestes de l'exploitant ci-dessus.
+Reste : les gestes de l'exploitant ci-dessus.
 
-**Numérotation** : la prochaine nouvelle RFC est la **0020**
+**Numérotation** : la prochaine nouvelle RFC est la **0021**
 (`docs/rfc/README.md`).
 
 ## Décisions de l'exploitant à ne pas rediscuter
