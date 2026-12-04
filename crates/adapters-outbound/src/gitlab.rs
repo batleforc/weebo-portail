@@ -30,7 +30,7 @@ use serde::Deserialize;
 use crate::forgejo::{DESCRIPTOR, ForgeToken, file};
 use crate::http::{
     Body, ForgeError, MAX_TREE, ReadHttp, TreeItem, branch_ok, forbidden, next_token, parse,
-    statuses,
+    statuses, with_tag,
 };
 
 #[derive(Deserialize)]
@@ -258,6 +258,14 @@ impl Forge for GitlabForge {
         let mut url = self.url(slug, "/repository/tags")?;
         url.query_pairs_mut().append_pair("per_page", "100");
         self.client.tags(url, self.headers(), 100).await
+    }
+
+    /// `GET …/releases/{tag}`, the tag one encoded segment (T9).
+    async fn release(&self, slug: &Slug, tag: &str) -> Result<Option<String>, ForgeFailure> {
+        match with_tag(self.url(slug, "/releases")?, tag) {
+            Some(url) => self.client.release(url, self.headers()).await,
+            None => Ok(None),
+        }
     }
 }
 

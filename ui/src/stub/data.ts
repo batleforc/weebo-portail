@@ -300,6 +300,34 @@ export function project(namespace: string, name: string): Project | undefined {
       alertsTruncated: 0,
       alertsUnmatched: 0,
       alertConditions: [],
+      // RFC 0017 §4.5: weebo-portail's own CHANGELOG.md (cocogitto), cleaned as the operator does.
+      changes: [
+        {
+          applications: ["weebo-portail"], source: "changelog", via: "chart", commit: "1e313a5f0c9b8a7d6e5f4a3b2c1d0e9f8a7b6c5d", trackedRef: "main",
+          compareUrl: `https://git.weebo.poc/batleforc-org/${name}/compare/v0.6.0...main`,
+          deployed: {
+            title: "v0.6.0 - 2026-11-30",
+            body: "Features\n- (catalog) technologies found in the tree, package.json read (RFC 0014 phase 3) - (1e313a5) - Max Batleforc, Claude Opus 5.5\nBug Fixes\n- (deps) sha2 0.11.2 was yanked, take 0.11.3 - (73a92d1) - Max Batleforc, Claude Opus 5.5",
+          },
+          pending: [{
+            title: "v0.7.0 - 2026-11-30",
+            body: "Features\n- (auth) come back to the asked page after signing in (RFC 0015 phase 3) - (dc14ccc) - Max Batleforc, Claude Opus 5.5\n- (catalog) a brick says what it uses (RFC 0016 phase 1) - (da2388f) - Max Batleforc, Claude Opus 5.5",
+          }],
+          pendingTruncated: false,
+        },
+        {
+          applications: [`${name}-dev`], source: "changelog", via: "commit", commit: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", trackedRef: "main",
+          compareUrl: `https://git.weebo.poc/batleforc-org/${name}/compare/a1b2c3d4e5f60718293a4b5c6d7e8f9012345678...main`,
+          deployed: { title: "v0.7.0 - 2026-11-30", body: "Features\n- (ui) a graph that scales, overview and centred view (RFC 0015 phase 1) - (e208476) - Max Batleforc, Claude Opus 5.5" },
+          pending: [], pendingTruncated: false,
+        },
+        {
+          applications: [name, "cache"], source: null, via: "commit", commit: "3f2a9c1d5e6f70819a2b3c4d5e6f708192a3b4c5", trackedRef: "develop",
+          compareUrl: `https://git.weebo.poc/batleforc-org/${name}/compare/3f2a9c1d5e6f70819a2b3c4d5e6f708192a3b4c5...develop`,
+          deployed: null, pending: [], pendingTruncated: false,
+        },
+      ],
+      changeConditions: [],
       alertSources: [
         { id: "am", readAt: NOW, fresh: true },
         { id: "gatus", readAt: NOW, fresh: true },

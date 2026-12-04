@@ -17,6 +17,7 @@
 //! | `x/huge` tree | a page that never ends (`total_count` 10⁶): past 5 pages |
 //! | `x/denied/…` | 403 (a statuses read refused) |
 //! | `batleforc-org/WeeboDevImage` tags (RFC 0017 phase 2) | [`tags`] of `v0.7.0`…`v0.1.0` and a hostile name (ETag, then 304) |
+//! | `batleforc-org/WeeboDevImage/releases/tags/v0.7.0` (RFC 0017 phase 3) | a release · any other 404 |
 //! | `x/full` tags | 50 tags (Forgejo's page bound) · `x/big` tags past 2 MiB |
 //! | anything else | 404 |
 #![expect(
@@ -223,6 +224,11 @@ async fn recorded(State(forge): State<RecordedForgejo>, req: Request) -> Respons
         p if p.starts_with("x/huge/git/trees/") => json(
             StatusCode::OK,
             r#"{"tree":[{"path":"a","mode":"100644","type":"blob"}],"total_count":1000000}"#,
+        ),
+        // RFC 0017 phase 3: Forgejo's release of a tag.
+        "batleforc-org/WeeboDevImage/releases/tags/v0.7.0" => json(
+            StatusCode::OK,
+            r#"{"id":7,"tag_name":"v0.7.0","target_commitish":"main","name":"v0.7.0","body":"- (**ui**) a [graph](https://git.weebo.poc/x) that scales","draft":false,"prerelease":false}"#,
         ),
         p if p.starts_with("x/denied/") => json(StatusCode::FORBIDDEN, UNAUTHORIZED),
         "x/private" => json(StatusCode::UNAUTHORIZED, UNAUTHORIZED),

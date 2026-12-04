@@ -238,6 +238,8 @@ struct FakeForge {
     branches: Mutex<BTreeMap<String, Result<String, ForgeFailure>>>,
     /// RFC 0017 phase 2: the first page of tags by slug (empty by default).
     tags: Mutex<BTreeMap<String, Result<TagPage, ForgeFailure>>>,
+    /// RFC 0017 phase 3: the release body by `slug tag` (none by default).
+    releases: Mutex<BTreeMap<String, Result<Option<String>, ForgeFailure>>>,
 }
 
 impl Forge for &FakeForge {
@@ -386,10 +388,11 @@ impl Forge for &FakeForge {
             .lock()
             .unwrap()
             .push(format!("repo_file {slug} {} @{rev}", path.as_str()));
-        self.repo_files
-            .lock()
-            .unwrap()
-            .get(&format!("{slug} {}", path.as_str()))
+        // RFC 0017 phase 3: a file at one commit (`slug path @rev`) first.
+        let files = self.repo_files.lock().unwrap();
+        files
+            .get(&format!("{slug} {} @{rev}", path.as_str()))
+            .or_else(|| files.get(&format!("{slug} {}", path.as_str())))
             .cloned()
             .unwrap_or(Ok(FileRead::Absent))
     }
@@ -401,6 +404,18 @@ impl Forge for &FakeForge {
             .get(&slug.to_string())
             .cloned()
             .unwrap_or(Ok(TagPage::default()))
+    }
+    async fn release(&self, slug: &Slug, tag: &str) -> Result<Option<String>, ForgeFailure> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("release {slug} {tag}"));
+        self.releases
+            .lock()
+            .unwrap()
+            .get(&format!("{slug} {tag}"))
+            .cloned()
+            .unwrap_or(Ok(None))
     }
 }
 
@@ -457,6 +472,7 @@ fn forge() -> FakeForge {
         protected: Mutex::default(),
         branches: Mutex::default(),
         tags: Mutex::default(),
+        releases: Mutex::default(),
     }
 }
 
@@ -1222,6 +1238,7 @@ async fn the_mirror_gap_follows_the_heads_of_both_forges() {
 
 mod alerts;
 mod build;
+mod changes;
 mod deploy;
 mod interfaces;
 mod operations;

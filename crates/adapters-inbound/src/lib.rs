@@ -46,6 +46,7 @@ struct PassMetrics {
     eol_up: Gauge<u64>,
     eol_last_sync: Gauge<f64>,
     deployments: Gauge<u64>,
+    changelog_reads: Counter<u64>,
 }
 
 impl PassMetrics {
@@ -122,6 +123,11 @@ impl PassMetrics {
                 .u64_gauge("weebo_catalog_deployments")
                 .with_description("Argo CD Applications of the projects, by deployment state")
                 .build(),
+            // RFC 0017 §10.1: `result` is read, cached, absent or unreadable.
+            changelog_reads: meter
+                .u64_counter("weebo_catalog_changelog_reads")
+                .with_description("CHANGELOG.md looked up at a deployed commit, by result")
+                .build(),
         }
     }
 
@@ -166,6 +172,10 @@ impl PassMetrics {
                 let n = counts.get(&state).copied().unwrap_or(0);
                 self.deployments.record(n, &[KeyValue::new("state", word)]);
             }
+        }
+        for (result, n) in &r.changelog_reads {
+            self.changelog_reads
+                .add(*n, &[KeyValue::new("result", *result)]);
         }
         if let Some((up, last)) = r.eol {
             self.eol_up.record(u64::from(up), &[]);

@@ -1,11 +1,13 @@
-# Déploiements et révisions, phases 1 et 2 (RFC 0017)
+# Déploiements et révisions, phases 1 à 3 (RFC 0017)
 
 La section Déploiement d'un projet dit, pour chaque Application Argo CD qui
 le déploie, quelle version tourne, depuis quand, et si elle est en retard.
 Deux chemins, dans cet ordre : par **commit** (une Application qui lit le
 dépôt du projet, phase 1), sinon par **artefact** (le tag d'une image ou la
 version du chart du projet, retrouvé parmi les tags de son dépôt, phase 2).
-Le changelog et la page Déploiements viennent dans les phases suivantes.
+Phase 3 : **ce qui a changé** (le `CHANGELOG.md` à la révision déployée,
+la release de la forge à défaut), dans l'onglet Exploitation. La page
+Déploiements vient en phase 4.
 
 ## Ce que l'opérateur lit
 
@@ -139,10 +141,67 @@ navigateur le retrouve en comparant `deployedFrom` aux `repoKeys` des projets
 que la personne voit déjà. Quelqu'un qui ne liste pas le projet ne voit donc
 que le commit et sa date.
 
+## Ce qui a changé (phase 3)
+
+Construit par la passe des projets, après le choix des 32 facettes, écrit
+dans le `CatalogOperations` du projet (`status.changes`, écrivain unique :
+`sweep_operations`) ; lu donc sous les droits de `tabs.operations`, comme
+les alertes. Réglage : `[features.operations] changelog = true` (défaut ;
+chart `operator.operations.changelog`). `false`, ou l'onglet Exploitation
+éteint : aucune lecture, aucun champ `changes`.
+
+- **Quels commits** : les commits déployés distincts des facettes gardées,
+  dans leur ordre, 4 au plus (chemin 1 : la révision de l'historique ;
+  chemin 2 : le commit du tag trouvé). Les Applications d'un même commit
+  font un seul bloc.
+- **Quel fichier** : `CHANGELOG.md` à la racine seulement, lu par
+  `repo_file` (1 Mio) à ce commit, puis à la tête de la ref suivie s'il en
+  diffère.
+- **Sections** : un titre `## …` ouvre une section ; `- - -` (cocogitto)
+  est ignoré. Chemin 2 : la section déployée est la première dont le titre
+  nomme le tag (avec ou sans `v`, version entière : `v0.1.1` n'est pas dans
+  `v0.1.10`), la première à défaut. Chemin 1 : la première section, dite
+  « Contient <titre> et les commits qui suivent ». En attente : les
+  sections de la tête absentes au commit déployé (`Unreleased` compte), 5
+  au plus, la plus récente d'abord ; au-delà, « ou plus ».
+- **Nettoyage** : `[texte](url)` → `texte`, `**` et `__` retirés, `#` d'un
+  titre retiré, rien d'autre ; seul `\n` reste des caractères de contrôle
+  (ESC, `\r` partent ; la suite d'une séquence ANSI reste du texte), ni
+  format Unicode (`Cf`), ni U+2028/2029. Titre ≤ 128 caractères, corps ≤
+  **2 Kio** (coupé en fin de ligne, « … »), 256 Kio du fichier analysés.
+  L'onglet l'affiche en texte (`white-space: pre-wrap`).
+- **À défaut de fichier** : chemin 2, la release du tag sur la forge
+  (`GET …/releases/tags/<tag>` chez GitHub et Forgejo, `…/releases/<tag>`
+  chez GitLab ; 64 Kio ; le tag passe `tag_ok` et entre comme un segment
+  encodé) ; chemin 1 : rien, et l'onglet le dit (« Aucun changelog : pas
+  de CHANGELOG.md à … »), cas de weebo-si.
+- **Illisible** (> 1 Mio, binaire, non UTF-8, `4xx`) : condition
+  `ChangelogUnreadable` dans `status.changeConditions`, pas de section.
+- **Lien de comparaison** : construit pour chaque bloc, de la version
+  déployée à la ref suivie ; au chemin 1 il reste affiché quand rien
+  n'attend (des commits non publiés peuvent attendre).
+- **Lectures** : un fichier par commit, gardé tant qu'une passe s'en sert
+  (un commit ne change pas) ; une release par (dépôt, tag, commit). Une
+  forge qui ne répond pas, ou une facette « état inconnu » : les
+  changements précédents restent, sans réécriture.
+- **Copie publique** (`catalog-public`) : construite champ par champ ;
+  `changes` n'y entre que pour un dépôt que la forge a dit **public** à
+  cette passe ; `changeConditions` jamais.
+- **Taille** : le `CatalogOperations` le plus gros que l'opérateur puisse
+  écrire (tout champ à sa borne, JSON au pire) fait 229 Kio, dont 147 Kio
+  de `changes` ; accepté par l'apiserver (test envtest
+  `max_size_operations_is_accepted`). Avec 4 Kio par section, le texte des
+  changements seul passait 64 Kio (99 Kio) : la borne est de 2 Kio (§10.3
+  de la RFC).
+
+Métrique `weebo_catalog_changelog_reads_total{result}` (`read`, `cached`,
+`absent`, `unreadable`).
+
 ## Montée de version
 
 Les champs sont écrits seulement quand les CRD les connaissent :
-`facetsOmitted` dans `Component` et `deployedFrom` dans `Resource`. Avec un
+`facetsOmitted` dans `Component`, `deployedFrom` dans `Resource` et
+`changes` dans `CatalogOperations` (sans lui, le changelog est éteint). Avec un
 CRD ancien, l'opérateur l'écrit dans ses logs (niveau `error`) et continue
 sans eux : appliquer d'abord les CRD du chart, puis l'opérateur.
 

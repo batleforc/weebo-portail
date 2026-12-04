@@ -33,7 +33,9 @@ use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use serde::Deserialize;
 
 pub use crate::http::ForgeError;
-use crate::http::{Body, MAX_TREE, ReadHttp, TreeItem, branch_ok, forbidden, parse, statuses};
+use crate::http::{
+    Body, MAX_TREE, ReadHttp, TreeItem, branch_ok, forbidden, parse, statuses, with_tag,
+};
 
 /// The descriptor's path in a repository (Backstage's default).
 pub const DESCRIPTOR: &str = "catalog-info.yaml";
@@ -298,6 +300,14 @@ impl Forge for ForgejoForge {
         let mut url = self.url(slug, "/tags")?;
         url.query_pairs_mut().append_pair("limit", "50");
         self.client.tags(url, self.headers(), 50).await
+    }
+
+    /// `GET …/releases/tags/{tag}`, the tag one encoded segment (T9).
+    async fn release(&self, slug: &Slug, tag: &str) -> Result<Option<String>, ForgeFailure> {
+        match with_tag(self.url(slug, "/releases/tags")?, tag) {
+            Some(url) => self.client.release(url, self.headers()).await,
+            None => Ok(None),
+        }
     }
 }
 

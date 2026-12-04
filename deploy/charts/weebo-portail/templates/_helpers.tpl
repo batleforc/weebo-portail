@@ -91,6 +91,7 @@ enabled = true
 
 [features.operations]
 enabled = true
+changelog = {{ .Values.operator.operations.changelog }}
 {{- with .Values.operator.operations.dashboardUrl }}
 dashboard_url = {{ . | quote }}
 {{- end }}

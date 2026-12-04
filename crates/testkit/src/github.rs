@@ -20,6 +20,7 @@
 //! | `x/nochecks/commits/…/check-runs` | 403 (the App lacks « Checks ») |
 //! | `batleforc/WeeboDevImage` tags (RFC 0017 phase 2) | a full page of 100 (`v0.100.0`…`v0.1.0`, 35 KiB as GitHub's), ETag then 304 |
 //! | `x/denied/tags` | 403 (not a quota) |
+//! | `batleforc/WeeboDevImage/releases/tags/v0.7.0` (RFC 0017 phase 3) | [`RELEASE`] · `x/denied/releases/tags/v1.0.0` 403 · any other release 404 |
 #![expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,
@@ -159,6 +160,10 @@ impl RecordedGithub {
     }
 }
 
+/// RFC 0017 phase 3: a release as GitHub answers it (`body` in Markdown,
+/// with `\r\n`, a link and a bidi override).
+pub const RELEASE: &str = r###"{"url":"https://api.github.com/repos/batleforc/WeeboDevImage/releases/1","html_url":"https://github.com/batleforc/WeeboDevImage/releases/tag/v0.7.0","id":1,"tag_name":"v0.7.0","target_commitish":"main","name":"v0.7.0","draft":false,"prerelease":false,"created_at":"2026-11-30T19:00:00Z","published_at":"2026-11-30T19:05:00Z","body":"## What's Changed\r\n* **auth**: come back [#12](https://github.com/batleforc/WeeboDevImage/pull/12)\u202e\r\n"}"###;
+
 /// RFC 0017 §6.2: GitHub's first page of tags, its own fields (≈ 35 KiB),
 /// `v0.100.0` down to `v0.1.0`; the commit of `v0.<i>.0` is `<i>` on 40.
 pub fn tags_page() -> String {
@@ -256,6 +261,12 @@ async fn recorded(State(gh): State<RecordedGithub>, req: Request) -> Response {
             tags_page(),
         )
             .into_response(),
+        // RFC 0017 phase 3: the release of a tag, its own fields.
+        "batleforc/WeeboDevImage/releases/tags/v0.7.0" => json(StatusCode::OK, RELEASE),
+        "x/denied/releases/tags/v1.0.0" => json(
+            StatusCode::FORBIDDEN,
+            r#"{"message":"Resource not accessible by integration"}"#,
+        ),
         "x/denied/tags" => json(
             StatusCode::FORBIDDEN,
             r#"{"message":"Resource not accessible by integration"}"#,

@@ -60,6 +60,7 @@ use crate::technologies::{EolSource, NoEol, Technologies};
 
 mod alerts;
 mod build;
+mod changes;
 mod interfaces;
 mod operations;
 pub use alerts::{AlertSourceReport, AlertsSettings};
@@ -294,6 +295,14 @@ pub trait Forge {
     /// The first page of the repository's tags (RFC 0017 §6.2), reduced to
     /// `(tag, commit)` and kept so under its ETag; `403` is `Forbidden`.
     fn tags(&self, slug: &Slug) -> impl Future<Output = Result<TagPage, ForgeFailure>> + Send;
+    /// The body of the release of `tag` (RFC 0017 §6.2), 64 KiB of answer
+    /// at most; `None`: no such release (`404`), or too large. `tag` must
+    /// pass `tag_ok` and enters the path as one encoded segment (T9).
+    fn release(
+        &self,
+        slug: &Slug,
+        tag: &str,
+    ) -> impl Future<Output = Result<Option<String>, ForgeFailure>> + Send;
 }
 
 /// The `IngressRoute`s of the cluster (RFC 0008 §6.5), read with the
@@ -340,6 +349,10 @@ pub struct ForgeEntry<F> {
     refs: BTreeMap<(String, String), RefHead>,
     /// RFC 0017 §6.2: `slug` → its first page of tags, read at the poll.
     tags: BTreeMap<String, TagsRead>,
+    /// RFC 0017 §4.2: `(slug, commit)` → its `CHANGELOG.md`, and `(slug,
+    /// tag, commit)` → its release; a commit never changes.
+    changelogs: BTreeMap<(String, String), changes::ChangelogRead>,
+    releases: BTreeMap<(String, String, String), Option<catalog_api::ChangeSection>>,
     /// Its kind and configured base URL: where a compare link points
     /// (RFC 0017 §4.2); `None`, no link.
     web: Option<(ForgeKind, String)>,
@@ -362,6 +375,8 @@ impl<F> ForgeEntry<F> {
             definitions: BTreeMap::new(),
             refs: BTreeMap::new(),
             tags: BTreeMap::new(),
+            changelogs: BTreeMap::new(),
+            releases: BTreeMap::new(),
             web: None,
         }
     }
@@ -421,6 +436,9 @@ struct Poll {
     refs_used: Vec<BTreeSet<(String, String)>>,
     /// `slug` whose tags it used (RFC 0017 §6.2).
     tags_used: Vec<BTreeSet<String>>,
+    /// The changelogs and releases it used (RFC 0017 §4.2, T6).
+    changelogs_used: Vec<BTreeSet<(String, String)>>,
+    releases_used: Vec<BTreeSet<(String, String, String)>>,
 }
 
 /// The CRs of the other bricks listed this pass (RFC 0007 phase 4): one
@@ -465,6 +483,9 @@ pub struct ComponentReport {
     /// RFC 0017 §10.1 `catalog_deployments{state}`: the Applications of
     /// the projects per state; `None` when not judged this pass.
     pub deployments: Option<BTreeMap<DeployState, u64>>,
+    /// RFC 0017 §10.1 `catalog_changelog_reads_total{result}`: `read`,
+    /// `cached`, `absent`, `unreadable`.
+    pub changelog_reads: BTreeMap<&'static str, u64>,
 }
 
 pub struct ComponentPass<S, F, M, E = NoEol> {
@@ -720,6 +741,8 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             defs_used: vec![BTreeSet::new(); self.forges.len()],
             refs_used: vec![BTreeSet::new(); self.forges.len()],
             tags_used: vec![BTreeSet::new(); self.forges.len()],
+            changelogs_used: vec![BTreeSet::new(); self.forges.len()],
+            releases_used: vec![BTreeSet::new(); self.forges.len()],
         };
         if deployments.is_some() && self.deployments {
             report.deployments = Some(BTreeMap::new());
@@ -895,6 +918,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                 };
                 let empty = ComponentStatus::default();
                 let old = c.status.as_ref().unwrap_or(&empty);
+                let mut origins: BTreeMap<String, changes::Origin> = BTreeMap::new();
                 let argocd = match deployments {
                     Some((apps, settings)) => {
                         let mut facets = argocd_facets(
@@ -919,6 +943,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                                 now,
                                 &mut poll,
                                 &mut report,
+                                &mut origins,
                             )
                             .await;
                         } else {
@@ -1053,10 +1078,44 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                     }
                     builds.push(want);
                 }
+                // RFC 0017 §4.2: built here, written by `sweep_operations`.
+                // `None`: read nothing new this pass, the previous kept.
+                let changed = match &self.operations {
+                    Some(o) if o.changelog && self.deployments && team.is_some() => {
+                        match deployments {
+                            Some(_) => {
+                                self.changes(&status.facets, &origins, now, &mut poll, &mut report)
+                                    .await
+                            }
+                            None => None,
+                        }
+                    }
+                    _ => Some(changes::Changes::default()),
+                };
                 if let (Some(team), Some(settings)) = (team, self.operations.as_ref()) {
                     let o = operations::project(c, &status, team, &known, settings);
                     status.conditions.extend(o.warning);
-                    if let Some(want) = o.want {
+                    if let Some(mut want) = o.want {
+                        match changed {
+                            Some(ch) => {
+                                want.status.changes = ch.all;
+                                want.status.change_conditions = ch.conditions;
+                                want.public_changes = ch.public;
+                            }
+                            None => {
+                                if let Some(prev) = existing_operations
+                                    .iter()
+                                    .flatten()
+                                    .find(|e| e.namespace == want.namespace && e.name == want.name)
+                                    .and_then(|e| e.status.as_ref())
+                                {
+                                    want.status.changes.clone_from(&prev.changes);
+                                    want.status
+                                        .change_conditions
+                                        .clone_from(&prev.change_conditions);
+                                }
+                            }
+                        }
                         if o.public && published(&c.spec, &status) {
                             operations.extend(operations::public_copy(&want, settings));
                         }
@@ -1293,6 +1352,10 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             f.refs.retain(|k, _| set.contains(k));
             let set = poll.tags_used.get(i).cloned().unwrap_or_default();
             f.tags.retain(|k, _| set.contains(k));
+            let set = poll.changelogs_used.get(i).cloned().unwrap_or_default();
+            f.changelogs.retain(|k, _| set.contains(k));
+            let set = poll.releases_used.get(i).cloned().unwrap_or_default();
+            f.releases.retain(|k, _| set.contains(k));
             let had_failure = poll.failed.get(i).copied().unwrap_or(false);
             if poll.due.get(i).copied().unwrap_or(false) {
                 f.last_poll = Some(now);
@@ -1503,6 +1566,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
         now: Timestamp,
         poll: &mut Poll,
         report: &mut ComponentReport,
+        origins: &mut BTreeMap<String, changes::Origin>,
     ) {
         let repos = project_repos(status);
         let mut tracked: BTreeSet<(usize, String, String)> = BTreeSet::new();
@@ -1545,6 +1609,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                 continue;
             };
             let default_branch = meta.default_branch.clone();
+            let public = !meta.private;
             // (branch compared with, its head, the ref said, pinned)
             let (against, head, said, pinned) = match track(&source.target_revision) {
                 None => {
@@ -1583,15 +1648,31 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             f.pinned = pinned;
             let s = state(app.sync.as_deref(), source.synced.as_deref(), &head);
             f.state = Some(s);
-            if s == DeployState::Behind
-                && let (Some(rev), Some(entry)) = (&f.revision, self.forges.get(i))
-                && let Some((kind, web)) = &entry.web
-            {
-                f.compare_url = compare_url(*kind, web, &entry.view.host, &slug, rev, &against);
+            // Built always: the changelog keeps it when nothing is pending.
+            let link = match (&f.revision, self.forges.get(i)) {
+                (Some(rev), Some(entry)) => entry.web.as_ref().and_then(|(kind, web)| {
+                    compare_url(*kind, web, &entry.view.host, &slug, rev, &against)
+                }),
+                _ => None,
+            };
+            if s == DeployState::Behind {
+                f.compare_url.clone_from(&link);
             }
+            origins.insert(
+                f.name.clone(),
+                changes::Origin {
+                    i,
+                    slug,
+                    head: Some(head),
+                    public,
+                    compare_url: link,
+                },
+            );
         }
-        self.judge_artefacts(facets, apps, name, status, reads, old, now, poll, report)
-            .await;
+        self.judge_artefacts(
+            facets, apps, name, status, reads, old, now, poll, report, origins,
+        )
+        .await;
     }
 
     /// RFC 0017 §4.2, path 2: a facet without a source of the project
@@ -1615,6 +1696,7 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
         now: Timestamp,
         poll: &mut Poll,
         report: &mut ComponentReport,
+        origins: &mut BTreeMap<String, changes::Origin>,
     ) {
         // Decision 9: the repositories', the project's, the descriptors' names.
         let confirmed: Vec<(&catalog_api::LocationStatus, Option<&LocationRead>)> = status
@@ -1658,13 +1740,17 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
                 let i = self.forges.iter().position(|e| e.view.id == l.forge)?;
                 let slug = Slug::parse(&l.slug).ok()?;
                 match read {
-                    Some(LocationRead::Confirmed { meta, .. }) => {
-                        Some((i, slug, meta.default_branch.clone()))
-                    }
+                    Some(LocationRead::Confirmed { meta, head, .. }) => Some((
+                        i,
+                        slug,
+                        meta.default_branch.clone(),
+                        head.clone(),
+                        !meta.private,
+                    )),
                     _ => None,
                 }
             });
-            let Some((i, slug, default_branch)) = location else {
+            let Some((i, slug, default_branch, head, public)) = location else {
                 unknown(f, previous);
                 continue;
             };
@@ -1698,13 +1784,25 @@ impl<S: ComponentStore, F: Forge, M: MirrorSource, E: EolSource> ComponentPass<S
             f.state_reason = None;
             f.via = Some(b.via);
             f.tracked_ref = Some(default_branch.clone());
-            if b.state == DeployState::Behind
-                && let (Some(tag), Some(entry)) = (&b.deployed.tag, self.forges.get(i))
-                && let Some((kind, web)) = &entry.web
-            {
-                f.compare_url =
-                    compare_url(*kind, web, &entry.view.host, &slug, tag, &default_branch);
+            let link = match (&b.deployed.tag, self.forges.get(i)) {
+                (Some(tag), Some(entry)) => entry.web.as_ref().and_then(|(kind, web)| {
+                    compare_url(*kind, web, &entry.view.host, &slug, tag, &default_branch)
+                }),
+                _ => None,
+            };
+            if b.state == DeployState::Behind {
+                f.compare_url.clone_from(&link);
             }
+            origins.insert(
+                f.name.clone(),
+                changes::Origin {
+                    i,
+                    slug: slug.clone(),
+                    head,
+                    public,
+                    compare_url: link,
+                },
+            );
             f.deployed = Some(b.deployed);
             f.newer_tags = b.newer_tags;
             f.mixed = b.mixed;

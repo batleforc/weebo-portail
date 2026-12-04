@@ -8,15 +8,15 @@ use catalog_domain::deploy::TagPage;
 
 use super::*;
 
-const URL: &str = "https://git.weebo.poc/batleforc-org/WeeboDevImage";
-const MAIN: &str = "1111111111111111111111111111111111111111";
-const DEV: &str = "2222222222222222222222222222222222222222";
-const OLD: &str = "3333333333333333333333333333333333333333";
-const TAG: &str = "4444444444444444444444444444444444444444";
+pub(super) const URL: &str = "https://git.weebo.poc/batleforc-org/WeeboDevImage";
+pub(super) const MAIN: &str = "1111111111111111111111111111111111111111";
+pub(super) const DEV: &str = "2222222222222222222222222222222222222222";
+pub(super) const OLD: &str = "3333333333333333333333333333333333333333";
+pub(super) const TAG: &str = "4444444444444444444444444444444444444444";
 const TARGET: &str = "team-weebo.weebodevimage";
 
 /// The project's repository, with its page and its head on `main`.
-fn deploy_forge() -> FakeForge {
+pub(super) fn deploy_forge() -> FakeForge {
     let f = forge();
     f.repo.lock().unwrap().insert(
         IMAGE.into(),
@@ -33,13 +33,19 @@ fn deploy_forge() -> FakeForge {
     f
 }
 
-fn web_entry(f: &FakeForge) -> ForgeEntry<&FakeForge> {
+pub(super) fn web_entry(f: &FakeForge) -> ForgeEntry<&FakeForge> {
     entry(f).with_web(ForgeKind::Forgejo, "https://git.weebo.poc")
 }
 
 /// An Application reading `repo` at `target`, its last deployment at
 /// `deployed`, Argo CD comparing `synced`.
-fn deployed(name: &str, repo: &str, target: &str, deployed: &str, synced: &str) -> ApplicationView {
+pub(super) fn deployed(
+    name: &str,
+    repo: &str,
+    target: &str,
+    deployed: &str,
+    synced: &str,
+) -> ApplicationView {
     ApplicationView {
         destination_namespace: None,
         name: name.into(),
@@ -69,7 +75,7 @@ fn facet<'a>(st: &'a ComponentStatus, name: &str) -> &'a Facet {
         .unwrap_or_else(|| panic!("{name} in {:?}", st.facets))
 }
 
-fn project() -> Store {
+pub(super) fn project() -> Store {
     store(vec![component(
         "team-weebo",
         "weebodevimage",
@@ -397,7 +403,7 @@ async fn an_old_crd_gets_no_deployment_field() {
 
 /// RFC 0017 phase 2: an Application tied by its label, deploying the
 /// project's chart at `version` (the history's) and `images`.
-fn by_chart(name: &str, version: &str, images: &[&str]) -> ApplicationView {
+pub(super) fn by_chart(name: &str, version: &str, images: &[&str]) -> ApplicationView {
     let mut a = deployed(name, "ghcr.io/batleforc-org/charts", "0.4.0", OLD, OLD);
     a.sync = Some("OutOfSync".into());
     a.labels

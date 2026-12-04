@@ -137,3 +137,10 @@ name = "tech_tree"
 path = "fuzz_targets/tech_tree.rs"
 test = false
 doc = false
+
+# RFC 0017 phase 3 (T1, T6): a CHANGELOG.md or a release, cut into sections.
+[[bin]]
+name = "changelog_sections"
+path = "fuzz_targets/changelog_sections.rs"
+test = false
+doc = false

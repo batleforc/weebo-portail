@@ -377,6 +377,91 @@ pub struct ProjectOperations {
     pub alert_conditions: Vec<AlertConditionView>,
     /// Each source the index knows, with its reading time (`alerts:<id>`).
     pub alert_sources: Vec<AlertSourceView>,
+    /// RFC 0017 §4.4: what changed, per deployed commit (4 at most), read
+    /// under the tab's rights (T3); text only (T1).
+    pub changes: Vec<ChangeView>,
+    /// `ChangelogUnreadable`: a `CHANGELOG.md` too large, binary or not
+    /// UTF-8.
+    pub change_conditions: Vec<ChangeConditionView>,
+}
+
+/// What one deployed commit brought (RFC 0017 §4.4).
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangeView {
+    /// The Applications that run this commit.
+    pub applications: Vec<String>,
+    /// Absent: no `CHANGELOG.md` at the commit, and no release of its tag.
+    pub source: Option<ChangeSourceView>,
+    /// `commit`: the deployed section is « contained », never « deployed ».
+    pub via: DeployViaView,
+    pub commit: String,
+    pub tracked_ref: Option<String>,
+    /// From the deployed version to `trackedRef`, `https://` only.
+    pub compare_url: Option<String>,
+    pub deployed: Option<ChangeSectionView>,
+    /// Newest first, 5 at most.
+    pub pending: Vec<ChangeSectionView>,
+    pub pending_truncated: bool,
+}
+
+/// `changelog` (`CHANGELOG.md`) or `release` (the forge's release).
+#[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ChangeSourceView {
+    Changelog,
+    Release,
+}
+
+/// A section of a changelog: text, to show as text.
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
+pub struct ChangeSectionView {
+    pub title: String,
+    pub body: String,
+}
+
+/// `ChangelogUnreadable`: which file, and why.
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangeConditionView {
+    pub reason: String,
+    pub message: String,
+}
+
+fn change_view(c: &catalog_api::Change) -> Option<ChangeView> {
+    let section = |s: &catalog_api::ChangeSection| ChangeSectionView {
+        title: s.title.clone(),
+        body: s.body.clone(),
+    };
+    Some(ChangeView {
+        applications: c.applications.clone(),
+        source: match c.source {
+            Some(catalog_api::ChangeSource::Changelog) => Some(ChangeSourceView::Changelog),
+            Some(catalog_api::ChangeSource::Release) => Some(ChangeSourceView::Release),
+            _ => None,
+        },
+        via: match c.via {
+            DeployVia::Commit => DeployViaView::Commit,
+            DeployVia::Image => DeployViaView::Image,
+            DeployVia::Chart => DeployViaView::Chart,
+            DeployVia::Unknown => return None,
+        },
+        commit: c.commit.clone(),
+        tracked_ref: c.tracked_ref.clone(),
+        compare_url: c
+            .compare_url
+            .as_deref()
+            .and_then(safe_link)
+            .map(str::to_owned),
+        deployed: c.deployed.as_ref().map(section),
+        pending: c
+            .pending
+            .iter()
+            .take(catalog_api::MAX_PENDING)
+            .map(section)
+            .collect(),
+        pending_truncated: c.pending_truncated,
+    })
 }
 
 /// `critical`, `warning`, `info` or `unknown`.
@@ -520,6 +605,22 @@ impl From<&CatalogOperations> for ProjectOperations {
                 })
                 .collect(),
             alert_sources: Vec::new(),
+            changes: status
+                .into_iter()
+                .flat_map(|s| s.changes.iter())
+                .take(catalog_api::MAX_CHANGES)
+                .filter_map(change_view)
+                .collect(),
+            change_conditions: status
+                .into_iter()
+                .flat_map(|s| s.change_conditions.iter())
+                .filter(|c| c.type_ == catalog_api::reason::CHANGELOG_UNREADABLE)
+                .take(8)
+                .map(|c| ChangeConditionView {
+                    reason: c.reason.clone(),
+                    message: c.message.clone(),
+                })
+                .collect(),
         }
     }
 }

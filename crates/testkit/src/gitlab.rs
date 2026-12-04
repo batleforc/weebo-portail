@@ -10,6 +10,7 @@
 //! | `batleforc%2Fweebo-test` tree (RFC 0014 phase 3) | 2 keyset pages; the first's `Link` names another host (T9) |
 //! | `batleforc%2Fweebo-test` tags (RFC 0017 phase 2) | `v1.1.0`, `v1.0.0` with their message and release (ETag, then 304) |
 //! | `x%2Fbig` tags past 2 MiB · `x%2Fdenied` tags 403 |
+//! | `batleforc%2Fweebo-test/releases/v1.1.0` (RFC 0017 phase 3) | a release · `x%2Fdenied` 403 · any other 404 |
 //! | `x%2Fquota` 429 + `ratelimit-remaining: 0` · `x%2Fbroken` 502 · `x%2Fmoved` 302 · anything else 404 |
 #![expect(
     clippy::unwrap_used,
@@ -96,6 +97,12 @@ async fn recorded(State(gl): State<RecordedGitlab>, req: Request) -> Response {
             format!("[{}]", " ".repeat(2 * 1024 * 1024)),
         )
             .into_response(),
+        // RFC 0017 phase 3: GitLab's release says `description`.
+        "batleforc%2Fweebo-test/releases/v1.1.0" => json(
+            StatusCode::OK,
+            r####"{"name":"v1.1.0","tag_name":"v1.1.0","description":"### Added\n- __release__ notes","created_at":"2026-11-30T19:00:00Z"}"####,
+        ),
+        "x%2Fdenied/releases/v1.0.0" => json(StatusCode::FORBIDDEN, r#"{"message":"403 Forbidden"}"#),
         "x%2Fdenied/repository/tags" => json(StatusCode::FORBIDDEN, r#"{"message":"403 Forbidden"}"#),
         "batleforc%2Fweebo-test" => json(StatusCode::OK, PROJECT),
         "batleforc%2Finternal" => json(

@@ -83,6 +83,7 @@ fn pass(operator: &Client, forge: &RecordedForgejo, on: bool) -> Pass {
         ],
         public_namespace: "catalog-public".into(),
         crd_links: true,
+        changelog: true,
     }))
 }
 

@@ -7,6 +7,7 @@
 
 pub mod alerts;
 pub mod build;
+pub mod changes;
 pub mod component;
 pub mod deploy;
 pub mod descriptor;

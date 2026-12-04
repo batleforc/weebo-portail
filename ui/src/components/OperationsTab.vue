@@ -9,6 +9,7 @@ import { computed } from "vue";
 import type { OperationsLinkView, ProjectOperations } from "../client";
 import { contactOf, safeHref } from "../bricks";
 import { formatDate, messages } from "../messages";
+import { shortCommit } from "../projects";
 import DotIcon from "./DotIcon.vue";
 
 const props = defineProps<{
@@ -49,6 +50,24 @@ const alerts = computed(() => {
   return { list: o.alerts, unread, truncated: o.alertsTruncated, unmatched: o.alertsUnmatched, conditions: o.alertConditions, sources: o.alertSources };
 });
 const contact = computed(() => (props.contact == null ? undefined : contactOf(props.contact)));
+const ch = t.changes;
+
+/** RFC 0017 §4.5: absent when nothing was read (feature off, or no deployed commit). */
+const changes = computed(() => {
+  const o = props.operations;
+  if (o == null || (o.changes.length === 0 && o.changeConditions.length === 0)) {
+    return undefined;
+  }
+  return {
+    list: o.changes.map((c) => ({
+      ...c,
+      short: shortCommit(c.commit) ?? c.commit,
+      // Path 1 keeps its link though nothing is pending; path 2 shows it when something is.
+      compare: c.via === "commit" || c.pending.length > 0 ? safeHref(c.compareUrl) : undefined,
+    })),
+    conditions: o.changeConditions,
+  };
+});
 </script>
 
 <template>
@@ -109,6 +128,83 @@ const contact = computed(() => (props.contact == null ? undefined : contactOf(pr
         {{ a.unmatched(alerts.unmatched) }}
       </p>
     </div>
+    <section
+      v-if="changes"
+      class="changes"
+      aria-labelledby="changes-title"
+    >
+      <h4 id="changes-title">
+        {{ ch.title }}
+      </h4>
+      <div
+        v-for="c in changes.list"
+        :key="c.commit"
+        class="change"
+      >
+        <p class="meta">
+          {{ ch.applications(c.applications) }}
+        </p>
+        <template v-if="c.deployed">
+          <p class="head">
+            <strong>{{ c.via === "commit" ? ch.contains(c.deployed.title, c.short) : ch.deployed(c.deployed.title) }}</strong>
+            <span
+              v-if="c.source === 'release'"
+              class="meta"
+            >{{ ` ${ch.release}` }}</span>
+          </p>
+          <p class="body">
+            {{ c.deployed.body }}
+          </p>
+        </template>
+        <p v-else-if="c.source == null">
+          {{ ch.none(c.short) }}
+        </p>
+        <template v-if="c.pending.length > 0">
+          <p class="head">
+            <strong>{{ ch.pending(c.pending.length, c.pendingTruncated) }}</strong>
+          </p>
+          <div
+            v-for="(p, i) in c.pending"
+            :key="`${String(i)}-${p.title}`"
+            class="pending"
+          >
+            <p class="title">
+              {{ p.title }}
+            </p>
+            <p class="body">
+              {{ p.body }}
+            </p>
+          </div>
+        </template>
+        <p
+          v-else-if="c.via === 'commit' && c.source === 'changelog'"
+          class="meta"
+        >
+          {{ ch.nothingPending }}
+        </p>
+        <p
+          v-if="c.source === 'changelog'"
+          class="meta"
+        >
+          {{ ch.readIn }}
+        </p>
+        <p v-if="c.compare !== undefined && c.trackedRef">
+          <a
+            :href="c.compare"
+            target="_blank"
+            rel="noopener noreferrer"
+            :aria-label="ch.compareLabel(c.short, c.trackedRef)"
+          >{{ ch.compare(c.short, c.trackedRef) }}<DotIcon name="out" /></a>
+        </p>
+      </div>
+      <p
+        v-for="(k, i) in changes.conditions"
+        :key="`${String(i)}-${k.message}`"
+        class="refused"
+      >
+        {{ ch.unreadable(k.message) }}
+      </p>
+    </section>
     <p
       v-if="operations != null && runbookHref !== undefined"
       class="runbook"
@@ -204,4 +300,23 @@ h3 {
 }
 .alerts .sev { min-width: 16ch; }
 .alerts .stale { color: var(--copper); }
+.changes { margin: 0 0 var(--s3); }
+.changes h4 {
+  font-size: var(--t-meta);
+  font-weight: 400;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  margin: 0 0 var(--s2);
+}
+.changes .change {
+  padding: var(--s2) 0;
+  border-bottom: 1px dashed var(--rule-soft);
+  overflow-wrap: anywhere;
+}
+.changes p { margin: 0 0 var(--s2); }
+.changes .pending { padding-left: var(--s4); }
+.changes .title { margin-bottom: var(--s1); }
+/* Text as written, its lines kept: never markup (RFC 0017 T1). */
+.changes .body { white-space: pre-wrap; }
 </style>

@@ -9,8 +9,8 @@
 use std::collections::BTreeSet;
 
 use catalog_api::{
-    CatalogOperationsStatus, ComponentStatus, Condition, OperationsLink, Source, TAB_OPERATIONS,
-    TabTarget, TargetKind, tab_object_name,
+    CatalogOperationsStatus, Change, ComponentStatus, Condition, OperationsLink, Source,
+    TAB_OPERATIONS, TabTarget, TargetKind, tab_object_name,
 };
 use catalog_domain::build::{tab_access, wider_warning};
 use catalog_domain::operations::{MAX_LINKS, Vars, link};
@@ -28,6 +28,9 @@ pub struct OperationsSettings {
     /// only `dashboard_url` is written: a field the apiserver prunes would
     /// make every pass rewrite every object.
     pub crd_links: bool,
+    /// RFC 0017 §4.1 `changelog` (on by default), and the installed CRD
+    /// knows `status.changes`: what changed is read and written.
+    pub changelog: bool,
 }
 
 /// A `CatalogOperations` to write: like a [`BuildWant`].
@@ -39,6 +42,9 @@ pub struct OperationsWant {
     pub status: CatalogOperationsStatus,
     /// `(name, uid)` of the `Component` it belongs to, same namespace.
     pub owner: Option<(String, String)>,
+    /// RFC 0017 T2: the `changes` a public copy may carry, those whose
+    /// location was read public this pass.
+    pub public_changes: Vec<Change>,
 }
 
 /// The Exploitation of one project, before the pass decides on its copy
@@ -121,6 +127,7 @@ pub(super) fn project(
             },
             status: status(settings, &project_vars(c, current)),
             owner: Some((c.name.clone(), c.uid.clone())),
+            public_changes: Vec::new(),
         }),
         public: access.public,
         teams: access.teams,
@@ -137,13 +144,20 @@ pub(super) fn public_copy(
         TargetKind::Component,
         &format!("{}.{}", want.target.namespace, want.target.name),
     )?;
-    // RFC 0019 decision 11, T11: a public tab never publishes its alerts.
+    // Field by field, never `..` (RFC 0017 §6.2): a new field is kept
+    // out of the public copy until someone decides otherwise.
+    let s = &want.status;
     let status = CatalogOperationsStatus {
+        dashboard_url: s.dashboard_url.clone(),
+        links: s.links.clone(),
+        // RFC 0019 decision 11, T11: a public tab never publishes its alerts.
         alerts: Vec::new(),
         alerts_truncated: 0,
         alerts_unmatched: 0,
         alert_conditions: Vec::new(),
-        ..want.status.clone()
+        // RFC 0017 T2: only what a location read public this pass gave.
+        changes: want.public_changes.clone(),
+        change_conditions: Vec::new(),
     };
     Some(OperationsWant {
         namespace: settings.public_namespace.clone(),
@@ -151,6 +165,7 @@ pub(super) fn public_copy(
         target: want.target.clone(),
         status,
         owner: None,
+        public_changes: Vec::new(),
     })
 }
 
@@ -174,6 +189,7 @@ pub(super) fn bricks(builds: &[BuildWant], settings: &OperationsSettings) -> Vec
                 },
             ),
             owner: None,
+            public_changes: Vec::new(),
         })
         .collect()
 }

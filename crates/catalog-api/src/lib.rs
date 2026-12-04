@@ -783,6 +783,9 @@ pub mod reason {
     pub const TREE_TRUNCATED: &str = "TreeTruncated";
     /// RFC 0014 §4.3: more than 16 candidate files; the closest read.
     pub const TECH_FILES_TRUNCATED: &str = "TechFilesTruncated";
+    /// RFC 0017 §4.3: a `CHANGELOG.md` too large, binary or not UTF-8;
+    /// in `CatalogOperations.status.changeConditions`.
+    pub const CHANGELOG_UNREADABLE: &str = "ChangelogUnreadable";
 }
 
 /// The Build tab of a project or a brick (RFC 0008 §4.2, §6.1): the
@@ -881,6 +884,88 @@ pub struct CatalogOperationsStatus {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = 8))]
     pub alert_conditions: Vec<Condition>,
+    /// RFC 0017 §4.4: what changed, per deployed commit of the kept
+    /// facets (4 at most), read from `CHANGELOG.md` or the forge's release.
+    /// In a public copy only when its location was read public this pass.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 4))]
+    pub changes: Vec<Change>,
+    /// `ChangelogUnreadable`: a `CHANGELOG.md` too large, binary or not
+    /// UTF-8; never in a public copy.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 8))]
+    pub change_conditions: Vec<Condition>,
+}
+
+/// Most `changes` of a `CatalogOperations` (RFC 0017 §4.2, threat T4).
+pub const MAX_CHANGES: usize = 4;
+/// Most pending sections of one change (§4.2).
+pub const MAX_PENDING: usize = 5;
+/// A section's title, in characters (§4.2).
+pub const MAX_SECTION_TITLE: usize = 128;
+/// A section's body, in bytes: 4 KiB in RFC 0017 §4.2, halved by its
+/// §10.3 (the measured `CatalogOperations` passed 64 KiB with 4 KiB).
+pub const MAX_SECTION_BODY: usize = 2048;
+
+/// What one deployed commit brought (RFC 0017 §4.4): the Applications that
+/// run it, where the text was read, the deployed section and those still
+/// pending. Text only, cleaned (threat T1).
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Change {
+    #[schemars(length(min = 1, max = 32), inner(length(max = 253)))]
+    pub applications: Vec<String>,
+    /// Absent: no `CHANGELOG.md` at the commit, and no release of its tag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<ChangeSource>,
+    /// `commit` (path 1: the deployed section is said « contient »),
+    /// `image` or `chart` (path 2).
+    pub via: DeployVia,
+    /// The deployed commit.
+    #[schemars(regex(pattern = r"^([0-9a-f]{40}|[0-9a-f]{64})$"))]
+    pub commit: String,
+    /// The ref compared with, as on the facet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 255))]
+    pub tracked_ref: Option<String>,
+    /// From the deployed version to `trackedRef`, on the configured forge,
+    /// built and never called; kept even when nothing is pending (path 1:
+    /// unpublished commits may wait).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^https://"), length(max = 2048))]
+    pub compare_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deployed: Option<ChangeSection>,
+    /// The sections at the head of `trackedRef` absent at the deployed
+    /// commit, newest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 5))]
+    pub pending: Vec<ChangeSection>,
+    /// More than 5 were pending.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pending_truncated: bool,
+}
+
+/// One section of a changelog: its level-2 title and its body, text.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+pub struct ChangeSection {
+    #[schemars(length(max = 128))]
+    pub title: String,
+    #[schemars(length(max = 2048))]
+    pub body: String,
+}
+
+/// Where a change was read (RFC 0017 decision 4). `Unknown`: written by a
+/// newer operator.
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ChangeSource {
+    /// `CHANGELOG.md` at the root (decision 11).
+    Changelog,
+    /// The body of the forge's release of the deployed tag (path 2).
+    Release,
+    #[serde(other)]
+    Unknown,
 }
 
 #[expect(

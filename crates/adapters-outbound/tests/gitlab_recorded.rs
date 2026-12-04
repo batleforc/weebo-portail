@@ -198,3 +198,38 @@ async fn gitlab_tags_are_reduced_and_conditional() {
         ForgeFailure::Forbidden
     );
 }
+
+/// RFC 0017 §6.2: GitLab's release says `description`; `404` is no
+/// release; `403` is `Forbidden`; a hostile tag is never asked (T9).
+#[tokio::test]
+async fn gitlab_release_is_read_or_absent() {
+    let recorded = RecordedGitlab::start().await;
+    let forge = GitlabForge::new(&recorded.url, None, None).unwrap();
+    let test = slug("batleforc/weebo-test");
+    assert_eq!(
+        forge.release(&test, "v1.1.0").await.unwrap().as_deref(),
+        Some("### Added\n- __release__ notes")
+    );
+    assert_eq!(forge.release(&test, "v1.0.0").await.unwrap(), None);
+    assert_eq!(
+        forge
+            .release(&slug("x/denied"), "v1.0.0")
+            .await
+            .unwrap_err(),
+        ForgeFailure::Forbidden
+    );
+    assert_eq!(
+        forge
+            .release(&test, "%2e%2e%2f%2e%2e%2fother")
+            .await
+            .unwrap(),
+        None
+    );
+    let asked: Vec<String> = recorded
+        .seen()
+        .into_iter()
+        .filter(|l| l.contains("/releases/"))
+        .collect();
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert!(asked[0].starts_with("GET batleforc%2Fweebo-test/releases/v1.1.0?"));
+}

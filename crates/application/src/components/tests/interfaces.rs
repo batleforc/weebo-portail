@@ -255,6 +255,7 @@ pub(super) fn ops() -> OperationsSettings {
         )],
         public_namespace: "catalog-public".into(),
         crd_links: true,
+        changelog: true,
     }
 }
 

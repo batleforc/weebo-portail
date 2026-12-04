@@ -33,6 +33,20 @@ pub(crate) const MAX_TREE: usize = 8 * 1024 * 1024;
 /// message and release. Larger: read as a full page without the tag.
 pub(crate) const MAX_TAGS: usize = 2 * 1024 * 1024;
 
+/// Largest release answer read (RFC 0017 §6.2).
+const MAX_RELEASE: usize = 64 * 1024;
+
+/// `url` and `tag` as one more path segment, encoded (`%` becomes `%25`):
+/// never through `set_path`, which would read `%2e%2e` as `..` (T9). Only a
+/// tag `tag_ok` gets one.
+pub(crate) fn with_tag(mut url: Url, tag: &str) -> Option<Url> {
+    if !tag_ok(tag) {
+        return None;
+    }
+    url.path_segments_mut().ok()?.push(tag);
+    Some(url)
+}
+
 /// What a body becomes before it is kept for a `304` (the list of tags:
 /// 35 KiB at GitHub, past [`MAX_KEPT`], kept reduced).
 type Reduce<'a> = &'a (dyn Fn(Vec<u8>) -> Result<Vec<u8>, ForgeFailure> + Sync);
@@ -373,6 +387,33 @@ impl ReadHttp {
         }
     }
 
+    /// The body of a release (RFC 0017 §6.2): GitHub and Forgejo say
+    /// `body`, GitLab `description`. `404` or past 64 KiB: no release; a
+    /// `403` that is not a quota is `Forbidden`.
+    pub(crate) async fn release(
+        &self,
+        url: Url,
+        headers: HeaderMap,
+    ) -> Result<Option<String>, ForgeFailure> {
+        #[derive(Deserialize)]
+        struct ReleaseJson {
+            #[serde(default, alias = "description")]
+            body: Option<String>,
+        }
+        match self
+            .get(url, headers, MAX_RELEASE)
+            .await
+            .map_err(forbidden)?
+        {
+            Body::Ok(b) => {
+                let r: ReleaseJson = serde_json::from_slice(&b)
+                    .map_err(|_| ForgeFailure::Unreachable("unexpected answer".into()))?;
+                Ok(Some(r.body.unwrap_or_default()))
+            }
+            Body::NotFound | Body::TooLarge => Ok(None),
+        }
+    }
+
     /// A `GET` of JSON: a `404` on a repository or a branch is the forge's
     /// or the access's doing, never a withdrawal of ownership.
     pub(crate) async fn json<T: for<'de> Deserialize<'de>>(
@@ -448,6 +489,29 @@ mod tests {
             )
             .unwrap()
         ));
+    }
+
+    /// T9: a tag is one encoded segment after `tag_ok`; an encoded dot
+    /// never climbs out of the repository, even past the rule.
+    #[test]
+    fn a_tag_is_one_encoded_segment() {
+        let base = Url::parse("https://f.example/api/v1/repos/a/b/releases/tags").unwrap();
+        assert_eq!(
+            with_tag(base.clone(), "v1.0.0-rc.1").unwrap().as_str(),
+            "https://f.example/api/v1/repos/a/b/releases/tags/v1.0.0-rc.1"
+        );
+        for bad in [
+            "%2e%2e/%2e%2e/x/y/releases/tags/v1",
+            "..",
+            "a/b",
+            "v1?x",
+            "",
+        ] {
+            assert_eq!(with_tag(base.clone(), bad), None, "{bad}");
+        }
+        let mut raw = base.clone();
+        raw.path_segments_mut().unwrap().push("%2e%2e");
+        assert!(raw.path().ends_with("/releases/tags/%252e%252e"));
     }
 
     /// GitLab's `owner%2Frepo` stays one path segment, on the same host.

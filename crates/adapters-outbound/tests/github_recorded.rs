@@ -266,3 +266,42 @@ async fn tags_page_is_conditional_after_first_read() {
         ForgeFailure::Forbidden
     );
 }
+
+/// RFC 0017 §6.2: GitHub's release of a tag, its `body` as written (the
+/// pass cleans it); `404` is no release; `403` is `Forbidden`; a hostile
+/// tag is never asked (T9).
+#[tokio::test]
+async fn github_release_is_read_or_absent() {
+    let (pem, public) = app_key();
+    let recorded = RecordedGithub::start(public).await;
+    let forge = GithubForge::new(
+        &recorded.url,
+        APP_ID,
+        AppKey::from_pem(pem.as_bytes()).unwrap(),
+        None,
+    )
+    .unwrap();
+    let image = slug("batleforc/WeeboDevImage");
+    let body = forge.release(&image, "v0.7.0").await.unwrap().unwrap();
+    assert!(
+        body.starts_with("## What's Changed\r\n* **auth**"),
+        "{body}"
+    );
+    assert_eq!(forge.release(&image, "v0.6.0").await.unwrap(), None);
+    assert_eq!(
+        forge
+            .release(&slug("x/denied"), "v1.0.0")
+            .await
+            .unwrap_err(),
+        ForgeFailure::Forbidden
+    );
+    let before = recorded.seen().len();
+    assert_eq!(
+        forge
+            .release(&image, "%2e%2e/%2e%2e/x/y/releases/tags/v1")
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(recorded.seen().len(), before, "no call for a hostile tag");
+}

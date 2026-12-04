@@ -1810,6 +1810,117 @@
           }
         }
       },
+      "ChangeConditionView": {
+        "type": "object",
+        "description": "`ChangelogUnreadable`: which file, and why.",
+        "required": [
+          "reason",
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "ChangeSectionView": {
+        "type": "object",
+        "description": "A section of a changelog: text, to show as text.",
+        "required": [
+          "title",
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ChangeSourceView": {
+        "type": "string",
+        "description": "`changelog` (`CHANGELOG.md`) or `release` (the forge's release).",
+        "enum": [
+          "changelog",
+          "release"
+        ]
+      },
+      "ChangeView": {
+        "type": "object",
+        "description": "What one deployed commit brought (RFC 0017 §4.4).",
+        "required": [
+          "applications",
+          "via",
+          "commit",
+          "pending",
+          "pendingTruncated"
+        ],
+        "properties": {
+          "applications": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The Applications that run this commit."
+          },
+          "commit": {
+            "type": "string"
+          },
+          "compareUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the deployed version to `trackedRef`, `https://` only."
+          },
+          "deployed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChangeSectionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pending": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChangeSectionView"
+            },
+            "description": "Newest first, 5 at most."
+          },
+          "pendingTruncated": {
+            "type": "boolean"
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChangeSourceView",
+                "description": "Absent: no `CHANGELOG.md` at the commit, and no release of its tag."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trackedRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "via": {
+            "$ref": "#/components/schemas/DeployViaView",
+            "description": "`commit`: the deployed section is « contained », never « deployed »."
+          }
+        }
+      },
       "CheckMark": {
         "type": "object",
         "description": "A check in the list: what a row's mark needs, not its reason.",
@@ -3194,7 +3305,9 @@
           "alertsTruncated",
           "alertsUnmatched",
           "alertConditions",
-          "alertSources"
+          "alertSources",
+          "changes",
+          "changeConditions"
         ],
         "properties": {
           "alertConditions": {
@@ -3229,6 +3342,20 @@
             "format": "int32",
             "description": "Alerts of this namespace attached to no component: a count, no text.",
             "minimum": 0
+          },
+          "changeConditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChangeConditionView"
+            },
+            "description": "`ChangelogUnreadable`: a `CHANGELOG.md` too large, binary or not\nUTF-8."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChangeView"
+            },
+            "description": "RFC 0017 §4.4: what changed, per deployed commit (4 at most), read\nunder the tab's rights (T3); text only (T1)."
           },
           "dashboardUrl": {
             "type": [

@@ -94,6 +94,9 @@ impl Forge for &Repos {
     async fn tags(&self, _: &Slug) -> Result<crate::components::TagPage, ForgeFailure> {
         Err(ForgeFailure::Forbidden)
     }
+    async fn release(&self, _: &Slug, _: &str) -> Result<Option<String>, ForgeFailure> {
+        Err(ForgeFailure::Forbidden)
+    }
 }
 
 fn component() -> SelfServiceOfferSpec {

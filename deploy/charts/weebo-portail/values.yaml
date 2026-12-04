@@ -115,6 +115,11 @@ operator:
   # CatalogOperations and Exploitation right is swept. Needs forges.
   operations:
     enabled: false
+    # RFC 0017 §4.1: « Ce qui a changé », CHANGELOG.md at each deployed
+    # commit (the forge's release of the tag without one), read with the
+    # operator's forge token at the forge's cadence. false: no read, no
+    # changes field.
+    changelog: true
     # Deprecated (RFC 0018 decision 5): rendered only when not empty, as the
     # first link « Supervision »; refused from 0.9.0, move it to links.
     dashboardUrl: ""

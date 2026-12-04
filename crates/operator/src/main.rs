@@ -226,6 +226,14 @@ struct OperationsFeature {
     dashboard_url: Option<String>,
     #[serde(default)]
     links: Vec<LinkFeature>,
+    /// RFC 0017 §4.1: what changed, from `CHANGELOG.md` or the release;
+    /// on by default.
+    #[serde(default = "on")]
+    changelog: bool,
+}
+
+const fn on() -> bool {
+    true
 }
 
 /// `[[features.operations.links]]` (RFC 0018 §4.1).
@@ -322,6 +330,7 @@ fn operations_settings(
         links,
         public_namespace: config.catalog.public_namespace.clone(),
         crd_links,
+        changelog: o.changelog,
     }))
 }
 
@@ -853,6 +862,8 @@ struct CrdFields {
     /// `Component.status.facetsOmitted` (RFC 0017 §4.3): versions and
     /// states of the facets.
     deployments: bool,
+    /// `CatalogOperations.status.changes` (RFC 0017 §4.3): the changelog.
+    changes: bool,
 }
 
 impl Default for CrdFields {
@@ -862,6 +873,7 @@ impl Default for CrdFields {
             contact: true,
             alerts: true,
             deployments: true,
+            changes: true,
         }
     }
 }
@@ -974,6 +986,26 @@ async fn crd_fields(config: &Config, client: &Client) -> CrdFields {
                 "the installed CatalogOperations CRD has no status.links: links are off; apply deploy/crd (task crdgen) and restart"
             );
         }
+        // RFC 0017 §4.3: without `status.changes` the changelog is off.
+        if config
+            .features
+            .operations
+            .as_ref()
+            .is_some_and(|o| o.changelog)
+        {
+            fields.changes = match crd.crd_knows(CRD_OPERATIONS, "changes").await {
+                Ok(known) => known,
+                Err(err) => {
+                    tracing::error!(error = %err, "could not read the CatalogOperations CRD");
+                    false
+                }
+            };
+            if !fields.changes {
+                tracing::error!(
+                    "the installed CatalogOperations CRD has no status.changes: the changelog is off; apply deploy/crd (task crdgen) and restart"
+                );
+            }
+        }
     }
     fields
 }
@@ -1035,7 +1067,10 @@ fn components(
         .with_technologies(technologies)
         .with_build(build_settings(config)?)
         .with_interfaces(interfaces_on(config)?)
-        .with_operations(operations_settings(config, crd.links)?)
+        .with_operations(operations_settings(config, crd.links)?.map(|mut o| {
+            o.changelog &= crd.changes;
+            o
+        }))
         .with_contact(crd.contact)
         .with_deployments(crd.deployments)
         .with_alerts(
@@ -1267,6 +1302,15 @@ lint_contexts = ["lint", "clippy"]
         let s = operations_settings(&config, true).unwrap().unwrap();
         assert_eq!(s.links.len(), 1);
         assert!(s.crd_links);
+        assert!(s.changelog, "RFC 0017 §4.1: on by default");
+        let off = format!("{OK}{FORGE}{OPS}changelog = false\n{good}");
+        let (config, _) = parse(&off).unwrap();
+        assert!(
+            !operations_settings(&config, true)
+                .unwrap()
+                .unwrap()
+                .changelog
+        );
 
         let bad = good.clone() + &link_toml("Argo", "https://{component}.weebo.poc/");
         assert_eq!(

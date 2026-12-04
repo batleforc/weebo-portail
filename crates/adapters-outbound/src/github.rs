@@ -51,7 +51,7 @@ use serde::{Deserialize, Serialize};
 use crate::forgejo::{DESCRIPTOR, RepoJson, file};
 use crate::http::{
     Body, ForgeError, MAX_JSON, MAX_TREE, ReadHttp, TreeItem, branch_ok, forbidden, parse,
-    statuses, unreachable,
+    statuses, unreachable, with_tag,
 };
 
 const API_VERSION: &str = "2022-11-28";
@@ -469,6 +469,17 @@ impl Forge for GithubForge {
         url.query_pairs_mut().append_pair("per_page", "100");
         self.client
             .tags(url, Self::headers(auth, "application/vnd.github+json"), 100)
+            .await
+    }
+
+    /// `GET …/releases/tags/{tag}`, the tag one encoded segment (T9).
+    async fn release(&self, slug: &Slug, tag: &str) -> Result<Option<String>, ForgeFailure> {
+        let Some(url) = with_tag(self.url(&Self::repo_path(slug, "/releases/tags"))?, tag) else {
+            return Ok(None);
+        };
+        let auth = self.token(slug).await?;
+        self.client
+            .release(url, Self::headers(auth, "application/vnd.github+json"))
             .await
     }
 }

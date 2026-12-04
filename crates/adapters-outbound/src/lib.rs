@@ -110,6 +110,14 @@ impl Forge for AnyForge {
             Self::Gitlab(f) => f.tags(slug).await,
         }
     }
+
+    async fn release(&self, slug: &Slug, tag: &str) -> Result<Option<String>, ForgeFailure> {
+        match self {
+            Self::Forgejo(f) => f.release(slug, tag).await,
+            Self::Github(f) => f.release(slug, tag).await,
+            Self::Gitlab(f) => f.release(slug, tag).await,
+        }
+    }
 }
 
 use std::collections::BTreeMap;

@@ -159,6 +159,149 @@
                     "minimum": 0,
                     "type": "integer"
                   },
+                  "changeConditions": {
+                    "description": "`ChangelogUnreadable`: a `CHANGELOG.md` too large, binary or not\nUTF-8; never in a public copy.",
+                    "items": {
+                      "description": "The kit's condition shape (weebo-kit-api `Condition`).",
+                      "properties": {
+                        "lastTransitionTime": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "description": "`True`, `False` or `Unknown`.",
+                          "type": "string"
+                        },
+                        "type": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "message",
+                        "reason",
+                        "status",
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 8,
+                    "type": "array"
+                  },
+                  "changes": {
+                    "description": "RFC 0017 §4.4: what changed, per deployed commit of the kept\nfacets (4 at most), read from `CHANGELOG.md` or the forge's release.\nIn a public copy only when its location was read public this pass.",
+                    "items": {
+                      "description": "What one deployed commit brought (RFC 0017 §4.4): the Applications that\nrun it, where the text was read, the deployed section and those still\npending. Text only, cleaned (threat T1).",
+                      "properties": {
+                        "applications": {
+                          "items": {
+                            "maxLength": 253,
+                            "type": "string"
+                          },
+                          "maxItems": 32,
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "commit": {
+                          "description": "The deployed commit.",
+                          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+                          "type": "string"
+                        },
+                        "compareUrl": {
+                          "description": "From the deployed version to `trackedRef`, on the configured forge,\nbuilt and never called; kept even when nothing is pending (path 1:\nunpublished commits may wait).",
+                          "maxLength": 2048,
+                          "nullable": true,
+                          "pattern": "^https://",
+                          "type": "string"
+                        },
+                        "deployed": {
+                          "description": "One section of a changelog: its level-2 title and its body, text.",
+                          "nullable": true,
+                          "properties": {
+                            "body": {
+                              "maxLength": 2048,
+                              "type": "string"
+                            },
+                            "title": {
+                              "maxLength": 128,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "body",
+                            "title"
+                          ],
+                          "type": "object"
+                        },
+                        "pending": {
+                          "description": "The sections at the head of `trackedRef` absent at the deployed\ncommit, newest first.",
+                          "items": {
+                            "description": "One section of a changelog: its level-2 title and its body, text.",
+                            "properties": {
+                              "body": {
+                                "maxLength": 2048,
+                                "type": "string"
+                              },
+                              "title": {
+                                "maxLength": 128,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "body",
+                              "title"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 5,
+                          "type": "array"
+                        },
+                        "pendingTruncated": {
+                          "description": "More than 5 were pending.",
+                          "type": "boolean"
+                        },
+                        "source": {
+                          "description": "Where a change was read (RFC 0017 decision 4). `Unknown`: written by a\nnewer operator.",
+                          "enum": [
+                            "unknown",
+                            "changelog",
+                            "release"
+                          ],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "trackedRef": {
+                          "description": "The ref compared with, as on the facet.",
+                          "maxLength": 255,
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "via": {
+                          "description": "`commit` (path 1: the deployed section is said « contient »),\n`image` or `chart` (path 2).",
+                          "enum": [
+                            "commit",
+                            "image",
+                            "chart",
+                            "unknown"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "applications",
+                        "commit",
+                        "via"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 4,
+                    "type": "array"
+                  },
                   "dashboardUrl": {
                     "description": "`https://` only, `{component}` encoded (RFC 0008 §7.3).",
                     "maxLength": 2048,

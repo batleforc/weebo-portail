@@ -259,3 +259,51 @@ async fn forgejo_tags_are_reduced_and_conditional() {
     );
     assert!(forge.tags(&slug("x/quota")).await.is_err());
 }
+
+/// RFC 0017 §6.2: Forgejo's release of a tag, its `body`; `404` is no
+/// release; `403` is `Forbidden`.
+#[tokio::test]
+async fn forgejo_release_is_read_or_absent() {
+    let recorded = RecordedForgejo::start().await;
+    let forge = ForgejoForge::new(&recorded.url, None, None).unwrap();
+    let image = slug("batleforc-org/WeeboDevImage");
+    assert_eq!(
+        forge.release(&image, "v0.7.0").await.unwrap().as_deref(),
+        Some("- (**ui**) a [graph](https://git.weebo.poc/x) that scales"),
+        "raw: the pass cleans it"
+    );
+    assert_eq!(forge.release(&image, "v0.6.0").await.unwrap(), None);
+    assert_eq!(
+        forge
+            .release(&slug("x/denied"), "v1.0.0")
+            .await
+            .unwrap_err(),
+        ForgeFailure::Forbidden
+    );
+    assert!(
+        recorded
+            .seen()
+            .iter()
+            .any(|l| l.starts_with("GET batleforc-org/WeeboDevImage/releases/tags/v0.7.0?"))
+    );
+}
+
+/// T9: a tag that would climb out of the repository (`%2e%2e` is `..` to
+/// a URL parser) never reaches the forge: no call at all, no release.
+#[tokio::test]
+async fn encoded_dot_tag_never_reads_another_repo() {
+    let recorded = RecordedForgejo::start().await;
+    let forge = ForgejoForge::new(&recorded.url, None, None).unwrap();
+    let image = slug("batleforc-org/WeeboDevImage");
+    for tag in [
+        "%2e%2e/%2e%2e/x/y/releases/tags/v1",
+        "%2e%2e",
+        "..",
+        "../../x/y/releases/tags/v0.7.0",
+        "v0.7.0/../../../x",
+        "v0.7.0?x=1",
+    ] {
+        assert_eq!(forge.release(&image, tag).await.unwrap(), None, "{tag}");
+    }
+    assert_eq!(recorded.seen(), Vec::<String>::new());
+}

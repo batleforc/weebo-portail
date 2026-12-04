@@ -581,6 +581,22 @@ export const messages = {
       secretUnreadable: (id: string) => `Source ${id} désactivée : son secret n'a pas pu être lu.`,
       unmatched: (n: number) => `${String(n)} alerte${n > 1 ? "s" : ""} de ce namespace ne ${n > 1 ? "sont" : "est"} rattachée${n > 1 ? "s" : ""} à aucun composant.`,
     },
+    // RFC 0017 §4.5: what changed, after the alerts; text, never markup.
+    changes: {
+      title: "Ce qui a changé",
+      applications: (names: readonly string[]) => names.join(", "),
+      deployed: (title: string) => `Déployé · ${title}`,
+      // Path 1: a commit after a release holds more than that release.
+      contains: (title: string, short: string) => `Contient ${title} et les commits qui suivent (${short})`,
+      release: "(release de la forge : pas de CHANGELOG.md à ce commit)",
+      pending: (n: number, more: boolean) => `Pas encore déployé · ${String(n)}${more ? " ou plus" : ""} version${n > 1 || more ? "s" : ""}`,
+      nothingPending: "Rien d'autre au changelog ; des commits non publiés peuvent attendre.",
+      readIn: "Lu dans CHANGELOG.md.",
+      none: (short: string) => `Aucun changelog : pas de CHANGELOG.md à ${short}.`,
+      compare: (from: string, to: string) => `Comparer ${from}…${to} sur la forge`,
+      compareLabel: (from: string, to: string) => `Comparer ${from}…${to} sur la forge (nouvel onglet)`,
+      unreadable: (message: string) => `Changelog illisible : ${message}`,
+    },
   },
   brick: {
     noLink: "Aucun lien vers Argo CD pour cette brique.",

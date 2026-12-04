@@ -5,7 +5,7 @@ import type { ProjectOperations } from "./client";
 import OperationsTab from "./components/OperationsTab.vue";
 
 const ops: ProjectOperations = {
-  alerts: [], alertsTruncated: 0, alertsUnmatched: 0, alertConditions: [], alertSources: [],
+  alerts: [], alertsTruncated: 0, alertsUnmatched: 0, alertConditions: [], alertSources: [], changes: [], changeConditions: [],
   dashboardUrl: "https://cs.weebo.poc/s?service=weebo-portail",
   links: [
     { title: "Supervision", url: "https://cs.weebo.poc/s?service=weebo-portail" },
@@ -30,7 +30,7 @@ test("nominal: the links in the configuration's order, named by their text first
 });
 
 test("no link filled: said in words; a non-https link is never a link", () => {
-  const w = tab({ operations: { alerts: [], alertsTruncated: 0, alertsUnmatched: 0, alertConditions: [], alertSources: [], dashboardUrl: null, links: [{ title: "x", url: "javascript:alert(1)" }] } });
+  const w = tab({ operations: { alerts: [], alertsTruncated: 0, alertsUnmatched: 0, alertConditions: [], alertSources: [], changes: [], changeConditions: [], dashboardUrl: null, links: [{ title: "x", url: "javascript:alert(1)" }] } });
   expect(w.find("a").exists()).toBe(false);
   expect(w.text()).toContain("Aucun lien d'exploitation pour ce composant.");
 });
@@ -42,7 +42,7 @@ test("refused: the text of today", () => {
 });
 
 test("an operator of before RFC 0018: its one link, titled Supervision", () => {
-  const w = tab({ operations: { alerts: [], alertsTruncated: 0, alertsUnmatched: 0, alertConditions: [], alertSources: [], dashboardUrl: "https://cs.weebo.poc/s", links: [] } });
+  const w = tab({ operations: { alerts: [], alertsTruncated: 0, alertsUnmatched: 0, alertConditions: [], alertSources: [], changes: [], changeConditions: [], dashboardUrl: "https://cs.weebo.poc/s", links: [] } });
   expect(w.get("a").text()).toBe("Supervision");
   expect(w.get("a").attributes("href")).toBe("https://cs.weebo.poc/s");
 });
@@ -137,4 +137,66 @@ test("feature off: no alert line at all; a hostile name is text", () => {
   expect(w.find(".alerts img").exists()).toBe(false);
   expect(w.find("a[href^='javascript']").exists()).toBe(false);
   expect(w.get(".alerts").text()).toContain("<img src=x onerror=alert(1)>");
+});
+
+// RFC 0017 §4.5: « Ce qui a changé », after the alerts.
+const C = "1e313a5f0c9b8a7d6e5f4a3b2c1d0e9f8a7b6c5d";
+const change = {
+  applications: ["weebo-portail"], source: "changelog" as const, via: "chart" as const, commit: C, trackedRef: "main",
+  compareUrl: "https://git.weebo.poc/x/compare/v0.6.0...main",
+  deployed: { title: "v0.6.0 - 2026-11-30", body: "Features\n- (catalog) technologies" },
+  pending: [{ title: "v0.7.0 - 2026-11-30", body: "- (auth) come back" }], pendingTruncated: false,
+};
+
+test("changes: the deployed section, what waits, where it was read, a named region", () => {
+  const w = tab({ operations: { ...ops, changes: [change] } });
+  const s = w.get("section.changes");
+  expect(s.attributes("aria-labelledby")).toBe("changes-title");
+  expect(s.get("h4").text()).toBe("Ce qui a changé");
+  const text = s.text();
+  expect(text).toContain("Déployé · v0.6.0 - 2026-11-30");
+  expect(text).toContain("Pas encore déployé · 1 version");
+  expect(text).toContain("v0.7.0 - 2026-11-30");
+  expect(text).toContain("Lu dans CHANGELOG.md.");
+  expect(s.findAll(".body")[0]?.element.textContent).toContain("Features\n- (catalog)");
+  expect(s.get("a").text()).toBe("Comparer 1e313a5…main sur la forge");
+  expect(s.get("a").attributes("aria-label")).toBe("Comparer 1e313a5…main sur la forge (nouvel onglet)");
+});
+
+test("changes, path 1: « contient », never « déployé »; the link kept when nothing waits", () => {
+  const w = tab({ operations: { ...ops, changes: [{ ...change, via: "commit", pending: [], compareUrl: "https://git.weebo.poc/x/compare/a...main" }] } });
+  const text = w.get("section.changes").text();
+  expect(text).toContain("Contient v0.6.0 - 2026-11-30 et les commits qui suivent (1e313a5)");
+  expect(text).not.toContain("Déployé");
+  expect(text).toContain("Rien d'autre au changelog ; des commits non publiés peuvent attendre.");
+  expect(w.get("section.changes a").text()).toBe("Comparer 1e313a5…main sur la forge");
+});
+
+test("changes: the release fallback, no changelog, an unreadable file, the 5-plus cap", () => {
+  const release = tab({ operations: { ...ops, changes: [{ ...change, source: "release", deployed: { title: "v0.7.0", body: "notes" }, pending: [] }] } });
+  expect(release.get("section.changes").text()).toContain("Déployé · v0.7.0 (release de la forge : pas de CHANGELOG.md à ce commit)");
+  expect(release.get("section.changes").text()).not.toContain("Lu dans CHANGELOG.md.");
+  const none = tab({ operations: { ...ops, changes: [{ ...change, via: "commit", source: null, deployed: null, pending: [], trackedRef: "develop" }] } });
+  expect(none.get("section.changes").text()).toContain("Aucun changelog : pas de CHANGELOG.md à 1e313a5.");
+  const bad = tab({ operations: { ...ops, changeConditions: [{ reason: "ChangelogUnreadable", message: "CHANGELOG.md of x/y at 1e313a5: larger than 1 MiB" }] } });
+  expect(bad.get("section.changes .refused").text()).toBe("Changelog illisible : CHANGELOG.md of x/y at 1e313a5: larger than 1 MiB");
+  const five = Array.from({ length: 5 }, (_, i) => ({ title: `v1.${String(i)}`, body: "" }));
+  const many = tab({ operations: { ...ops, changes: [{ ...change, pending: five, pendingTruncated: true }] } });
+  expect(many.get("section.changes").text()).toContain("Pas encore déployé · 5 ou plus versions");
+});
+
+test("changes are text: markup and a hostile link stay inert", () => {
+  const evil = { ...change, compareUrl: "javascript:alert(1)", deployed: { title: "<img src=x onerror=alert(1)>", body: "<script>alert(1)</script>" } };
+  const w = tab({ operations: { ...ops, changes: [evil] } });
+  const s = w.get("section.changes");
+  expect(s.find("script").exists() || s.find("img").exists()).toBe(false);
+  expect(s.text()).toContain("<script>alert(1)</script>");
+  expect(s.find("a").exists()).toBe(false);
+});
+
+test("changes: nothing read (feature off), no section; refused, the one « Réservé »", () => {
+  expect(tab().find("section.changes").exists()).toBe(false);
+  const w = tab({ operations: null });
+  expect(w.find("section.changes").exists()).toBe(false);
+  expect(w.text().match(/Réservé/g)?.length).toBe(1);
 });
