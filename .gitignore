@@ -40,3 +40,6 @@ graphify-out/cache/
 /.claude/skills/weebo-testing
 /.claude/skills/wska
 # <<< wska links in .claude/
+
+# agent worktrees (Claude Code)
+/.claude/worktrees/
