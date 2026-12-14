@@ -1,6 +1,6 @@
 [tools]
 cocogitto = "latest"
-node = "24"
+node = "26"
 rust = { version = "latest", components = ["rustfmt", "clippy"], profile = "default" }
 task = "latest"
 gitleaks = "latest"
@@ -12,7 +12,7 @@ rtk = "latest"
 uv = "latest"
 "pipx:desloppify[full]" = "latest"
 "pipx:graphifyy" = "latest"
-"github:batleforc/weebo-skillsagent" = "0.17.0"
+"github:batleforc/weebo-skillsagent" = "0.21.0"
 cargo-binstall = "latest"
 pipx = "latest"
 # UI (weebo-api-contract): node above, pnpm for ui/
@@ -26,7 +26,7 @@ pnpm = "latest"
 # plane it starts. Same pins as weebo-forgejo (Kubernetes 1.37, k8s-openapi v1_37).
 go = "latest"
 etcd = "3.7.4"
-"aqua:kubernetes/kubernetes/kube-apiserver" = "1.37.3"
+"aqua:kubernetes/kubernetes/kube-apiserver" = "1.37.4"
 # Chart and CI checks (`task chart:test`, `task lint`)
 helm = "latest"
 kubeconform = "latest"
